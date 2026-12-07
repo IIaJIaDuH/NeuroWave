@@ -74,7 +74,7 @@
 - [x] WO-12c mypy в CI (ядро; `ui`/`integrations` — WO-18).
 - [x] WO-16 разгрузить `PlayerService`: `playback/`, предзагрузка с отменой, трей через диспетчер.
 - [x] WO-17 утечки ресурсов — ошибка в тестах, метка `stress`, pre-commit, указатель [docs/README.md](README.md).
-- [ ] WO-18 mypy для окна и D-Bus.
+- [x] WO-18 mypy для окна и D-Bus: `ignore_errors` больше нигде нет.
 
 ## Sprint 2 — Sound
 - [x] Выбран движок: отдельный mpv + IPC + lavfi ([ADR-0005](decisions/0005-audio-engine.md)).

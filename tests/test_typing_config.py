@@ -27,7 +27,7 @@ STRICT_CORE = {
     "neurowave.providers.registry",
     "neurowave.providers.router",
 }
-UNCHECKED = {"neurowave.ui.*", "neurowave.integrations.*"}
+CHECKED_L2 = {"neurowave.ui.*", "neurowave.integrations.*"}
 
 
 def _modules(override: dict) -> set[str]:
@@ -59,7 +59,13 @@ def test_mypy_config_tiers() -> None:
     for override in overrides:
         if override.get("ignore_errors"):
             ignored |= _modules(override)
-    assert ignored == UNCHECKED
+    # WO-18: ui и integrations больше не под ignore_errors, а на втором уровне.
+    assert not ignored
+    level2: set[str] = set()
+    for override in overrides:
+        if override.get("check_untyped_defs") is True and override.get("disallow_untyped_defs") is not True:
+            level2 |= _modules(override)
+    assert level2 >= CHECKED_L2, CHECKED_L2 - level2
 
     # Строгое ядро не должно попадать под ignore_errors.
     assert not (strict & ignored)

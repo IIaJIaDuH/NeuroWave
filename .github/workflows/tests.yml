@@ -36,7 +36,9 @@ jobs:
       - name: Установить зависимости
         run: |
           python -m pip install --upgrade pip
-          pip install -e '.[dev]'
+          # PySide6 и dbus-next нужны mypy: без них всё из Qt становится Any
+          # (ignore_missing_imports) и ошибки в ui/integrations не видны.
+          pip install -e '.[dev,desktop]'
 
       - name: Проверка типов
         run: python -m mypy

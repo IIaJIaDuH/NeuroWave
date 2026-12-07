@@ -10,7 +10,7 @@ from __future__ import annotations
 import queue
 import sys
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 from ..dispatcher import CommandDispatcher
 
@@ -117,13 +117,13 @@ def _make_icon() -> Any:
     from PySide6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 
     pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.transparent)
+    pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     gradient = QLinearGradient(0, 0, 64, 64)
     gradient.setColorAt(0.0, QColor("#4fd1ff"))
     gradient.setColorAt(1.0, QColor("#8b5cf6"))
-    painter.setPen(Qt.NoPen)
+    painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(gradient))
     painter.drawEllipse(QRectF(3, 3, 58, 58))
     painter.setPen(QPen(QColor("#08111a"), 5))
@@ -146,7 +146,9 @@ def run_tray(player: Any, on_quit: Any = None, dispatcher: CommandDispatcher | N
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-    app = QApplication.instance() or QApplication(sys.argv)
+    # instance() типизирован как QCoreApplication; в проекте нигде не создаётся
+    # QCoreApplication/QGuiApplication, поэтому существующий экземпляр — QApplication.
+    app = cast(QApplication, QApplication.instance() or QApplication(sys.argv))
     app.setApplicationName(TITLE)
     app.setQuitOnLastWindowClosed(False)
 
@@ -173,11 +175,11 @@ def run_tray(player: Any, on_quit: Any = None, dispatcher: CommandDispatcher | N
     tray.setToolTip(TITLE)
     tray.setContextMenu(menu)
     tray.show()
-    tray.showMessage(TITLE, "«Моя волна» в трее", QSystemTrayIcon.Information, 3000)
+    tray.showMessage(TITLE, "«Моя волна» в трее", QSystemTrayIcon.MessageIcon.Information, 3000)
 
     def refresh() -> None:
         for message in controller.drain_errors():
-            tray.showMessage(TITLE, message, QSystemTrayIcon.Warning, 4000)
+            tray.showMessage(TITLE, message, QSystemTrayIcon.MessageIcon.Warning, 4000)
         snap = controller.snapshot()
         play_action.setText(snap.play_label)
         quality_action.setText(snap.quality_label)

@@ -1,5 +1,9 @@
 # WO-18. mypy для `ui` и `integrations` (остаток T-2)
 
+> **Выполнено** (декабрь 2026). Выбран `cast` для `QApplication.instance()`
+> (в проекте не создаются `QCoreApplication`/`QGuiApplication`) и для
+> `state["length"]`; вынос интерфейсов dbus-next в подмодуль не делался.
+
 Ревью: [REVIEW-2026-12-07.md](../REVIEW-2026-12-07.md), T-2. Продолжает
 [WO-12c](WO-12c-mypy.md).
 

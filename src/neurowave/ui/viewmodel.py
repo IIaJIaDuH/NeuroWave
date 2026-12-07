@@ -163,6 +163,7 @@ class PlayerViewModel:
         status = getattr(player.state.status, "value", str(player.state.status))
         dsp_status = getattr(player.dsp, "status", None)
         profile = getattr(dsp_status, "profile", None)
+        dsp_mode = getattr(dsp_status, "mode", None)
         quality = player.current_quality
         settings = player.settings
         output_id = settings.audio_output or "auto"
@@ -178,9 +179,7 @@ class PlayerViewModel:
             volume_limited=settings.volume_limited(),
             profile_id=profile.id if profile else settings.dsp_profile,
             profile_name=profile.name if profile else "Без обработки",
-            profile_mode=getattr(dsp_status, "mode", None).value
-            if getattr(dsp_status, "mode", None) is not None
-            else "pure",
+            profile_mode=dsp_mode.value if dsp_mode is not None else "pure",
             output_id=output_id,
             output_name=self._output_name(output_id),
             quality=quality.label() if quality else "",
