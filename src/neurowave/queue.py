@@ -100,6 +100,19 @@ class Queue:
                 return True
         return False
 
+    def trim_played(self, keep: int) -> int:
+        """Убрать сыгранные треки, оставив ``keep`` перед текущим.
+
+        Нужна бесконечной волне: очередь растёт с каждой догрузкой, а снимок
+        очереди сохраняется в базу целиком. Возвращает число удалённых.
+        """
+        excess = self._position - max(0, int(keep))
+        if excess <= 0:
+            return 0
+        del self._items[:excess]
+        self._position -= excess
+        return excess
+
     def move(self, from_position: int, to_position: int) -> None:
         self._check_position(from_position)
         self._check_position(to_position)

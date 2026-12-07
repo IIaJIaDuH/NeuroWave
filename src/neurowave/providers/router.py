@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable, Mapping
 
 from ..domain import StreamInfo, Track
@@ -70,7 +71,8 @@ class ProviderRouter:
             )
         return stream_url(track.id)
 
-    def wave_tracks(self) -> list[Track]:
+    def wave_tracks(self, after: str | None = None) -> list[Track]:
+        """Пачка персонального потока; ``after`` — ключ последнего трека."""
         adapter = self.adapter(self._default)
         wave_tracks = getattr(adapter, "wave_tracks", None)
         if wave_tracks is None:
@@ -78,6 +80,10 @@ class ProviderRouter:
                 f"«{self.info(self._default).title if self.info(self._default) else self._default}» "
                 "не поддерживает персональный поток."
             )
+        if after:
+            provider, raw_id = Track.split_key(after)
+            if provider in (None, self._default) and accepts_keyword(wave_tracks, "after"):
+                return list(wave_tracks(after=raw_id))
         return list(wave_tracks())
 
     def wave_feedback(
@@ -111,3 +117,14 @@ class ProviderRouter:
             return False
         info = self.info(track.provider)
         return True if info is None else bool(info.cache_allowed)
+
+
+def accepts_keyword(func: Callable[..., Any], name: str) -> bool:
+    """Принимает ли функция именованный аргумент (сторонние плагины — старый контракт)."""
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in parameters or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+    )

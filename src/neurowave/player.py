@@ -20,6 +20,7 @@ from .audio.profile_store import ProfileRegistry
 from .config import SAFE_VOLUME, Settings
 from .domain import Quality, StreamInfo, Track
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
+from .providers.router import accepts_keyword
 from .queue import Queue
 from .state import Overlay, PlayerStateMachine, PlayerStatus
 from .storage.cache import MediaCache, download_to_cache
@@ -31,10 +32,16 @@ MAX_CONSECUTIVE_FAILURES = 2
 #: Трек, проигравший дольше этого, считается рабочим: его поздний обрыв
 #: (сеть, CDN) начинает новый счёт отказов, а не продолжает старый.
 PLAYED_ENOUGH_SECONDS = 10.0
+#: Волна догружается, когда впереди осталось не больше стольких треков.
+WAVE_REFILL_THRESHOLD = 1
+#: Сколько последних треков волны не повторять при догрузке.
+WAVE_DEDUP_WINDOW = 30
+#: Сколько сыгранных треков волны держать в очереди (для «назад»).
+WAVE_KEEP_PLAYED = 50
 
 
 class MusicAdapterProtocol(Protocol):
-    def wave_tracks(self) -> list[Track]: ...
+    def wave_tracks(self, after: str | None = ...) -> list[Track]: ...
     def wave_feedback(
         self, kind: str, track_id: str | None = ..., total_played_seconds: float | None = ...
     ) -> bool: ...
@@ -136,7 +143,7 @@ class PlayerService:
         """
         if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
             self.state.transition(PlayerStatus.READY)
-        tracks = self._router.wave_tracks() if self._router is not None else self.adapter.wave_tracks()
+        tracks = self._fetch_wave()
         if not tracks:
             raise TrackUnavailable("«Моя волна» не вернула треки")
         self._wave_active = True
@@ -224,6 +231,8 @@ class PlayerService:
             self._failures = 0  # действие пользователя — новый счёт отказов
         self._send_feedback("finished" if automatic else "skip")
         track = self.queue.next(automatic=automatic)
+        if track is None and self._refill_wave(force=True):
+            track = self.queue.next(automatic=automatic)
         if track is None:
             self._finish()
             return None
@@ -434,6 +443,8 @@ class PlayerService:
             quality=quality,
             from_cache=from_cache,
         )
+        # Музыка уже играет: сетевой запрос волны не задерживает старт трека.
+        self._refill_wave()
         self._prefetch_next()
 
     def _resolve_url(self, track: Track) -> tuple[str, bool]:
@@ -458,19 +469,81 @@ class PlayerService:
         return True
 
     def _send_feedback(self, kind: str) -> None:
-        """Обратная связь «Моей волне» по провайдеру трека; сбой не ломает звук."""
+        """Обратная связь «Моей волне» по провайдеру трека; сбой не ломает звук.
+
+        Для ``finished`` и ``skip`` передаётся, сколько секунд трек играл:
+        без этого сервис не отличает пропуск на первой секунде от пропуска
+        в конце (R-10).
+        """
         if not self._wave_active:
             return
         track_key = self._current_id()
         if track_key is None:
             return
+        played = self._played_seconds(kind) if kind in ("finished", "skip") else None
         try:
             if self._router is not None:
-                self._router.wave_feedback(kind, track_key)
+                self._router.wave_feedback(kind, track_key, total_played_seconds=played)
             else:
-                self.adapter.wave_feedback(kind, track_key)
+                self.adapter.wave_feedback(kind, track_key, total_played_seconds=played)
         except Exception:
             return
+
+    def _played_seconds(self, kind: str) -> float | None:
+        """Сыгранное время: длительность для доигравшего, позиция для пропуска."""
+        track = self.queue.current
+        if kind == "finished" and track is not None and track.duration_ms:
+            return round(track.duration_ms / 1000, 1)
+        try:
+            position = int(self.backend.position_ms())
+        except Exception:
+            position = 0
+        if position > 0:
+            return round(position / 1000, 1)
+        if self._started_at is None:
+            return None
+        return round(time.monotonic() - self._started_at, 1)
+
+    # --- «Моя волна» ----------------------------------------------------
+    def _fetch_wave(self, after: str | None = None) -> list[Track]:
+        if self._router is not None:
+            return self._router.wave_tracks(after=after) if after else self._router.wave_tracks()
+        if after and accepts_keyword(self.adapter.wave_tracks, "after"):
+            return self.adapter.wave_tracks(after=after)
+        return self.adapter.wave_tracks()  # адаптер со старым контрактом без ``after``
+
+    def _refill_wave(self, force: bool = False) -> bool:
+        """Догрузить волну, пока очередь не закончилась (R-01).
+
+        Возвращает ``True``, если в очередь добавились треки. Сбой сети не
+        останавливает текущий трек: следующая попытка будет на следующем
+        переходе.
+        """
+        if not self._wave_active:
+            return False
+        if not force and len(self.queue.upcoming) > WAVE_REFILL_THRESHOLD:
+            return False
+        current = self.queue.current
+        after = self._current_id() if current is not None else None
+        try:
+            tracks = self._fetch_wave(after)
+        except Exception as exc:
+            self._emit("wave_refill_failed", error=str(exc))
+            return False
+        items = self.queue.items
+        position = max(self.queue.position, 0)
+        recent = {track.key for track in items[max(0, position - WAVE_DEDUP_WINDOW) :]}
+        fresh: list[Track] = []
+        for track in tracks:
+            if track.available and track.key not in recent:
+                recent.add(track.key)
+                fresh.append(track)
+        if not fresh:
+            return False
+        self.queue.extend(fresh)
+        self.queue.trim_played(WAVE_KEEP_PLAYED)
+        self._emit("wave_extended", count=len(fresh))
+        return True
 
     def _handle_failure(self, exc: NeuroWaveError) -> bool:
         """Обработать отказ запуска: посчитать, показать и перейти дальше.
@@ -487,8 +560,9 @@ class PlayerService:
             self._finish()
             return False
         if self.queue.next(automatic=True) is None:
-            self._finish()
-            return False
+            if not (self._refill_wave(force=True) and self.queue.next(automatic=True) is not None):
+                self._finish()
+                return False
         return self._play_current_or_skip() is None
 
     def _finish(self) -> None:
@@ -510,6 +584,7 @@ class PlayerService:
             return
         if reason == "eof":
             self._failures = 0
+            self._mark_finished()
             self.next_track(automatic=True)
             return
         with self._lock:
@@ -526,6 +601,18 @@ class PlayerService:
             else:
                 error = TrackUnavailable(f"Не удалось воспроизвести «{title}»: поток недоступен")
             self._handle_failure(error)
+
+    def _mark_finished(self) -> None:
+        """Отметить в истории, что трек дослушан (поле history.finished)."""
+        if self.store is None or self._current_history_id is None:
+            return
+        mark = getattr(self.store, "mark_finished", None)
+        if mark is None:
+            return
+        try:
+            mark(self._current_history_id)
+        except Exception:
+            pass
 
     def _played_enough(self) -> bool:
         if self._started_at is None:

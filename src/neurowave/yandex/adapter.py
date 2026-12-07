@@ -295,7 +295,6 @@ class YandexMusicAdapter:
         self._sleep = sleep
         self._rng = rng or random.Random()
         self._wave_batch_id: str | None = None
-        self._wave_queue: str | None = None
 
     # --- подключение --------------------------------------------------
     @property
@@ -507,17 +506,23 @@ class YandexMusicAdapter:
         return self._tracks(raw, limit)
 
     # --- «Моя волна» ---------------------------------------------------
-    def wave_tracks(self) -> list[Track]:
+    def wave_tracks(self, after: str | None = None) -> list[Track]:
+        """Очередная пачка волны.
+
+        ``after`` — id трека, который играл последним: по документации
+        ``yandex-music`` именно он передаётся в ``queue`` для продолжения
+        цепочки (раньше туда ошибочно уходил ``batch_id``). ``batch_id``
+        нужен только для feedback.
+        """
         client = self.client
         result = self._call(
             _vendor_method(client, "rotor_station_tracks"),
             WAVE_STATION,
-            queue=self._wave_queue,
+            queue=after or None,
         )
         if result is None:
             raise ApiError("«Моя волна» не вернула треки")
         self._wave_batch_id = getattr(result, "batch_id", None)
-        self._wave_queue = self._wave_batch_id
         sequence = _sequence(getattr(result, "sequence", None))
         tracks: list[Track] = []
         for item in sequence:

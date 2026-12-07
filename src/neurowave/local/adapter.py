@@ -203,8 +203,11 @@ class LocalMusicAdapter:
             ]
         return SearchResults(tracks=tuple(items[: max(0, int(limit))]))
 
-    def wave_tracks(self) -> list[Track]:
-        """Не персонализация, а случайная выборка: честно объявлено в возможностях."""
+    def wave_tracks(self, after: str | None = None) -> list[Track]:
+        """Не персонализация, а случайная выборка: честно объявлено в возможностях.
+
+        ``after`` принят ради общего контракта волны и не используется.
+        """
         items = [track for track in self.tracks() if track.available]
         if not items:
             return []

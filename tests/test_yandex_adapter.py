@@ -234,3 +234,18 @@ def test_print_account_survives_unexpected_plus(capsys):
     _print_account(AccountInfo(display_name="X", plus={"has_plus": True}), False, "Плюс")
 
     assert "Подписка Плюс: неизвестно" in capsys.readouterr().out
+
+
+# --- R-01: продолжение волны — id прошлого трека в queue, а не batch_id ---
+def test_wave_continuation_passes_previous_track_id(adapter, client):
+    seen: list[object] = []
+    original = client.rotor_station_tracks
+
+    def recording(station, queue=None):
+        seen.append(queue)
+        return original(station, queue=queue)
+
+    client.rotor_station_tracks = recording  # type: ignore[method-assign]
+    adapter.wave_tracks()
+    adapter.wave_tracks(after="5")
+    assert seen == [None, "5"]  # раньше вторым уходил batch_id «batch-1»
