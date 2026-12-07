@@ -12,16 +12,62 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import Any, cast
+from typing import Any
 
+from .navigation import HOME, SECTIONS, section
+from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
+from .theme import DEEP_SPACE, build_stylesheet
+from .timefmt import mmss as _mmss  # noqa: F401  (реэкспорт для тестов)
 from .viewmodel import PlayerViewModel
 
 log = logging.getLogger(__name__)
 
 TITLE = "NeuroWave"
 REFRESH_MS = 200
-STATUS_COLOR = "#8b97a8"
-ERROR_COLOR = "#e06c75"
+MIN_WIDTH = 900
+MIN_HEIGHT = 600
+COLLAPSE_BELOW = 1100
+STATUS_COLOR = DEEP_SPACE.muted
+ERROR_COLOR = DEEP_SPACE.error
+
+# Дополнение к теме: обложка-заглушка и разделитель меню (в тему части A не входят).
+EXTRA_QSS = (
+    f"#Cover {{ background-color: {DEEP_SPACE.hover}; color: {DEEP_SPACE.muted}; "
+    f"border-radius: {DEEP_SPACE.radius_button}px; font-size: 22px; }}\n"
+    "#Transparent, QCheckBox, QSlider { background: transparent; }\n"
+    f"#Separator {{ background-color: {DEEP_SPACE.border}; border: none; }}\n"
+    # Дорожка ползунков: по умолчанию тёмная линия на тёмном фоне не видна.
+    f"QSlider::groove:horizontal {{ height: 4px; background: {DEEP_SPACE.border}; border-radius: 2px; }}\n"
+    f"QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.cyan}; border-radius: 2px; }}\n"
+    f"QSlider::sub-page:horizontal:disabled {{ background: {DEEP_SPACE.border}; }}\n"
+    f"QSlider::handle:horizontal {{ background: {DEEP_SPACE.ivory}; width: 12px; margin: -4px 0; border-radius: 6px; }}\n"
+    f"QSlider::handle:horizontal:disabled {{ background: {DEEP_SPACE.muted}; }}\n"
+)
+
+#: Подписи событий ядра для строки статуса: служебные имена пользователю не показываем.
+EVENT_LABELS = {
+    "track": "Играет",
+    "paused": "Пауза",
+    "resumed": "Продолжено",
+    "stopped": "Остановлено",
+    "volume": "Громкость",
+    "volume_limited": "Громкость ограничена",
+    "output": "Аудиовыход",
+    "cache_hit": "Из кеша",
+    "prefetched": "Следующий трек загружен",
+    "wave_extended": "Волна догружена",
+    "wave_refill_failed": "Волна не догрузилась",
+    "error": "Сбой воспроизведения",
+    "failed": "Воспроизведение остановлено",
+    "finished": "Очередь закончилась",
+    "dsp_applied": "Профиль звука применён",
+    "dsp_failed": "Профиль звука не применён",
+}
+
+
+def event_label(name: str) -> str:
+    """Русская подпись события; неизвестное имя показывается как есть."""
+    return EVENT_LABELS.get(name, name)
 
 
 class UiUnavailable(RuntimeError):
@@ -39,124 +85,94 @@ def is_available() -> tuple[bool, str]:
     return True, ""
 
 
-def _mmss(milliseconds: int | None) -> str:
-    """Время в ``м:сс``; неизвестная длительность — ``--:--``.
+def _build_window(vm: PlayerViewModel, prefs: UiPreferences | None = None) -> Any:
+    """Собрать окно. ``prefs`` — сохранённое состояние окна.
 
-    Маркер совпадает с :func:`neurowave.domain.format_duration`.
+    Без ``prefs`` окно ничего не пишет на диск при закрытии (тесты, встраивание).
     """
-    if milliseconds is None:
-        return "--:--"
-    seconds = max(0, int(milliseconds) // 1000)
-    return f"{seconds // 60}:{seconds % 60:02d}"
-
-
-def _build_window(vm: PlayerViewModel) -> Any:
     from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
     from PySide6.QtWidgets import (
-        QCheckBox,
+        QAbstractButton,
+        QApplication,
         QComboBox,
         QHBoxLayout,
-        QLabel,
+        QLineEdit,
         QMainWindow,
-        QPushButton,
-        QSlider,
+        QStackedWidget,
         QVBoxLayout,
         QWidget,
     )
 
-    from ..audio.dsp_profiles import BUILTIN_PROFILES
+    from .components.player_bar import PlayerBar
+    from .components.sidebar import Sidebar
+    from .components.topbar import Topbar
+    from .pages.home import HomePage
+    from .pages.placeholder import placeholder_page
+    from .pages.soundlab import soundlab_page
 
-    window = QMainWindow()
+    persist = prefs is not None
+    prefs = prefs if prefs is not None else UiPreferences()
+    screens = [
+        (geometry.x(), geometry.y(), geometry.width(), geometry.height())
+        for geometry in (screen.availableGeometry() for screen in QGuiApplication.screens())
+    ]
+    prefs = clamp_geometry(prefs, screens, (MIN_WIDTH, MIN_HEIGHT))
+    current: dict[str, str] = {"section": HOME}
+    errors: dict[str, Any] = {"error": "", "normal": "Готово"}
+    saved = {"done": False}
+
+    class Shell(QMainWindow):
+        def resizeEvent(self, event: Any) -> None:
+            super().resizeEvent(event)
+            apply_sidebar_width(event.size().width())
+
+        def closeEvent(self, event: Any) -> None:
+            if persist:
+                save_window_state()
+            super().closeEvent(event)
+
+    window = Shell()
     window.setWindowTitle(TITLE)
-    window.resize(520, 360)
-    central = QWidget()
-    layout = QVBoxLayout(central)
-    layout.setContentsMargins(20, 18, 20, 14)
-    layout.setSpacing(10)
+    window.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
+    window.resize(prefs.width, prefs.height)
+    if prefs.x is not None and prefs.y is not None:
+        window.move(prefs.x, prefs.y)
+    if prefs.maximized:
+        window.setWindowState(window.windowState() | Qt.WindowState.WindowMaximized)
+    window.setStyleSheet(build_stylesheet() + EXTRA_QSS)
 
-    title = QLabel("NeuroWave")
-    title.setStyleSheet("font-size: 22px; font-weight: 600;")
-    subtitle = QLabel("Волна ещё не запущена")
-    subtitle.setStyleSheet("color: #8b97a8;")
-    layout.addWidget(title)
-    layout.addWidget(subtitle)
-
-    seek = QSlider(Qt.Orientation.Horizontal)
-    seek.setRange(0, 1000)
-    time_label = QLabel("0:00 / 0:00")
-    time_label.setStyleSheet("color: #8b97a8; font-size: 12px;")
-    layout.addWidget(seek)
-    layout.addWidget(time_label)
-
-    transport = QHBoxLayout()
-    prev_button = QPushButton("⏮")
-    play_button = QPushButton("▶")
-    next_button = QPushButton("⏭")
-    stop_button = QPushButton("⏹")
-    wave_button = QPushButton("Волна")
-    lab_button = QPushButton("Sound Lab")
-    wave_button.setMinimumHeight(36)
-    for button in (prev_button, play_button, next_button, stop_button):
-        button.setMinimumHeight(36)
-        transport.addWidget(button)
-    transport.addWidget(wave_button)
-    transport.addWidget(lab_button)
-    layout.addLayout(transport)
-
-    volume_row = QHBoxLayout()
-    volume_row.addWidget(QLabel("Громкость"))
-    volume = QSlider(Qt.Orientation.Horizontal)
-    volume.setRange(0, 130)
-    volume.setValue(80)
-    volume_label = QLabel("80 %")
-    volume_row.addWidget(volume, 1)
-    volume_row.addWidget(volume_label)
-    layout.addLayout(volume_row)
-
-    limit_note = QLabel("")
-    limit_note.setStyleSheet("color: #e0b341; font-size: 12px;")
-    limit_note.setWordWrap(True)
-    layout.addWidget(limit_note)
-
-    sound_row = QHBoxLayout()
-    profile = QComboBox()
-    for profile_id, item in BUILTIN_PROFILES.items():
-        profile.addItem(item.name, profile_id)
-    pure = QCheckBox("Pure (без обработки)")
-    sound_row.addWidget(QLabel("Звук"))
-    sound_row.addWidget(profile, 1)
-    sound_row.addWidget(pure)
-    layout.addLayout(sound_row)
-
-    output_row = QHBoxLayout()
-    output = QComboBox()
-    output_row.addWidget(QLabel("Выход"))
-    output_row.addWidget(output, 1)
-    layout.addLayout(output_row)
-
-    status = QLabel("Готово")
-    status.setStyleSheet(f"color: {STATUS_COLOR}; font-size: 12px;")
-    status.setWordWrap(True)
-    layout.addWidget(status)
-    layout.addStretch(1)
-    window.setCentralWidget(central)
-
-    state = {
-        "profile": "",
-        "output": "",
-        "dragging": False,
-        "length": 0,
-        "seekable": False,
-        "error": "",
-        # Последний обычный статус: возвращается после снятой ошибки.
-        "normal": "Готово",
-    }
-
-    def _show_status(text: str, *, error: bool = False) -> None:
-        status.setText(text)
-        status.setStyleSheet(
-            f"color: {ERROR_COLOR if error else STATUS_COLOR}; font-size: 12px;"
-        )
+    def refresh() -> None:
+        # Снимок читается один раз за кадр и раздаётся компонентам.
+        snap = vm.snapshot()
+        player_bar.update_state(snap)
+        topbar.update_state(snap)
+        home.update_state(snap)
+        events = vm.drain()
+        normal = ""
+        cleared = False
+        for event in events:
+            if event.name == "command_error":
+                # Ошибка команды из рабочего потока: показывается до
+                # подтверждённого успеха или более новой ошибки и не
+                # стирается фоновыми событиями.
+                errors["error"] = str(event.payload.get("message") or "не удалось выполнить команду")
+                continue
+            if event.name == "command_ok":
+                # View-model присылает успех только тогда, когда он снимает
+                # показанную ошибку и не является запоздавшим.
+                errors["error"] = ""
+                cleared = True
+                continue
+            track = event.payload.get("track")
+            normal = event_label(event.name) + (f" · {track.label}" if track else "")
+        if errors["error"]:
+            player_bar.show_status(f"Ошибка: {errors['error']}", error=True)
+        elif normal:
+            errors["normal"] = normal
+            player_bar.show_status(normal)
+        elif cleared:
+            player_bar.show_status(str(errors["normal"]))
 
     def guarded(action: str, fn: Any) -> None:
         # Ошибка не снимается при постановке команды: успехом считается
@@ -170,79 +186,99 @@ def _build_window(vm: PlayerViewModel) -> Any:
             vm.report_error(f"не удалось выполнить действие «{action.lower()}»", exc)
             refresh()
 
-    def refresh_outputs(items: list[tuple[str, str]]) -> None:
-        current = output.currentData()
-        output.blockSignals(True)
-        output.clear()
-        for output_id, label in items:
-            output.addItem(label, output_id)
-        index = output.findData(current)
-        if index >= 0:
-            output.setCurrentIndex(index)
-        output.blockSignals(False)
+    def open_lab() -> None:
+        from .soundlab import open_soundlab
 
-    def refresh() -> None:
-        snap = vm.snapshot()
-        seekable = snap.duration_known and snap.duration_ms > 0
-        state["seekable"] = seekable
-        state["length"] = snap.duration_ms if seekable else 0
-        title.setText(snap.title)
-        subtitle.setText(snap.subtitle or ("Источник: " + snap.quality if snap.quality else "Волна ещё не запущена"))
-        duration_text = _mmss(snap.duration_ms if snap.duration_known else None)
-        time_label.setText(f"{_mmss(snap.position_ms)} / {duration_text}")
-        seek.setEnabled(seekable)
-        if not state["dragging"]:
-            seek.blockSignals(True)
-            seek.setValue(int(snap.progress * 1000))
-            seek.blockSignals(False)
-        play_button.setText("⏸" if snap.is_playing else "▶")
-        volume.blockSignals(True)
-        volume.setValue(snap.volume)
-        volume.blockSignals(False)
-        volume_label.setText(f"{snap.volume} %" + ("" if snap.volume == snap.applied_volume else f" → {snap.applied_volume} %"))
-        limit_note.setText(
-            f"Усиление выше 100 % выключено: играет {snap.applied_volume} %. "
-            "Лимитер ещё не подтверждён измерениями."
-            if snap.volume_limited
-            else ""
+        open_soundlab(vm)
+        refresh()
+
+    pages = QStackedWidget()
+    page_index: dict[str, int] = {}
+    home = HomePage(vm, guarded)
+
+    def go(section_id: str) -> None:
+        item = section(section_id)
+        current["section"] = item.id
+        pages.setCurrentIndex(page_index[item.id])
+
+    # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
+    sidebar = Sidebar(go)
+    for item in SECTIONS:
+        if item.id == HOME:
+            widget = home.widget
+        elif item.id == "soundlab":
+            widget = soundlab_page(open_lab)
+        else:
+            widget = placeholder_page(item)
+        page_index[item.id] = pages.addWidget(widget)
+    player_bar = PlayerBar(vm, guarded)
+    topbar = Topbar(lambda: sidebar.select("settings"))
+
+    central = QWidget()
+    outer = QVBoxLayout(central)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
+    body = QHBoxLayout()
+    body.setContentsMargins(0, 0, 0, 0)
+    body.setSpacing(0)
+    body.addWidget(sidebar)
+    body.addWidget(pages, 1)
+    outer.addWidget(topbar)
+    outer.addLayout(body, 1)
+    outer.addWidget(player_bar)
+    window.setCentralWidget(central)
+
+    def apply_sidebar_width(width: int) -> None:
+        if prefs.sidebar_collapsed is not None:
+            collapsed = prefs.sidebar_collapsed
+        else:
+            collapsed = width < COLLAPSE_BELOW
+        if collapsed != sidebar.collapsed:
+            sidebar.set_collapsed(collapsed)
+
+    def save_window_state() -> None:
+        if saved["done"]:
+            return
+        saved["done"] = True
+        maximized = window.isMaximized()
+        geometry = window.normalGeometry() if maximized else window.geometry()
+        state = UiPreferences(
+            width=geometry.width(),
+            height=geometry.height(),
+            x=geometry.x(),
+            y=geometry.y(),
+            maximized=maximized,
+            section=current["section"],
+            sidebar_collapsed=prefs.sidebar_collapsed,
         )
-        if snap.profile_id != state["profile"]:
-            state["profile"] = snap.profile_id
-            index = profile.findData(snap.profile_id)
-            if index >= 0:
-                profile.blockSignals(True)
-                profile.setCurrentIndex(index)
-                profile.blockSignals(False)
-        pure.blockSignals(True)
-        pure.setChecked(snap.profile_mode == "pure")
-        pure.blockSignals(False)
-        if snap.output_id != state["output"]:
-            state["output"] = snap.output_id
-        events = vm.drain()
-        normal = ""
-        cleared = False
-        for event in events:
-            if event.name == "command_error":
-                # Ошибка команды из рабочего потока: показывается до
-                # подтверждённого успеха или более новой ошибки и не
-                # стирается фоновыми событиями.
-                state["error"] = str(event.payload.get("message") or "не удалось выполнить команду")
-                continue
-            if event.name == "command_ok":
-                # View-model присылает успех только тогда, когда он снимает
-                # показанную ошибку и не является запоздавшим.
-                state["error"] = ""
-                cleared = True
-                continue
-            track = event.payload.get("track")
-            normal = event.name + (f" · {track.label}" if track else "")
-        if state["error"]:
-            _show_status(f"Ошибка: {state['error']}", error=True)
-        elif normal:
-            state["normal"] = normal
-            _show_status(normal)
-        elif cleared:
-            _show_status(str(state["normal"]))
+        try:
+            save_preferences(state)
+        except Exception:
+            # Закрытию окна это не мешает.
+            log.warning("не удалось сохранить состояние окна", exc_info=True)
+
+    # Явный Tab-порядок: sidebar → страница → player bar → настройки в topbar.
+    chain: list[QWidget] = [sidebar.buttons[item.id] for item in SECTIONS]
+    chain += [home.wave_button]
+    chain += [
+        player_bar.prev_button,
+        player_bar.play_button,
+        player_bar.next_button,
+        player_bar.stop_button,
+        player_bar.seek,
+        player_bar.volume,
+        player_bar.pure,
+        player_bar.profile,
+        player_bar.output,
+        topbar.settings_button,
+    ]
+    for first, second in zip(chain, chain[1:], strict=False):
+        QWidget.setTabOrder(first, second)
+
+    # Раздел из сохранённого состояния: неизвестный или ещё не готовый — главная.
+    restored = section(prefs.section)
+    sidebar.select(restored.id if restored.ready else HOME)
+    apply_sidebar_width(prefs.width)
 
     def load_outputs() -> None:
         try:
@@ -251,40 +287,32 @@ def _build_window(vm: PlayerViewModel) -> Any:
             log.debug("список выходов для окна недоступен", exc_info=True)
             items = []
         if items:
-            refresh_outputs(items)
+            player_bar.set_outputs(items)
 
-    prev_button.clicked.connect(lambda: guarded("Предыдущий", vm.previous))
-    play_button.clicked.connect(lambda: guarded("Пауза", vm.toggle))
-    next_button.clicked.connect(lambda: guarded("Следующий", vm.next))
-    stop_button.clicked.connect(lambda: guarded("Стоп", vm.stop))
-    wave_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
-
-    def open_lab() -> None:
-        from .soundlab import open_soundlab
-
-        open_soundlab(vm)
-        refresh()
-
-    lab_button.clicked.connect(open_lab)
-    volume.valueChanged.connect(lambda value: guarded("Громкость", lambda: vm.set_volume(value)))
-    seek.sliderPressed.connect(lambda: state.__setitem__("dragging", True))
-    seek.sliderReleased.connect(lambda: _seek_released())
-
-    def _seek_released() -> None:
-        state["dragging"] = False
-        # Длительность неизвестна или нулевая: перемотка недоступна, и
-        # отпускание ползунка не должно отправлять ложный seek(0).
-        if not state["seekable"] or cast(int, state["length"]) <= 0:
+    def toggle_from_keyboard() -> None:
+        # Space работает как play/pause, пока пользователь не вводит текст и
+        # не нажимает кнопку (для кнопки Space означает её нажатие).
+        focus = QApplication.focusWidget()
+        if isinstance(focus, QLineEdit):
             return
-        guarded("Перемотка", lambda: vm.seek(int(seek.value() * cast(int, state["length"]) / 1000)))
+        if isinstance(focus, QComboBox):
+            return
+        if isinstance(focus, QAbstractButton):
+            focus.click()
+            return
+        guarded("Пауза", vm.toggle)
 
-    profile.currentIndexChanged.connect(
-        lambda index: guarded("Профиль", lambda: vm.set_profile(profile.itemData(index)))
-    )
-    pure.toggled.connect(lambda checked: guarded("Pure", lambda: vm.set_mode("pure" if checked else "enhanced")))
-    output.currentIndexChanged.connect(
-        lambda index: guarded("Выход", lambda: vm.set_output(output.itemData(index)))
-    )
+    def focus_search() -> None:
+        # В UI-01 поле поиска выключено: фокус ему не передаётся.
+        if topbar.search.isEnabled():
+            topbar.search.setFocus()
+
+    space = QShortcut(QKeySequence(Qt.Key.Key_Space), window)
+    space.setContext(Qt.ShortcutContext.WindowShortcut)
+    space.activated.connect(toggle_from_keyboard)
+    find = QShortcut(QKeySequence.StandardKey.Find, window)
+    find.setContext(Qt.ShortcutContext.WindowShortcut)
+    find.activated.connect(focus_search)
 
     timer = QTimer(window)
     timer.timeout.connect(refresh)
@@ -296,8 +324,15 @@ def _build_window(vm: PlayerViewModel) -> Any:
     refresh()
     # Для тестов: один кадр обновления без запуска таймера.
     window._refresh = refresh  # type: ignore[attr-defined]
-    window._status = status  # type: ignore[attr-defined]
+    window._status = player_bar.status  # type: ignore[attr-defined]
     window._viewmodel = vm  # type: ignore[attr-defined]
+    window._sidebar = sidebar  # type: ignore[attr-defined]
+    window._pages = pages  # type: ignore[attr-defined]
+    window._nav_buttons = sidebar.buttons  # type: ignore[attr-defined]
+    window._topbar = topbar  # type: ignore[attr-defined]
+    window._player_bar = player_bar  # type: ignore[attr-defined]
+    window._save_state = save_window_state if persist else (lambda: None)  # type: ignore[attr-defined]
+    window._toggle_from_keyboard = toggle_from_keyboard  # type: ignore[attr-defined]
     return window
 
 
@@ -316,8 +351,16 @@ def run_window(player: Any) -> int:
     app.setApplicationName(TITLE)
     viewmodel = PlayerViewModel(player)
     viewmodel.start_polling()
-    window = _build_window(viewmodel)
+    try:
+        prefs = load_preferences()
+    except Exception:
+        log.warning("не удалось прочитать состояние окна", exc_info=True)
+        prefs = UiPreferences()
+    window = _build_window(viewmodel, prefs)
     window.show()
+    # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
+    # closeEvent: состояние окна сохраняется отдельно.
+    app.aboutToQuit.connect(window._save_state)
 
     # Qt-цикл выполняется в C++ и не даёт Python обработать сигнал: без
     # «сердцебиения» SIGTERM/SIGINT не закрывают окно, и процесс остаётся

@@ -3,7 +3,7 @@ All stages proposed; stabilization-first, no runtime until gates passed. P0/P1 h
 | Stage | Scope | Gate |
 |---|---|---|
 | UI-00 | approve tokens, layout, mockups, component states, asset rights | owner review |
-| UI-01 | shell, sidebar/topbar, persistent transport, responsive | U-01, D-01/02/04/05/06 preserved |
+| UI-01 | shell, sidebar/topbar, persistent transport, responsive | U-01, D-01/02/04/05/06 preserved — **done in code** ([plan](../plans/UI-01-shell.md)); real Mint/X11 smoke NOT RUN |
 | UI-02 | home, wave, search, library, queue, playlists | provider capability, loading/error tests |
 | UI-03 | Sound Lab polish | real DSP state, A/B, rollback |
 | UI-04 | brand assets, static Franky, icon/tray | canonical checksum, small icon tests |
