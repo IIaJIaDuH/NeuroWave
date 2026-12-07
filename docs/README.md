@@ -22,6 +22,8 @@
   - [0005](decisions/0005-audio-engine.md) — Аудиодвижок: отдельный mpv + JSON IPC + lavfi;
   - [0006](decisions/0006-license.md) — лицензия проекта;
   - [0007](decisions/0007-usb-mixtape.md) — USB Mixtape: автономный экспорт в отдельном модуле.
+- [front/](front/README.md) — фронтенд: спецификация интерфейса, дизайн-система Deep Space, архитектура UI, этапы UI-00…UI-09 и макеты.
+- [brand/](brand/README.md) — бренд DJ Franky: брендбук, канон v1, характер, анимация под бит.
 - [features/usb-mixtape/](features/usb-mixtape/README.md) — ТЗ, безопасность и архитектура USB Mixtape (функция не реализована).
 - `plans/` — рабочие планы WO из ревью (поручения исполнителю, после выполнения — с пометкой «Выполнено»):
   - [WO-10a-provider-spec](plans/WO-10a-provider-spec.md) — Особые случаи провайдеров — в `ProviderSpec` (R-15);
