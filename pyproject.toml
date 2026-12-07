@@ -78,6 +78,7 @@ module = [
     "neurowave.dispatcher",
     "neurowave.storage.*",
     "neurowave.net.*",
+    "neurowave.playback.*",
     "neurowave.providers.base",
     "neurowave.providers.protocols",
     "neurowave.providers.registry",

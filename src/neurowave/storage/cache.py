@@ -357,17 +357,31 @@ def _unlink_quietly(path: Path | str) -> None:
         pass
 
 
+class CacheCancelled(CacheError):
+    """Загрузка в кеш отменена вызывающим (устаревшая предзагрузка)."""
+
+
+def _raise_if_cancelled(cancel: threading.Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise CacheCancelled("Загрузка в кеш отменена")
+
+
 def download_to_cache(
     cache: MediaCache,
     key: str,
     url: str,
     timeout: float = 20.0,
     max_bytes: int | None = None,
+    cancel: threading.Event | None = None,
 ) -> Path:
     """Скачать поток в кеш (для предзагрузки следующего трека).
 
     Данные пишутся кусками во временный файл в каталоге кеша и переносятся
     атомарно: трек не держится в памяти целиком (FLAC — это десятки МБ).
+
+    ``cancel`` проверяется перед каждым чтением и после цикла: взведённое
+    событие прерывает загрузку с :class:`CacheCancelled`, а временный файл
+    удаляется той же веткой, что и при любом другом отказе.
     """
     quota = cache.stats().quota_bytes
     limit = min(quota, MAX_TRACK_BYTES) if max_bytes is None else min(quota, max_bytes)
@@ -382,6 +396,7 @@ def download_to_cache(
                         raise CacheError("Ответ больше разрешённого размера трека в кеше")
                     written = 0
                     while True:
+                        _raise_if_cancelled(cancel)
                         chunk = response.read(DOWNLOAD_CHUNK)
                         if not chunk:
                             break
@@ -389,6 +404,7 @@ def download_to_cache(
                         if written > limit:
                             raise CacheError("Ответ больше разрешённого размера трека в кеше")
                         handle.write(chunk)
+                    _raise_if_cancelled(cancel)
             except OSError as exc:
                 raise CacheError(f"Не удалось загрузить трек в кеш: {exc}") from exc
             handle.flush()

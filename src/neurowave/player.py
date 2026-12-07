@@ -16,34 +16,38 @@ from typing import Any, Callable, Iterable, Protocol, TypeVar
 
 from .audio.backend import AudioBackend
 from .audio.dsp_controller import DspController, DspStatus
-from .audio.devices import AudioOutput, build_outputs, classify, probe_default_sink, probe_sinks
+from .audio.devices import AudioOutput
 from .audio.dsp_profiles import AudioProfile, resolve_profile
 from .audio.profile_store import ProfileRegistry
 from .config import SAFE_VOLUME, Settings
 from .domain import Quality, StreamInfo, Track
 from .events import (
     CacheHit,
-    OutputChanged,
     Paused,
     PlaybackError,
     PlaybackFailed,
     PlayerEvent,
-    Prefetched,
     QueueFinished,
     Resumed,
     Stopped,
     TrackStarted,
     VolumeChanged,
     VolumeLimited,
-    WaveExtended,
-    WaveRefillFailed,
     parse_event,
 )
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
+from .playback.outputs import OutputManager
+from .playback.prefetch import Prefetcher
+from .playback.wave import (
+    WAVE_DEDUP_WINDOW as WAVE_DEDUP_WINDOW,
+    WAVE_KEEP_PLAYED as WAVE_KEEP_PLAYED,
+    WAVE_REFILL_THRESHOLD as WAVE_REFILL_THRESHOLD,
+    WaveSession,
+)
 from .providers.router import ProviderRouter, accepts_keyword
 from .queue import Queue
 from .state import Overlay, PlayerStateMachine, PlayerStatus
-from .storage.cache import MediaCache, download_to_cache
+from .storage.cache import MediaCache
 from .storage.db import Database
 
 log = logging.getLogger(__name__)
@@ -72,12 +76,6 @@ MAX_CONSECUTIVE_FAILURES = 2
 #: Трек, проигравший дольше этого, считается рабочим: его поздний обрыв
 #: (сеть, CDN) начинает новый счёт отказов, а не продолжает старый.
 PLAYED_ENOUGH_SECONDS = 10.0
-#: Волна догружается, когда впереди осталось не больше стольких треков.
-WAVE_REFILL_THRESHOLD = 1
-#: Сколько последних треков волны не повторять при догрузке.
-WAVE_DEDUP_WINDOW = 30
-#: Сколько сыгранных треков волны держать в очереди (для «назад»).
-WAVE_KEEP_PLAYED = 50
 
 
 class MusicAdapterProtocol(Protocol):
@@ -118,10 +116,13 @@ class PlayerService:
         self.store = store
         self.cache = cache
         self._listeners: list[EventListener] = [listener] if listener is not None else []
-        self._prefetch_enabled = prefetch and cache is not None
-        self._prefetch_thread: threading.Thread | None = None
+        self._prefetcher = Prefetcher(
+            cache, self._stream_url, self._cache_allowed, self._emit, enabled=prefetch
+        )
         self._failures = 0
-        self._wave_active = False
+        self._wave = WaveSession(
+            lambda: self.queue, self._fetch_wave, self._wave_feedback_call, self._emit
+        )
         # Автопереход идёт из потока аудиособытий, а команды — из CLI/MPRIS.
         # Старт трека должен выполняться целиком, иначе события перепутаются.
         self._lock = threading.RLock()
@@ -139,6 +140,7 @@ class PlayerService:
         self.dsp = dsp if dsp is not None else DspController(
             backend, settings=self.settings, listener=self._notify_dsp, registry=self.profiles
         )
+        self._outputs = OutputManager(backend, self.settings, self._emit)
         self.backend.set_volume(self._apply_volume_policy())
 
     # --- свойства -----------------------------------------------------
@@ -188,10 +190,10 @@ class PlayerService:
         """
         if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
             self.state.transition(PlayerStatus.READY)
-        tracks = self._fetch_wave()
+        tracks = self._wave.start()
         if not tracks:
             raise TrackUnavailable("«Моя волна» не вернула треки")
-        self._wave_active = True
+        self._wave.active = True
         self.queue.clear()
         self.queue.extend(tracks)
         self.queue.jump(0)
@@ -214,7 +216,7 @@ class PlayerService:
             raise PlayerError(f"Некорректный индекс старта: {start}")
         if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
             self.state.transition(PlayerStatus.READY)
-        self._wave_active = False
+        self._wave.active = False
         self.queue.clear()
         self.queue.extend(items)
         self.queue.jump(start)
@@ -307,6 +309,7 @@ class PlayerService:
     @serialized
     def stop(self) -> None:
         self.backend.stop()
+        self._prefetcher.cancel()
         self.state.clear_overlay()
         if self.state.status is not PlayerStatus.STOPPED:
             self.state.transition(PlayerStatus.STOPPED)
@@ -344,70 +347,17 @@ class PlayerService:
             return self.dsp.apply(chosen)
         # mpv ещё не запущен: не поднимаем процесс ради фильтра, но интерфейс
         # должен видеть выбранный профиль, а не предыдущий.
-        self.dsp.status = DspStatus(profile=chosen, mode=chosen.mode, graph=None, confirmed=False)
-        return self.dsp.status
+        return self.dsp.preselect(chosen)
 
     # --- аудиовыход ---------------------------------------------------
     def outputs(self) -> list[AudioOutput]:
         """Выходы с типами и кодеками; без запущенного mpv — только настройка."""
-        running = bool(getattr(self.backend, "is_running", False))
-        devices = self.backend.audio_devices() if running else []
-        current = self.backend.audio_device() if running else None
-        return build_outputs(
-            devices, probe_sinks(), current or (self.settings.audio_output or None), probe_default_sink()
-        )
+        return self._outputs.outputs()
 
     @serialized
     def set_output(self, device_id: str) -> AudioOutput:
-        """Выбрать выход. Несуществующий id отвергается до отправки в mpv.
-
-        mpv молча принимает любой id и продолжает играть «в никуда», поэтому
-        проверка по списку обязательна — иначе пользователь думает, что звук
-        переключился.
-        """
-        device_id = (device_id or "auto").strip()
-        running = bool(getattr(self.backend, "is_running", False))
-        available = self.backend.audio_devices() if running else []
-        known = {str(item.get("name")) for item in available if isinstance(item, dict)}
-        if known and device_id not in known:
-            options = ", ".join(sorted(known))
-            raise PlayerError(f"Нет такого аудиовыхода: {device_id}. Доступны: {options}")
-        previous = self.settings.audio_output
-        self.settings.audio_output = device_id
-        if not running:
-            return AudioOutput(id=device_id, name=device_id, kind=classify(device_id), current=True)
-        try:
-            self.backend.set_audio_device(device_id)
-            actual = self.backend.audio_device()
-            if actual is not None and actual != device_id:
-                raise PlayerError(f"mpv оставил другой выход: {actual}")
-        except PlayerError:
-            self.settings.audio_output = previous
-            if previous:
-                try:
-                    self.backend.set_audio_device(previous)
-                except PlayerError:
-                    pass
-            raise
-        chosen = next((item for item in self.outputs() if item.id == device_id), None)
-        output = chosen or AudioOutput(id=device_id, name=device_id, kind=classify(device_id), current=True)
-        self._emit(OutputChanged(output=output.to_dict()))
-        return output
-
-    def _sync_output(self) -> None:
-        """Применить сохранённый выход. Исчезнувшее устройство не ломает звук."""
-        desired = (self.settings.audio_output or "").strip()
-        if not desired or desired == "auto":
-            return
-        if self.backend.audio_device() == desired:
-            return
-        known = {str(item.get("name")) for item in self.backend.audio_devices() if isinstance(item, dict)}
-        if desired not in known:
-            return
-        try:
-            self.backend.set_audio_device(desired)
-        except PlayerError:
-            pass
+        """Выбрать выход; проверка и откат — в :class:`OutputManager`."""
+        return self._outputs.set_output(device_id)
 
     @serialized
     def set_dsp_mode(self, mode: str) -> DspStatus:
@@ -419,8 +369,7 @@ class PlayerService:
                 "flat" if parsed is DspMode.PURE else self.profiles.resolve(self.settings.dsp_profile).id
             )
             chosen = self.profiles.resolve(self.settings.dsp_profile)
-            self.dsp.status = DspStatus(profile=chosen, mode=parsed)
-            return self.dsp.status
+            return self.dsp.preselect(chosen, parsed)
         return self.dsp.set_mode(parsed)
 
     def close(self) -> None:
@@ -429,6 +378,7 @@ class PlayerService:
         self._closed = True
         try:
             self.dsp.invalidate()
+            self._prefetcher.close()
             self.backend.shutdown()
         finally:
             if self.store is not None:
@@ -495,7 +445,7 @@ class PlayerService:
         self.backend.set_volume(self._apply_volume_policy())
         # Фильтры и выход живут в mpv между треками, поэтому обычно no-op.
         self.dsp.sync()
-        self._sync_output()
+        self._outputs.sync()
         self.backend.play()
         self.state.transition(PlayerStatus.PLAYING)
         self.state.clear_overlay(Overlay.TRACK_UNAVAILABLE)
@@ -545,20 +495,20 @@ class PlayerService:
         без этого сервис не отличает пропуск на первой секунде от пропуска
         в конце (R-10).
         """
-        if not self._wave_active:
+        if not self._wave.active:
             return
         track_key = self._current_id()
         if track_key is None:
             return
         played = self._played_seconds(kind) if kind in ("finished", "skip") else None
-        try:
-            if self._router is not None:
-                self._router.wave_feedback(kind, track_key, total_played_seconds=played)
-            else:
-                self.adapter.wave_feedback(kind, track_key, total_played_seconds=played)
-        except Exception:
-            log.debug("feedback волны %s для %s не отправлен", kind, track_key, exc_info=True)
-            return
+        self._wave.feedback(kind, track_key, played)
+
+    def _wave_feedback_call(self, kind: str, track_key: str, played: float | None) -> None:
+        """Отправить feedback тому, кто владеет волной: router или адаптер."""
+        if self._router is not None:
+            self._router.wave_feedback(kind, track_key, total_played_seconds=played)
+        else:
+            self.adapter.wave_feedback(kind, track_key, total_played_seconds=played)
 
     def _played_seconds(self, kind: str) -> float | None:
         """Сыгранное время: длительность для доигравшего, позиция для пропуска."""
@@ -585,39 +535,8 @@ class PlayerService:
         return self.adapter.wave_tracks()  # адаптер со старым контрактом без ``after``
 
     def _refill_wave(self, force: bool = False) -> bool:
-        """Догрузить волну, пока очередь не закончилась (R-01).
-
-        Возвращает ``True``, если в очередь добавились треки. Сбой сети не
-        останавливает текущий трек: следующая попытка будет на следующем
-        переходе.
-        """
-        if not self._wave_active:
-            return False
-        if not force and len(self.queue.upcoming) > WAVE_REFILL_THRESHOLD:
-            return False
-        current = self.queue.current
-        after = self._current_id() if current is not None else None
-        try:
-            tracks = self._fetch_wave(after)
-        except Exception as exc:
-            log.warning("волна не догрузилась: %s: %s", type(exc).__name__, exc)
-            self._emit(WaveRefillFailed(error=str(exc)))
-            return False
-        items = self.queue.items
-        position = max(self.queue.position, 0)
-        recent = {track.key for track in items[max(0, position - WAVE_DEDUP_WINDOW) :]}
-        fresh: list[Track] = []
-        for track in tracks:
-            if track.available and track.key not in recent:
-                recent.add(track.key)
-                fresh.append(track)
-        if not fresh:
-            return False
-        self.queue.extend(fresh)
-        self.queue.trim_played(WAVE_KEEP_PLAYED)
-        log.info("волна догружена: +%s треков, в очереди %s", len(fresh), len(self.queue))
-        self._emit(WaveExtended(count=len(fresh)))
-        return True
+        """Догрузить волну (см. :meth:`WaveSession.refill`)."""
+        return self._wave.refill(self._current_id() if self.queue.current is not None else None, force=force)
 
     def _handle_failure(self, exc: NeuroWaveError) -> bool:
         """Обработать отказ запуска: посчитать, показать и перейти дальше.
@@ -717,29 +636,7 @@ class PlayerService:
         return track.key if self._router is not None else track.id
 
     def _prefetch_next(self) -> None:
-        cache = self.cache  # присваивается один раз в __init__; локальная копия — для сужения Optional
-        if not self._prefetch_enabled or cache is None:
-            return
-        if self._prefetch_thread is not None and self._prefetch_thread.is_alive():
-            return
-        upcoming = self.queue.preview_next()
-        if upcoming is None or not self._cache_allowed(upcoming):
-            return
-        if cache.has(upcoming.key):
-            return
-
-        def worker() -> None:
-            try:
-                stream = self._stream_url(upcoming)
-                download_to_cache(cache, upcoming.key, stream.url, timeout=20.0)
-                self._emit(Prefetched(track=upcoming))
-            except Exception as exc:
-                # Предзагрузка необязательна: пользователю не показываем, в журнал — да.
-                log.debug("предзагрузка %s не удалась: %s: %s", upcoming.key, type(exc).__name__, exc)
-                return
-
-        self._prefetch_thread = threading.Thread(target=worker, daemon=True)
-        self._prefetch_thread.start()
+        self._prefetcher.schedule(self.queue.preview_next())
 
     def _emit(self, event: PlayerEvent) -> None:
         self._dispatch(event.name.value, event.payload())

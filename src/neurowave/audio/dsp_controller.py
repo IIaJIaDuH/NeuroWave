@@ -120,6 +120,20 @@ class DspController:
         self.status = DspStatus()
         self._graph = None
 
+    def preselect(self, profile: AudioProfile, mode: DspMode | None = None) -> DspStatus:
+        """Запомнить выбор, пока mpv не запущен: без IPC и без событий.
+
+        Интерфейс сразу видит выбранный профиль; применится он при старте
+        трека через ``sync()``.
+        """
+        self.status = DspStatus(
+            profile=profile,
+            mode=mode if mode is not None else profile.mode,
+            graph=None,
+            confirmed=False,
+        )
+        return self.status
+
     # --- применение ---------------------------------------------------
     def apply(self, profile: AudioProfile | str, *, persist: bool = True) -> DspStatus:
         """Применить профиль; при отказе — откат, а не ложный успех."""
