@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 from dataclasses import dataclass, field
@@ -18,6 +19,8 @@ from typing import Any, Callable
 
 from ..dispatcher import CommandDispatcher
 from ..domain import Track
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -146,6 +149,7 @@ class PlayerViewModel:
                 self.set_position(self.player.backend.position_ms())
             except Exception:
                 # mpv мог закрыться: позиция просто не обновляется.
+                log.debug("позиция не прочитана", exc_info=True)
                 continue
 
     # --- снимок --------------------------------------------------------
@@ -189,7 +193,7 @@ class PlayerViewModel:
                 if output.id == output_id:
                     return output.label()
         except Exception:
-            pass
+            log.debug("список выходов недоступен", exc_info=True)
         return output_id
 
     # --- команды -------------------------------------------------------

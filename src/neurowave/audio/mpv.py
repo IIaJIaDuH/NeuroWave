@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 import math
 import os
 import queue
@@ -25,6 +26,8 @@ from typing import Any, Callable
 from ..config import MAX_VOLUME
 from ..errors import PlayerError
 from .backend import EndHandler
+
+log = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 5.0
 COMMAND_TIMEOUT = 3.0
@@ -285,6 +288,7 @@ class MpvBackend:
             self.shutdown()
             raise PlayerError("Не удалось подключиться к mpv IPC")
         self._closing = False
+        log.info("mpv запущен (pid %s), IPC %s", self._process.pid, self._socket_path)
         with self._state_lock:
             self._entry_id = None
         self._reader = threading.Thread(
@@ -307,7 +311,7 @@ class MpvBackend:
             process.kill()
             process.wait(timeout=3)
         except Exception:
-            pass
+            log.debug("mpv не завершился по kill", exc_info=True)
 
     def shutdown(self) -> None:
         # Без _order_lock: иначе обработчик end-file, ждавший замка, после
@@ -319,7 +323,7 @@ class MpvBackend:
             if self._socket is not None:
                 self._send({"command": ["quit"]})
         except Exception:
-            pass
+            log.debug("quit не отправлен в mpv", exc_info=True)
         for sock in (self._socket,):
             if sock is not None:
                 try:
@@ -332,10 +336,11 @@ class MpvBackend:
                 self._process.terminate()
                 self._process.wait(timeout=3)
             except Exception:
+                log.debug("mpv не завершился по terminate, kill", exc_info=True)
                 try:
                     self._process.kill()
                 except Exception:
-                    pass
+                    log.debug("mpv не завершился по kill", exc_info=True)
         self._process = None
         if self._reader is not None and self._reader.is_alive():
             self._reader.join(timeout=1)
@@ -646,6 +651,7 @@ class MpvBackend:
         if not event.wait(COMMAND_TIMEOUT):
             self._pending.pop(request_id, None)
             self.last_error = f"timeout: {args[0]}"
+            log.warning("mpv не ответил на %s за %s с", args[0], COMMAND_TIMEOUT)
             raise PlayerError(f"mpv не ответил на команду {args[0]}")
         self._pending.pop(request_id, None)
         reply = box.get("reply")
@@ -706,6 +712,7 @@ class MpvBackend:
         except OSError:
             pass
         self.last_error = "mpv завершился"
+        log.warning("связь с mpv потеряна: процесс завершился или закрыл IPC")
         for event, box in list(self._pending.values()):
             box["reply"] = {"error": "mpv завершился"}
             event.set()
@@ -747,7 +754,9 @@ class MpvBackend:
             try:
                 item()
             except Exception:
-                pass
+                # Раньше исключение обработчика пропадало бесследно, и сбой
+                # автоперехода выглядел как «плеер просто встал».
+                log.exception("обработчик события mpv упал")
 
     def _handle_message(self, message: dict[str, Any]) -> None:
         if "event" in message:

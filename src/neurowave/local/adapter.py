@@ -10,12 +10,15 @@
 
 from __future__ import annotations
 
+import logging
 import random
 from pathlib import Path
 from typing import Any
 
 from ..domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
 from ..errors import TrackUnavailable
+
+log = logging.getLogger(__name__)
 
 AUDIO_EXTENSIONS = {
     ".mp3",
@@ -71,6 +74,7 @@ def _read_tags(path: Path) -> dict[str, Any]:
     try:
         tag = TinyTag.get(str(path))
     except Exception:
+        log.debug("теги не прочитаны: %s", path, exc_info=True)
         return {}
     if tag is None:
         return {}

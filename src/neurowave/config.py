@@ -115,6 +115,8 @@ class Paths:
     config_dir: Path
     data_dir: Path
     cache_dir: Path
+    #: XDG_STATE_HOME: журнал. ``None`` — внутри data_dir (старые вызовы).
+    state_dir: Path | None = None
 
     @classmethod
     def resolve(cls, env: Mapping[str, str] | None = None) -> "Paths":
@@ -122,7 +124,7 @@ class Paths:
         override = env.get("NEUROWAVE_HOME")
         if override:
             root = Path(override).expanduser()
-            return cls(root / "config", root / "data", root / "cache")
+            return cls(root / "config", root / "data", root / "cache", root / "state")
 
         def xdg(variable: str, default: str) -> Path:
             raw = env.get(variable)
@@ -133,12 +135,17 @@ class Paths:
             xdg("XDG_CONFIG_HOME", ".config") / APP_NAME,
             xdg("XDG_DATA_HOME", ".local/share") / APP_NAME,
             xdg("XDG_CACHE_HOME", ".cache") / APP_NAME,
+            xdg("XDG_STATE_HOME", ".local/state") / APP_NAME,
         )
 
     def ensure(self) -> "Paths":
         for directory in (self.config_dir, self.data_dir, self.cache_dir):
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         return self
+
+    @property
+    def log_dir(self) -> Path:
+        return self.state_dir if self.state_dir is not None else self.data_dir / "logs"
 
     @property
     def settings_file(self) -> Path:

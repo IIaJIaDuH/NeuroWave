@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import functools
+import logging
 import threading
 import time
 from typing import Any, Callable, Iterable, Protocol, TypeVar
@@ -26,6 +27,8 @@ from .queue import Queue
 from .state import Overlay, PlayerStateMachine, PlayerStatus
 from .storage.cache import MediaCache, download_to_cache
 from .storage.db import Database
+
+log = logging.getLogger(__name__)
 
 EventListener = Callable[[str, dict[str, Any]], None]
 _F = TypeVar("_F", bound=Callable[..., Any])
@@ -475,6 +478,12 @@ class PlayerService:
         self._started_at = time.monotonic()
         if self.store is not None:
             self._current_history_id = self.store.record_play(track)
+        log.info(
+            "играет %s%s%s",
+            track.key,
+            f" [{quality.label()}]" if quality else "",
+            " (кеш)" if from_cache else "",
+        )
         self._send_feedback("started")
         self._emit(
             "track",
@@ -526,6 +535,7 @@ class PlayerService:
             else:
                 self.adapter.wave_feedback(kind, track_key, total_played_seconds=played)
         except Exception:
+            log.debug("feedback волны %s для %s не отправлен", kind, track_key, exc_info=True)
             return
 
     def _played_seconds(self, kind: str) -> float | None:
@@ -536,6 +546,7 @@ class PlayerService:
         try:
             position = int(self.backend.position_ms())
         except Exception:
+            log.debug("позиция для feedback не прочитана", exc_info=True)
             position = 0
         if position > 0:
             return round(position / 1000, 1)
@@ -567,6 +578,7 @@ class PlayerService:
         try:
             tracks = self._fetch_wave(after)
         except Exception as exc:
+            log.warning("волна не догрузилась: %s: %s", type(exc).__name__, exc)
             self._emit("wave_refill_failed", error=str(exc))
             return False
         items = self.queue.items
@@ -581,6 +593,7 @@ class PlayerService:
             return False
         self.queue.extend(fresh)
         self.queue.trim_played(WAVE_KEEP_PLAYED)
+        log.info("волна догружена: +%s треков, в очереди %s", len(fresh), len(self.queue))
         self._emit("wave_extended", count=len(fresh))
         return True
 
@@ -592,6 +605,13 @@ class PlayerService:
         для первого трека нет.
         """
         self._failures += 1
+        log.warning(
+            "отказ %s/%s: %s: %s",
+            self._failures,
+            MAX_CONSECUTIVE_FAILURES,
+            type(exc).__name__,
+            exc,
+        )
         self._emit("error", error=str(exc))
         self.state.set_overlay(Overlay.TRACK_UNAVAILABLE, str(exc))
         if self._failures >= MAX_CONSECUTIVE_FAILURES:
@@ -605,6 +625,7 @@ class PlayerService:
         return self._play_current_or_skip() is None
 
     def _finish(self) -> None:
+        log.info("очередь завершена")
         self.backend.stop()
         self._current_quality = None
         if self.state.status is not PlayerStatus.STOPPED:
@@ -659,7 +680,7 @@ class PlayerService:
         try:
             mark(self._current_history_id)
         except Exception:
-            pass
+            log.debug("история: отметка «дослушан» не записана", exc_info=True)
 
     def _played_enough(self) -> bool:
         if self._started_at is None:
@@ -689,8 +710,10 @@ class PlayerService:
                 stream = self._stream_url(upcoming)
                 download_to_cache(self.cache, upcoming.key, stream.url, timeout=20.0)
                 self._emit("prefetched", track=upcoming)
-            except Exception:
-                return  # предзагрузка необязательна и не должна шуметь
+            except Exception as exc:
+                # Предзагрузка необязательна: пользователю не показываем, в журнал — да.
+                log.debug("предзагрузка %s не удалась: %s: %s", upcoming.key, type(exc).__name__, exc)
+                return
 
         self._prefetch_thread = threading.Thread(target=worker, daemon=True)
         self._prefetch_thread.start()
@@ -700,4 +723,4 @@ class PlayerService:
             try:
                 listener(event, payload)
             except Exception:
-                pass
+                log.exception("слушатель упал на событии %s", event)

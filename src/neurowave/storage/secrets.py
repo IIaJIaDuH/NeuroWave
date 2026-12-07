@@ -12,12 +12,16 @@
 
 from __future__ import annotations
 
+import logging
 import hashlib
 import os
 from pathlib import Path
 from typing import Mapping
 
 from ..config import Paths
+from ..logs import register_secret
+
+log = logging.getLogger(__name__)
 
 KEYRING_SERVICE = "neurowave"
 DEFAULT_PROVIDER = "yandex"
@@ -79,6 +83,7 @@ class TokenStore:
             keyring.get_keyring()
             return keyring
         except Exception:  # keyring отсутствует или нет backend
+            log.debug("keyring недоступен, токены — в файле 0600", exc_info=True)
             return None
 
     @property
@@ -93,12 +98,18 @@ class TokenStore:
         token = (token or "").strip()
         if not token:
             raise ValueError("empty token")
+        register_secret(token)
         if self._keyring is not None:
             try:
                 self._keyring.set_password(KEYRING_SERVICE, self._user, token)
                 self._remove_file()
                 return
-            except Exception:
+            except Exception as exc:
+                log.warning(
+                    "keyring не принял токен %s (%s): сохраняю в файл 0600",
+                    self._provider,
+                    type(exc).__name__,
+                )
                 # Старая запись не должна пережить новый токен: иначе следующий
                 # запуск прочитает её из keyring раньше файла.
                 self._forget_keyring_entry()
@@ -110,29 +121,31 @@ class TokenStore:
         # (при удачной записи файл удаляется), значит он свежее записи keyring.
         from_file = self._read_file()
         if from_file:
+            register_secret(from_file)
             return from_file
         if self._keyring is not None:
             try:
                 token = self._keyring.get_password(KEYRING_SERVICE, self._user)
                 if token:
+                    register_secret(token.strip())
                     return token.strip()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("keyring не отдал токен %s: %s", self._provider, type(exc).__name__)
         return None
 
     def delete(self) -> None:
         if self._keyring is not None:
             try:
                 self._keyring.delete_password(KEYRING_SERVICE, self._user)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("keyring не удалил токен %s: %s", self._provider, type(exc).__name__)
         self._remove_file()
 
     def _forget_keyring_entry(self) -> None:
         try:
             self._keyring.delete_password(KEYRING_SERVICE, self._user)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("старая запись keyring не удалена: %s", type(exc).__name__)
 
     def present(self) -> bool:
         return bool(self.load())

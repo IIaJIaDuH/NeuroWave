@@ -9,6 +9,7 @@ mpv и сравнивается с ожидаемым. Если mpv отказа
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -26,6 +27,8 @@ from .dsp_profiles import (
     get_profile,
     resolve_profile,
 )
+
+log = logging.getLogger(__name__)
 
 Listener = Callable[[str, dict[str, Any]], None]
 
@@ -236,4 +239,4 @@ class DspController:
         try:
             self._listener(event, {"status": status.to_dict()})
         except Exception:  # слушатель не должен ломать аудиотракт
-            pass
+            log.exception("слушатель DSP упал на событии %s", event)

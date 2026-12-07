@@ -10,10 +10,13 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from typing import Any
 
 from .viewmodel import PlayerViewModel
+
+log = logging.getLogger(__name__)
 
 TITLE = "NeuroWave"
 REFRESH_MS = 200
@@ -191,6 +194,7 @@ def _build_window(vm: PlayerViewModel) -> Any:
         try:
             items = [(item.id, item.label()) for item in vm.player.outputs()]
         except Exception:
+            log.debug("список выходов для окна недоступен", exc_info=True)
             items = []
         if items:
             refresh_outputs(items)

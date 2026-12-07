@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 import time
@@ -43,6 +44,8 @@ from ..errors import (
     TrackUnavailable,
 )
 from ..streams import valid_stream_url as _valid_stream_url
+
+log = logging.getLogger(__name__)
 
 WAVE_STATION = "user:onyourwave"
 LOSSLESS_CODECS = {"flac", "alac", "wav", "aiff"}
@@ -343,6 +346,7 @@ class YandexMusicAdapter:
             status = client.account_status()
             plus = _plus_flag(getattr(status, "plus", None))
         except Exception:  # noqa: BLE001 - без статуса Плюса аккаунт всё ещё полезен
+            log.debug("статус Плюса недоступен", exc_info=True)
             plus = None
         return AccountInfo(
             uid=_as_int(getattr(account, "uid", None)),

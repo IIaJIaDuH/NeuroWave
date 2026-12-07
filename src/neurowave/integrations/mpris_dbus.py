@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import logging
 import asyncio
 import threading
 from typing import Any, Callable
@@ -23,6 +24,8 @@ from .mpris import (
     metadata,
     properties,
 )
+
+log = logging.getLogger(__name__)
 
 # Ключи Metadata → сигнатуры D-Bus (для a{sv}).
 _METADATA_SIGNATURES = {
@@ -279,6 +282,7 @@ class MprisService:
         try:
             asyncio.run(self._serve())
         except Exception as exc:  # шина недоступна, имя занято и т. п.
+            log.warning("MPRIS недоступен: %s: %s", type(exc).__name__, exc)
             self.error = f"{type(exc).__name__}: {exc}"
             self.available = False
         finally:
@@ -310,7 +314,7 @@ class MprisService:
                 bus.unexport(self.object_path, self._player)
                 bus.unexport(self.object_path, self._root)
             except Exception:
-                pass
+                log.debug("MPRIS: объект не снят с шины", exc_info=True)
             bus.disconnect()
             self.available = False
 
@@ -323,6 +327,7 @@ class MprisService:
                     lambda: properties(self.controller.snapshot(force=True))
                 )
             except Exception:
+                log.debug("MPRIS: срез состояния не получен", exc_info=True)
                 continue
             previous = self._last_properties
             self._last_properties = current
@@ -341,6 +346,7 @@ class MprisService:
             try:
                 self._player.emit_properties_changed(payload)
             except Exception:
+                log.debug("MPRIS: PropertiesChanged не отправлен", exc_info=True)
                 continue
 
 

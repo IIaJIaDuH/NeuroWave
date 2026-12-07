@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import shutil
 import signal
@@ -42,6 +43,7 @@ from .cli_commands.parser import build_parser
 from .config import ConfigStore, Paths, Settings
 from .domain import AccountInfo, Track
 from .errors import AuthError, ConfigError, NetworkError, NeuroWaveError, PlayerError
+from .logs import close_logging, configure_logging
 from .player import PlayerService
 from .providers import (
     AuthKind,
@@ -59,6 +61,8 @@ from .providers.router import ProviderRouter
 from .queue import Queue
 from .state import PlayerStatus
 from .storage import Database, MediaCache, TokenStore, keyring_disabled
+
+log = logging.getLogger(__name__)
 
 API_HOSTS = {
     "yandex": "api.music.yandex.net",
@@ -117,14 +121,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.home:
         os.environ["NEUROWAVE_HOME"] = args.home
     _install_signal_handlers()
+    log_file = configure_logging(Paths.resolve().log_dir)
+    log.info(
+        "neurowave %s: команда %s, провайдер %s, журнал %s",
+        __version__,
+        args.command,
+        getattr(args, "provider", None) or "по настройкам",
+        log_file or "выключен",
+    )
     try:
-        return _dispatch(args, parser)
+        code = _dispatch(args, parser)
+        log.info("команда %s завершена с кодом %s", args.command, code)
+        return code
     except KeyboardInterrupt:
+        log.info("команда %s остановлена пользователем", args.command)
         print("\nОстановлено.", file=sys.stderr)
         return 130
     except NeuroWaveError as exc:
+        log.warning("команда %s: %s: %s", args.command, type(exc).__name__, exc)
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 2
+    except Exception:
+        # Непредвиденная ошибка всё равно выводится traceback'ом, но теперь
+        # остаётся и в журнале — по нему можно разобрать баг-репорт.
+        log.exception("необработанная ошибка в команде %s", args.command)
+        raise
+    finally:
+        close_logging()
 
 
 def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
@@ -837,7 +860,7 @@ def _stop_quietly(service) -> None:
     try:
         service.stop()
     except Exception:
-        pass
+        log.debug("интеграция не остановилась чисто", exc_info=True)
 
 
 def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
@@ -1178,7 +1201,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         probe = paths.data_dir / ".write-test"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
-        checks.append(("Каталоги XDG", True, str(paths.config_dir.parent)))
+        checks.append(
+            (
+                "Каталоги XDG",
+                True,
+                f"{paths.config_dir.parent} · журнал: {paths.log_dir / 'neurowave.log'}",
+            )
+        )
     except OSError as exc:
         checks.append(("Каталоги XDG", False, str(exc)))
 
