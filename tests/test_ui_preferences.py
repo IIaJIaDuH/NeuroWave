@@ -1,0 +1,204 @@
+"""Состояние окна: чтение, запись, защита битого файла, геометрия. Без Qt."""
+
+from __future__ import annotations
+
+import json
+import logging
+import stat
+from pathlib import Path
+
+import pytest
+
+from neurowave.config import Paths
+from neurowave.ui.state import (
+    UiPreferences,
+    clamp_geometry,
+    default_path,
+    load_preferences,
+    save_preferences,
+)
+from neurowave.ui.state import preferences as prefs_module
+
+LOGGER = "neurowave.ui.state.preferences"
+ONE_SCREEN = [(0, 0, 1920, 1080)]
+
+
+def _state_file(tmp_path: Path) -> Path:
+    return tmp_path / "ui-state.json"
+
+
+def test_round_trip_keeps_values(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    original = UiPreferences(
+        width=1280,
+        height=800,
+        x=100,
+        y=50,
+        maximized=True,
+        section="soundlab",
+        sidebar_collapsed=False,
+    )
+    save_preferences(original, path)
+    assert load_preferences(path) == original
+
+
+def test_default_values_round_trip(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    save_preferences(UiPreferences(), path)
+    assert load_preferences(path) == UiPreferences()
+
+
+def test_missing_file_gives_defaults_and_is_not_created(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    assert load_preferences(path) == UiPreferences()
+    assert not path.exists()
+
+
+def test_unknown_keys_survive_save(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(
+        json.dumps({"future_key": {"nested": [1, 2]}, "width": 1000, "another": "x"}),
+        encoding="utf-8",
+    )
+    save_preferences(UiPreferences(width=1200), path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["future_key"] == {"nested": [1, 2]}
+    assert raw["another"] == "x"
+    assert raw["width"] == 1200
+
+
+def test_broken_json_gives_defaults_and_bytes_unchanged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = _state_file(tmp_path)
+    broken = b'{"width": 1000, "height": ' + b"\xff\xfe not json"
+    path.write_bytes(broken)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        loaded = load_preferences(path)
+    assert loaded == UiPreferences()
+    assert path.read_bytes() == broken
+    assert caplog.records, "предупреждение должно попасть в журнал"
+    # В журнал не попадает содержимое файла.
+    assert all("not json" not in record.getMessage() for record in caplog.records)
+
+
+def test_non_object_json_gives_defaults_and_bytes_unchanged(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    content = b'[1, 2, "three"]'
+    path.write_bytes(content)
+    assert load_preferences(path) == UiPreferences()
+    assert path.read_bytes() == content
+
+
+def test_save_replaces_broken_file(tmp_path: Path) -> None:
+    # Явная запись при закрытии окна заменяет битый файл. Чтение этого не делает.
+    path = _state_file(tmp_path)
+    path.write_bytes(b"{broken")
+    save_preferences(UiPreferences(width=1111), path)
+    assert load_preferences(path).width == 1111
+
+
+def test_wrong_type_resets_only_that_field(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(
+        json.dumps({"width": "huge", "height": 700, "maximized": "yes", "section": "wave"}),
+        encoding="utf-8",
+    )
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        loaded = load_preferences(path)
+    assert loaded.width == UiPreferences().width
+    assert loaded.maximized is False
+    assert loaded.height == 700
+    assert loaded.section == "wave"
+    assert any("width" in record.getMessage() for record in caplog.records)
+
+
+def test_bool_is_not_accepted_as_int(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(json.dumps({"width": True, "x": False}), encoding="utf-8")
+    loaded = load_preferences(path)
+    assert loaded.width == UiPreferences().width
+    assert loaded.x is None
+
+
+def test_null_is_valid_for_optional_fields(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(json.dumps({"x": None, "sidebar_collapsed": None}), encoding="utf-8")
+    loaded = load_preferences(path)
+    assert loaded.x is None
+    assert loaded.sidebar_collapsed is None
+
+
+def test_every_field_has_a_type_check() -> None:
+    from dataclasses import fields
+
+    assert set(prefs_module._CHECKS) == {f.name for f in fields(UiPreferences)}
+
+
+def test_saved_file_has_owner_only_permissions(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    save_preferences(UiPreferences(), path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_default_path_follows_neurowave_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("NEUROWAVE_HOME", str(home))
+    assert default_path() == home / "state" / "ui-state.json"
+
+    save_preferences(UiPreferences(section="soundlab"))
+    assert (home / "state" / "ui-state.json").exists()
+    assert load_preferences().section == "soundlab"
+
+
+def test_default_path_falls_back_to_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    fake = Paths(tmp_path / "config", data, tmp_path / "cache", None)
+    monkeypatch.setattr(Paths, "resolve", staticmethod(lambda env=None: fake))
+    assert default_path() == data / "ui-state.json"
+
+
+def test_clamp_raises_small_size_to_minimum() -> None:
+    result = clamp_geometry(UiPreferences(width=400, height=300), ONE_SCREEN)
+    assert (result.width, result.height) == (900, 600)
+
+
+def test_clamp_hides_position_when_monitor_is_gone() -> None:
+    prefs = UiPreferences(width=1000, height=700, x=2000, y=100)
+    result = clamp_geometry(prefs, ONE_SCREEN)
+    assert result.x is None
+    assert result.y is None
+
+
+def test_clamp_keeps_position_on_second_monitor() -> None:
+    screens = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+    prefs = UiPreferences(width=1000, height=700, x=2000, y=100)
+    result = clamp_geometry(prefs, screens)
+    assert (result.x, result.y) == (2000, 100)
+
+
+def test_clamp_shrinks_huge_size_to_screen() -> None:
+    result = clamp_geometry(UiPreferences(width=5000, height=3000), ONE_SCREEN)
+    assert (result.width, result.height) == (1920, 1080)
+
+
+def test_clamp_uses_largest_screen_for_size_limit() -> None:
+    screens = [(0, 0, 1280, 720), (0, 0, 2560, 1440)]
+    result = clamp_geometry(UiPreferences(width=2000, height=1300), screens)
+    assert (result.width, result.height) == (2000, 1300)
+
+
+def test_clamp_with_no_screens_only_applies_minimum() -> None:
+    prefs = UiPreferences(width=400, height=300, x=10, y=20)
+    result = clamp_geometry(prefs, [])
+    assert (result.width, result.height) == (900, 600)
+    assert (result.x, result.y) == (10, 20)
+
+
+def test_clamp_returns_copy_and_keeps_other_fields() -> None:
+    prefs = UiPreferences(width=400, section="soundlab", maximized=True)
+    result = clamp_geometry(prefs, ONE_SCREEN)
+    assert result is not prefs
+    assert prefs.width == 400
+    assert result.section == "soundlab"
+    assert result.maximized is True
