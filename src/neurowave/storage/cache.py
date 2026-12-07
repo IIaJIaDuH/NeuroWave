@@ -159,6 +159,15 @@ class MediaCache:
         except OSError as exc:
             raise CacheError(f"Не удалось прочитать {source_path}: {exc}") from exc
 
+    def discard(self, key: str) -> bool:
+        """Удалить запись и файл (например, если mpv не смог его прочитать)."""
+        with self._lock:
+            if key not in self._entries:
+                return False
+            self._drop(key)
+            self._save_index()
+            return True
+
     def evict_expired(self) -> int:
         with self._lock:
             return self._evict_expired_locked()

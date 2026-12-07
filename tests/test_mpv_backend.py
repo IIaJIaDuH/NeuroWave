@@ -293,3 +293,70 @@ def test_backend_socket_is_not_in_shared_tmp(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
     backend = MpvBackend(binary="/nonexistent/mpv")
     assert backend._socket_path.parent == runtime / "neurowave"
+
+
+# --- R-04: падение mpv обнаруживается сразу, а не таймаутами ---------------
+def _event_threads() -> list:
+    import threading
+
+    return [t for t in threading.enumerate() if t.name == "neurowave-mpv-events" and t.is_alive()]
+
+
+def test_mpv_crash_is_reported_and_backend_recovers(fake_mpv, tmp_path) -> None:
+    import threading
+    import time
+
+    received: list[str] = []
+    crashed = threading.Event()
+
+    def on_end(reason: str) -> None:
+        received.append(reason)
+        crashed.set()
+
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    backend.on_end = on_end
+    try:
+        backend.load("https://audio.test/1.mp3")
+        backend._process.kill()  # имитация падения mpv
+
+        assert crashed.wait(2.0), "падение mpv не дошло до владельца"
+        assert received == ["crash"]
+        assert backend.is_running is False
+
+        started = time.monotonic()
+        with pytest.raises(PlayerError):
+            backend.play()  # без процесса — сразу ошибка, а не ожидание 3 с
+        assert time.monotonic() - started < 1.0
+
+        backend.load("https://audio.test/2.mp3")  # load поднимает новый mpv
+        assert backend.is_running is True
+        assert len(_event_threads()) == 1, "после перезапуска поток событий должен быть один"
+    finally:
+        backend.shutdown()
+
+
+def test_idle_mpv_crash_does_not_fake_track_end(fake_mpv, tmp_path) -> None:
+    import time
+
+    received: list[str] = []
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    backend.on_end = received.append
+    try:
+        backend.start()
+        backend._process.kill()
+        time.sleep(0.3)
+        assert received == []  # трека не было — переходить по очереди нечего
+    finally:
+        backend.shutdown()
+
+
+def test_shutdown_is_not_reported_as_crash(fake_mpv, tmp_path) -> None:
+    import time
+
+    received: list[str] = []
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    backend.on_end = received.append
+    backend.load("https://audio.test/1.mp3")
+    backend.shutdown()
+    time.sleep(0.2)
+    assert received == []

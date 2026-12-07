@@ -28,6 +28,9 @@ from .storage.db import Database
 EventListener = Callable[[str, dict[str, Any]], None]
 
 MAX_CONSECUTIVE_FAILURES = 2
+#: Трек, проигравший дольше этого, считается рабочим: его поздний обрыв
+#: (сеть, CDN) начинает новый счёт отказов, а не продолжает старый.
+PLAYED_ENOUGH_SECONDS = 10.0
 
 
 class MusicAdapterProtocol(Protocol):
@@ -77,6 +80,7 @@ class PlayerService:
         self._lock = threading.RLock()
         self._current_history_id: int | None = None
         self._current_quality: Quality | None = None
+        self._current_from_cache = False
         self._started_at: float | None = None
         self._boost_notice_shown = False
         backend.on_end = self._handle_end
@@ -216,6 +220,8 @@ class PlayerService:
         self.backend.seek(position_ms)
 
     def next_track(self, automatic: bool = False) -> Track | None:
+        if not automatic:
+            self._failures = 0  # действие пользователя — новый счёт отказов
         self._send_feedback("finished" if automatic else "skip")
         track = self.queue.next(automatic=automatic)
         if track is None:
@@ -230,6 +236,7 @@ class PlayerService:
             track = self.queue.previous()
             if track is None:
                 return None
+            self._failures = 0
             if self._play_current_or_skip() is not None:
                 return None
             return self.current_track
@@ -404,6 +411,7 @@ class PlayerService:
         self.state.transition(PlayerStatus.BUFFERING)
         self._current_quality = None
         url, from_cache = self._resolve_url(track)
+        self._current_from_cache = from_cache
         quality = self._current_quality  # снимок: диспетчер может уже уйти вперёд
         self.backend.load(url)
         self.backend.set_volume(self._apply_volume_policy())
@@ -413,7 +421,9 @@ class PlayerService:
         self.backend.play()
         self.state.transition(PlayerStatus.PLAYING)
         self.state.clear_overlay(Overlay.TRACK_UNAVAILABLE)
-        self._failures = 0
+        # Счётчик отказов здесь не сбрасывается: mpv принимает loadfile сразу,
+        # а битая ссылка проявляется позже событием end-file/error (R-03).
+        # Трек считается рабочим, когда доиграл или играл достаточно долго.
         self._started_at = time.monotonic()
         if self.store is not None:
             self._current_history_id = self.store.record_play(track)
@@ -489,8 +499,38 @@ class PlayerService:
         self._emit("finished", track=self.queue.current)
 
     def _handle_end(self, reason: str = "eof") -> None:
-        if self.state.status in (PlayerStatus.PLAYING, PlayerStatus.BUFFERING, PlayerStatus.PAUSED):
+        """Конец текущего файла по данным аудиовыхода.
+
+        ``eof`` — трек доиграл. ``error`` (mpv не смог открыть или дочитать
+        поток) и ``crash`` (процесс mpv упал) — это отказы: они считаются
+        так же, как отказ запуска, и при ``MAX_CONSECUTIVE_FAILURES`` подряд
+        очередь останавливается, а не крутится бесконечно (R-03, R-04).
+        """
+        if self.state.status not in (PlayerStatus.PLAYING, PlayerStatus.BUFFERING, PlayerStatus.PAUSED):
+            return
+        if reason == "eof":
+            self._failures = 0
             self.next_track(automatic=True)
+            return
+        with self._lock:
+            track = self.queue.current
+            if self._played_enough():
+                self._failures = 0
+            if self._current_from_cache and track is not None and self.cache is not None:
+                # Испорченный файл кеша не должен ломать трек при следующем запуске.
+                self.cache.discard(track.key)
+            self._send_feedback("skip")
+            title = track.title if track is not None else "трек"
+            if reason == "crash":
+                error: NeuroWaveError = PlayerError(f"Аудиовыход mpv завершился во время «{title}»")
+            else:
+                error = TrackUnavailable(f"Не удалось воспроизвести «{title}»: поток недоступен")
+            self._handle_failure(error)
+
+    def _played_enough(self) -> bool:
+        if self._started_at is None:
+            return False
+        return time.monotonic() - self._started_at >= PLAYED_ENOUGH_SECONDS
 
     def _current_id(self) -> str | None:
         """С ``router`` — квалифицированный ключ, иначе сырой id адаптера."""

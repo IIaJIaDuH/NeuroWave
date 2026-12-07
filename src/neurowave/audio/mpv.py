@@ -207,8 +207,11 @@ class MpvBackend:
         return self._process is not None and self._process.poll() is None
 
     def start(self) -> None:
-        if self.is_running:
+        if self.is_running and self._socket is not None:
             return
+        if self.is_running:
+            # Процесс жив, но IPC потерян: управлять им нельзя — перезапуск.
+            self._kill_process()
         if shutil.which(self._binary) is None:
             raise PlayerError(
                 f"mpv не найден ({self._binary}). Установите mpv: sudo apt install mpv"
@@ -259,10 +262,29 @@ class MpvBackend:
             self.shutdown()
             raise PlayerError("Не удалось подключиться к mpv IPC")
         self._closing = False
-        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        with self._state_lock:
+            self._entry_id = None
+        self._reader = threading.Thread(
+            target=self._read_loop, args=(self._socket,), name="neurowave-mpv-ipc", daemon=True
+        )
         self._reader.start()
-        self._event_thread = threading.Thread(target=self._dispatch_loop, daemon=True)
-        self._event_thread.start()
+        # Поток событий один на весь срок жизни бэкенда: после падения mpv
+        # прежний поток жив, и второй разбирал бы ту же очередь параллельно.
+        if self._event_thread is None or not self._event_thread.is_alive():
+            self._event_thread = threading.Thread(
+                target=self._dispatch_loop, name="neurowave-mpv-events", daemon=True
+            )
+            self._event_thread.start()
+
+    def _kill_process(self) -> None:
+        process, self._process = self._process, None
+        if process is None:
+            return
+        try:
+            process.kill()
+            process.wait(timeout=3)
+        except Exception:
+            pass
 
     def shutdown(self) -> None:
         # Без _order_lock: иначе обработчик end-file, ждавший замка, после
@@ -627,11 +649,45 @@ class MpvBackend:
                 raise PlayerError(f"Связь с mpv потеряна: {exc}") from exc
         return request_id
 
-    def _read_loop(self) -> None:
-        buffer = b""
-        sock = self._socket
+    def _read_loop(self, sock: socket.socket | None = None) -> None:
+        sock = sock if sock is not None else self._socket
         if sock is None:
             return
+        try:
+            self._read_messages(sock)
+        finally:
+            if not self._closing:
+                self._connection_lost(sock)
+
+    def _connection_lost(self, sock: socket.socket) -> None:
+        """mpv упал или закрыл IPC: сообщить сразу, а не ждать таймаутов.
+
+        Ожидающие команды завершаются ошибкой немедленно, состояние загрузки
+        сбрасывается, а владелец получает ``on_end("crash")``: без этого плеер
+        оставался в ``playing`` и CLI-сессия не завершалась (R-04).
+        """
+        if self._socket is not sock:
+            return  # это старое соединение, новое уже поднято
+        self._socket = None
+        try:
+            sock.close()
+        except OSError:
+            pass
+        self.last_error = "mpv завершился"
+        for event, box in list(self._pending.values()):
+            box["reply"] = {"error": "mpv завершился"}
+            event.set()
+        had_file = False
+        with self._state_lock:
+            had_file = self._has_file or self._loading
+            self._entry_id = None
+        self._cancel_load()
+        handler = self.on_end
+        if handler is not None and had_file:
+            self._events.put(lambda: handler("crash"))
+
+    def _read_messages(self, sock: socket.socket) -> None:
+        buffer = b""
         while not self._closing:
             try:
                 chunk = sock.recv(65536)
