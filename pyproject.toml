@@ -27,13 +27,28 @@ mpris = ["dbus-next>=0.2.3"]
 local = ["tinytag>=1.10"]
 ui = ["PySide6-Essentials>=6.6"]
 desktop = ["dbus-next>=0.2.3", "PySide6-Essentials>=6.6", "keyring>=24"]
-dev = ["pytest>=8", "build>=1.2"]
+dev = ["pytest>=8", "build>=1.2", "ruff>=0.6"]
 
 [project.scripts]
 neurowave = "neurowave.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = ["build", "dist", ".tools"]
+
+[tool.ruff.lint]
+# Базовый набор: ошибки, предупреждения, pyflakes и bugbear. Кириллица в
+# строках и комментариях — норма проекта (RUF001–RUF003 не включаем).
+select = ["E", "F", "W", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# dbus-next описывает D-Bus-сигнатуры строковыми аннотациями ("s", "b", "a{sv}").
+"src/neurowave/integrations/mpris_dbus.py" = ["F821", "F722"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

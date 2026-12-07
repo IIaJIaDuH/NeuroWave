@@ -21,8 +21,9 @@ __pycache__/
 .env.*
 !.env.example
 *token*
-# ...но не тесты хранилища токенов: правило выше глотало сам файл теста
-!tests/test_token_store.py
+# ...но не исходники и тесты: правило выше однажды проглотило test_token_store.py
+!/src/**/*.py
+!/tests/**/*.py
 *.key
 *.pem
 cookies*
@@ -35,11 +36,11 @@ config.local.*
 *.db
 
 # Audio/private data
-cache/
-recordings/
-generated/
-downloads/
-profiles/
+/cache/
+/recordings/
+/generated/
+/downloads/
+/profiles/
 
 # Локальные инструменты (статическая сборка mpv для проверок)
 .tools/

@@ -66,8 +66,8 @@ def test_invalid_value_never_reaches_properties(tmp_path, field, value):
         settings = _store(tmp_path).load()
         # Если загрузка прошла, свойства обязаны работать без исключений.
         settings.effective_volume()
-        settings.cache_quota_bytes
-        settings.cache_ttl_seconds
+        _ = settings.cache_quota_bytes
+        _ = settings.cache_ttl_seconds
 
 
 @pytest.mark.parametrize(

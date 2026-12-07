@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import random
-from typing import Any, Iterable, Iterator, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping
 
 from .domain import RepeatMode, Track
 from .errors import PlayerError

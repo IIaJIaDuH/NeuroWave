@@ -45,7 +45,6 @@ def _build_dialog(vm: PlayerViewModel) -> Any:
         QListWidgetItem,
         QPushButton,
         QTableWidget,
-        QTableWidgetItem,
         QVBoxLayout,
     )
 

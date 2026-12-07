@@ -31,11 +31,14 @@ from .audio.dsp_profiles import BUILTIN_PROFILES, DspError, get_profile, resolve
 from .audio.profile_store import ProfileRegistry
 # Реэкспорт: `build_parser` и `_add_playback_options` остаются доступны из
 # `neurowave.cli`, как и до выделения модуля.
+# Форма `X as X` — явный реэкспорт: линтер не считает импорт лишним.
 from .cli_commands.parser import (
-    DEFAULT_SEARCH_LIMIT,
-    _add_playback_options,
-    build_parser,
+    DEFAULT_SEARCH_LIMIT as DEFAULT_SEARCH_LIMIT,
 )
+from .cli_commands.parser import (
+    _add_playback_options as _add_playback_options,
+)
+from .cli_commands.parser import build_parser
 from .config import ConfigStore, Paths, Settings
 from .domain import AccountInfo, Track
 from .errors import AuthError, ConfigError, NetworkError, NeuroWaveError, PlayerError

@@ -13,7 +13,6 @@ import pytest
 
 from neurowave.audio import NullBackend
 from neurowave.audio.devices import (
-    AudioOutput,
     build_outputs,
     classify,
     describe_kind,

@@ -18,7 +18,7 @@ from .audio.devices import AudioOutput, build_outputs, classify, probe_default_s
 from .audio.dsp_profiles import AudioProfile, resolve_profile
 from .audio.profile_store import ProfileRegistry
 from .config import SAFE_VOLUME, Settings
-from .domain import Quality, RepeatMode, StreamInfo, Track
+from .domain import Quality, StreamInfo, Track
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
 from .queue import Queue
 from .state import Overlay, PlayerStateMachine, PlayerStatus

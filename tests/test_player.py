@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from neurowave.audio import NullBackend
 from neurowave.config import MAX_VOLUME, SAFE_VOLUME
-from neurowave.domain import Track
 from neurowave.errors import PlayerError, TrackUnavailable
 from neurowave.player import PlayerService
 from neurowave.state import Overlay, PlayerStatus
-from tests.conftest import FakeAdapter, make_track
+from tests.conftest import make_track
 
 
 def test_start_wave_plays_first_track(player, backend, adapter):

@@ -25,7 +25,7 @@ from neurowave.player import MAX_CONSECUTIVE_FAILURES, PlayerService
 from neurowave.providers.router import ProviderRouter
 from neurowave.queue import Queue
 from neurowave.state import Overlay, PlayerStatus
-from tests.conftest import FakeAdapter, make_track
+from tests.conftest import make_track
 
 
 class EventRecorder:

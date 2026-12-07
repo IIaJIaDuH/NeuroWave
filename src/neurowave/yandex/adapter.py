@@ -344,7 +344,7 @@ class YandexMusicAdapter:
 
         try:
             token = client.device_auth(callback, device_name=device_name, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 - библиотека, OAuth и сеть
+        except Exception:  # noqa: BLE001 - библиотека, OAuth и сеть
             # Текст чужой ошибки может содержать тело ответа: наружу — только
             # понятное действие, без цепочки с сырым ответом в traceback.
             raise AuthError(
@@ -388,7 +388,7 @@ class YandexMusicAdapter:
 
         tracks = self._tracks(_results(result, "tracks"), limit)
         artists = [
-            NamedRef(id=str(getattr(item, "id")), name=getattr(item, "name") or "?")
+            NamedRef(id=str(item.id), name=getattr(item, "name", None) or "?")
             for item in _results(result, "artists")[:limit]
             if _named_id(item)
         ]
@@ -399,7 +399,7 @@ class YandexMusicAdapter:
             year = _as_int(getattr(item, "year", None))
             albums.append(
                 NamedRef(
-                    id=str(getattr(item, "id")),
+                    id=str(item.id),
                     name=getattr(item, "title", None) or "?",
                     subtitle=str(year) if year else None,
                 )
