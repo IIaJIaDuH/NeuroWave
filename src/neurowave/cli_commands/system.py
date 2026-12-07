@@ -31,7 +31,7 @@ def _cmd_providers(args: argparse.Namespace) -> int:
                 "id": info.id,
                 "title": info.title,
                 "summary": info.summary,
-                "capabilities": [capability.value for capability in info.capabilities],
+                "capabilities": sorted(capability.value for capability in info.capabilities),
                 "capabilities_text": info.capabilities_text,
                 "auth": info.auth.value,
                 "plays_in_mpv": info.plays_in_mpv,

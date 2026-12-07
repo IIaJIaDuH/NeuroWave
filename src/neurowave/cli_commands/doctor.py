@@ -16,73 +16,24 @@ from dataclasses import dataclass
 from ..config import ConfigStore, Paths, Settings
 from ..errors import ConfigError, NeuroWaveError
 from ..providers import AuthKind, get_spec
+from ..providers.yandex import YANDEX_MUSIC_MIN_VERSION as YANDEX_MUSIC_MIN_VERSION
+from ..providers.yandex import _version_pair as _version_pair
 from ..storage import TokenStore, keyring_disabled
-from .context import API_HOSTS, _resolve_provider_id
+from .context import _resolve_provider_id
 from .render import render_doctor_text
 
 log = logging.getLogger(__name__)
 
 
-#: Минимальная проверенная версия неофициальной библиотеки Яндекс Музыки:
-#: контракт ошибок (404/400/429) в более старых версиях другой.
-YANDEX_MUSIC_MIN_VERSION = (3, 2)
-
-
-def _version_pair(value: object) -> tuple[int, int]:
-    """Первые два числа версии; ``0.0``, если версия не распознана."""
-    numbers: list[int] = []
-    for chunk in str(value or "").split(".")[:2]:
-        digits = "".join(char for char in chunk if char.isdigit())
-        numbers.append(int(digits) if digits else 0)
-    while len(numbers) < 2:
-        numbers.append(0)
-    return numbers[0], numbers[1]
-
-
 def _provider_dependency_checks(provider_id: str) -> list[tuple[str, bool, str]]:
     """Проверить только то, что нужно выбранному провайдеру."""
-    if provider_id == "yandex":
-        try:
-            import yandex_music
-        except ImportError:
-            return [("yandex-music", False, "pip install yandex-music")]
-        version = getattr(yandex_music, "__version__", "") or ""
-        minimum = ".".join(str(part) for part in YANDEX_MUSIC_MIN_VERSION)
-        if version and _version_pair(version) < YANDEX_MUSIC_MIN_VERSION:
-            return [
-                (
-                    "yandex-music",
-                    False,
-                    f"версия {version}: нужна ≥ {minimum} — pip install -U yandex-music",
-                )
-            ]
-        return [("yandex-music", True, version or "установлена")]
-    if provider_id == "local":
-        try:
-            import tinytag
-
-            return [("tinytag", True, getattr(tinytag, "__version__", "установлен"))]
-        except ImportError:
-            return [
-                (
-                    "tinytag",
-                    True,
-                    "не установлен — теги из имён файлов (extras [local])",
-                )
-            ]
-    if provider_id == "soundcloud":
-        return [
-            ("soundcloud API", True, "стандартная библиотека, доп. пакеты не нужны")
-        ]
-    if provider_id == "spotify":
-        return [
-            (
-                "spotify API",
-                True,
-                "стандартная библиотека; поток отдаёт только приложение Spotify",
-            )
-        ]
-    return []
+    try:
+        spec = get_spec(provider_id)
+    except NeuroWaveError:
+        return []
+    if spec.dependency_check is None:
+        return []
+    return spec.dependency_check()
 
 
 @dataclass
@@ -158,9 +109,12 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
     checks.append(("Провайдер", provider_ok, provider_note))
 
     try:
-        needs_auth = get_spec(provider_id).info.auth is not AuthKind.NONE
+        provider_info = get_spec(provider_id).info
+        needs_auth = provider_info.auth is not AuthKind.NONE
+        host = provider_info.health_host
     except NeuroWaveError:
         needs_auth = True
+        host = None
     token_present = TokenStore(paths, provider=provider_id).present()
     if not needs_auth:
         checks.append(("Токен", True, "не требуется — локальные файлы"))
@@ -169,7 +123,6 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
             ("Токен", True, "сохранён" if token_present else "нет — нужен neurowave login")
         )
 
-    host = API_HOSTS.get(provider_id)
     if needs_auth and host:
         network_ok, network_note = _probe_network(host)
         checks.append(("Сеть до API", network_ok, network_note))

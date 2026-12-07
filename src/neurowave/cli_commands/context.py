@@ -24,16 +24,21 @@ from ..providers import (
     discover,
     get_spec,
 )
+from ..providers.local import LOCAL_SPEC
 from ..providers.router import ProviderRouter
+from ..providers.soundcloud import SOUNDCLOUD_SPEC
+from ..providers.spotify import SPOTIFY_SPEC
+from ..providers.yandex import YANDEX_SPEC
 from ..storage import Database, MediaCache, TokenStore
 
 log = logging.getLogger(__name__)
 
 
+#: Совместимость: хосты встроенных провайдеров. Источник правды — `ProviderInfo.health_host`.
 API_HOSTS = {
-    "yandex": "api.music.yandex.net",
-    "soundcloud": "api.soundcloud.com",
-    "spotify": "api.spotify.com",
+    spec.id: spec.info.health_host
+    for spec in (YANDEX_SPEC, SOUNDCLOUD_SPEC, SPOTIFY_SPEC, LOCAL_SPEC)
+    if spec.info.health_host
 }
 
 

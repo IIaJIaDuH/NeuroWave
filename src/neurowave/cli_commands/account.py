@@ -33,17 +33,14 @@ def _cmd_login(args: argparse.Namespace, ctx: Context) -> int:
             raise AuthError("Ключ пустой")
         stored_token = token
         if args.refresh_token or args.client_id:
-            if spec.info.id != "spotify":
+            if spec.parse_credentials is None:
                 raise AuthError(
                     "--refresh-token и --client-id поддержаны только для Spotify"
                 )
-            from ..spotify.auth import SpotifyCredentials
-
-            stored_token = SpotifyCredentials(
-                access_token=token,
-                refresh_token=(args.refresh_token or "").strip() or None,
-                client_id=(args.client_id or "").strip() or None,
-            ).to_storage()
+            stored_token = spec.parse_credentials(
+                token,
+                {"refresh_token": args.refresh_token, "client_id": args.client_id},
+            )
         adapter = create(
             spec,
             ProviderContext(token=stored_token, paths=ctx.paths, settings=ctx.settings),
@@ -101,8 +98,9 @@ def _cmd_login(args: argparse.Namespace, ctx: Context) -> int:
 
 def _cmd_logout(args: argparse.Namespace, ctx: Context) -> int:
     ctx.tokens.delete()
-    if ctx.provider == "yandex":
-        print("Токен удалён. Персональные данные больше не запрашиваются.")
+    info = ctx.provider_info
+    if info.logout_message:
+        print(info.logout_message)
     else:
         print(f"Токен провайдера «{ctx.provider}» удалён.")
     return 0
