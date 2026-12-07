@@ -61,6 +61,7 @@
 - [USB Mixtape: ТЗ, безопасность, архитектура, план PR](docs/features/usb-mixtape/README.md) — **документы, функция ещё не реализована**
 - [ADR-0007: USB Mixtape](docs/decisions/0007-usb-mixtape.md) — предложенная архитектура автономного экспорта
 - [Smoke-тест Sprint 1 на Mint](docs/SMOKE-SPRINT1.md)
+- [Код-ревью и план рефакторинга от 07.12.2026](docs/REVIEW-2026-12-07.md) — дефекты, архитектура, порядок работ (WO-03…WO-13)
 
 ## Текущее состояние
 
