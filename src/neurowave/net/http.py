@@ -82,9 +82,13 @@ class UrllibTransport:
                     body=b"",
                 )
         except urllib.error.HTTPError as exc:
-            known = dict((exc.headers or {}).items())
-            if not follow_redirects and exc.code in REDIRECT_STATUSES:
-                return response_class(status=int(exc.code), headers=known)
-            return response_class(status=int(exc.code), headers=known, body=exc.read() or b"")
+            try:
+                known = dict((exc.headers or {}).items())
+                if not follow_redirects and exc.code in REDIRECT_STATUSES:
+                    return response_class(status=int(exc.code), headers=known)
+                return response_class(status=int(exc.code), headers=known, body=exc.read() or b"")
+            finally:
+                # HTTPError держит сокет ответа: закрываем явно, не ждём сборщика.
+                exc.close()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise NetworkError(f"Сеть недоступна: {exc}") from exc

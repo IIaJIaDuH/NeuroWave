@@ -46,6 +46,7 @@
 
 ## Документация
 
+- [Указатель документов](docs/README.md) — что актуально, что в архиве
 - [Концепция и ТЗ](docs/SPEC.md)
 - [Что уже реализовано](docs/IMPLEMENTATION.md)
 - [Архитектура](docs/ARCHITECTURE.md)
@@ -103,6 +104,15 @@ neurowave tray          # волна + значок в трее + MPRIS: pip ins
 ```
 
 Управление в сессии: `q` — выход, `n` — следующий, `p` — пауза, `+`/`-` — громкость, `e` — Pure/Enhanced, `s` — состояние. Полный список команд: `neurowave --help`, тесты: `python -m pytest`.
+
+### Для разработчиков
+
+```bash
+pip install -e '.[dev]'     # pytest, ruff, mypy, pre-commit
+pre-commit install          # ruff и проверка контракта CLI перед каждым коммитом
+python -m pytest            # тесты; гонки потоков отдельно: NEUROWAVE_STRESS_ITERATIONS=10 python -m pytest -m stress
+ruff check src tests packaging && python -m mypy
+```
 
 ## Безопасность и приватность
 

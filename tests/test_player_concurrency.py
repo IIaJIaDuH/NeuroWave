@@ -11,13 +11,15 @@ import sys
 import threading
 import time
 
+import pytest
+
 from neurowave.audio import NullBackend
 from neurowave.config import Settings
 from neurowave.errors import InvalidTransition, PlayerError
 from neurowave.player import PlayerService
 from neurowave.queue import Queue
 from neurowave.state import PlayerStatus
-from tests.conftest import FakeAdapter, make_track
+from tests.conftest import FakeAdapter, make_track, stress_iterations
 
 
 class TokenBackend(NullBackend):
@@ -50,6 +52,7 @@ def _player(backend=None, tracks=20) -> tuple[PlayerService, FakeAdapter]:
     return player, adapter
 
 
+@pytest.mark.stress
 def test_concurrent_commands_do_not_break_state_machine():
     player, _ = _player(TokenBackend(delay=0.0005))
     player.play_tracks(player.adapter.wave_tracks())
@@ -57,7 +60,7 @@ def test_concurrent_commands_do_not_break_state_machine():
 
     def hammer(action) -> None:
         try:
-            for _ in range(60):
+            for _ in range(stress_iterations(60)):
                 try:
                     action()
                 except InvalidTransition:
@@ -90,15 +93,17 @@ def test_concurrent_commands_do_not_break_state_machine():
     assert player.state.status in (PlayerStatus.PLAYING, PlayerStatus.PAUSED)
 
 
+@pytest.mark.stress
 def test_each_transition_moves_queue_exactly_once():
     backend = TokenBackend(delay=0.0005)
     player, _ = _player(backend)
     player.play_tracks(player.adapter.wave_tracks())
     barrier = threading.Barrier(2)
+    rounds = stress_iterations(100)
 
     def worker() -> None:
         barrier.wait()
-        for _ in range(100):
+        for _ in range(rounds):
             player.next_track()
 
     threads = [threading.Thread(target=worker) for _ in range(2)]
@@ -112,10 +117,10 @@ def test_each_transition_moves_queue_exactly_once():
     finally:
         sys.setswitchinterval(previous)
     try:
-        # 200 переходов по кругу из 20 треков: каждый переход — ровно одна
-        # загрузка и один сдвиг очереди.
-        assert backend.loads == 201
-        assert player.current_track.id == str(200 % 20 + 1)
+        # 2 × rounds (по умолчанию 200) переходов по кругу из 20 треков:
+        # каждый переход — ровно одна загрузка и один сдвиг очереди.
+        assert backend.loads == 2 * rounds + 1
+        assert player.current_track.id == str(2 * rounds % 20 + 1)
         # Без общего замка два потока сдвигали очередь дважды и грузили один
         # и тот же трек два раза, пропуская соседний.
         loaded = [int(url.rsplit("/", 1)[1].split(".")[0]) for url in backend.urls]

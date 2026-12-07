@@ -127,3 +127,21 @@ def test_transport_returns_http_error_as_response(monkeypatch) -> None:
     response = UrllibTransport().request("GET", "https://example.test/x", {}, None, 1.0)
     assert response.status == 503
     assert response.header("retry-after") == "1"
+
+
+def test_transport_closes_http_error_body_stream(monkeypatch) -> None:
+    """HTTPError держит сокет в fp: после чтения тела он должен быть закрыт."""
+    import io
+
+    body = io.BytesIO(b"err")
+    keep: list[urllib.error.HTTPError] = []  # исключение живо: закрытие не должно зависеть от сборщика мусора
+
+    def fail(*args, **kwargs):
+        error = urllib.error.HTTPError("https://example.test/x", 500, "boom", {}, body)
+        keep.append(error)
+        raise error
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    response = UrllibTransport().request("GET", "https://example.test/x", {}, None, 1.0)
+    assert response.status == 500
+    assert body.closed

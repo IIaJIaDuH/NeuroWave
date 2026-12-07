@@ -84,22 +84,25 @@ def test_store_file(tmp_path):
 
 
 # --- R-05: кеш общий для основного потока и потока предзагрузки -----------
+@pytest.mark.stress
 def test_cache_survives_concurrent_writers_and_readers(tmp_path):
     import threading
+
+    from tests.conftest import stress_iterations
 
     cache = MediaCache(tmp_path / "c", quota_bytes=64 * 1024, ttl_seconds=0)
     errors: list[BaseException] = []
 
     def writer(prefix: str) -> None:
         try:
-            for index in range(300):
+            for index in range(stress_iterations(300)):
                 cache.put_bytes(f"{prefix}-{index % 40}", b"x" * 1024)
         except BaseException as exc:  # pragma: no cover - диагностика гонки
             errors.append(exc)
 
     def reader() -> None:
         try:
-            for index in range(1500):
+            for index in range(stress_iterations(1500)):
                 cache.get(f"a-{index % 40}")
                 cache.stats()
                 cache.has(f"b-{index % 40}")
@@ -164,6 +167,7 @@ def test_download_streams_to_disk_without_buffering_whole_track(tmp_path):
         tracemalloc.stop()
     finally:
         server.shutdown()
+        server.server_close()
     assert path.stat().st_size == len(payload)
     assert peak < 4 * 1024 * 1024, f"пик памяти {peak} байт: трек читается целиком"
     assert not list((tmp_path / "c").glob(".part-*"))
@@ -179,6 +183,7 @@ def test_download_rejects_declared_oversize_and_cleans_up(tmp_path):
             download_to_cache(cache, "k", url, timeout=5, max_bytes=1000)
     finally:
         server.shutdown()
+        server.server_close()
     assert not list((tmp_path / "c").glob(".part-*"))
     assert cache.get("k") is None
 
@@ -193,6 +198,7 @@ def test_download_stops_when_stream_exceeds_limit(tmp_path):
             download_to_cache(cache, "k", url, timeout=5, max_bytes=1000)
     finally:
         server.shutdown()
+        server.server_close()
     assert not list((tmp_path / "c").glob(".part-*"))
 
 

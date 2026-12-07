@@ -87,7 +87,12 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            # Конструктор не вернул объект — закрыть соединение некому.
+            self._conn.close()
+            raise
 
     @property
     def path(self) -> Path:

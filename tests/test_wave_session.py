@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from neurowave.audio import NullBackend
 from neurowave.config import Settings
 from neurowave.domain import Quality, StreamInfo, Track
@@ -9,7 +11,7 @@ from neurowave.player import WAVE_KEEP_PLAYED, PlayerService
 from neurowave.providers.router import ProviderRouter
 from neurowave.state import PlayerStatus
 from neurowave.storage.db import Database
-from tests.conftest import make_track
+from tests.conftest import make_track, stress_iterations
 
 
 class EndlessWave:
@@ -108,12 +110,13 @@ def test_failed_refill_does_not_stop_current_track():
         player.close()
 
 
+@pytest.mark.stress
 def test_long_wave_session_keeps_queue_bounded():
     adapter = EndlessWave(batch=5)
     player = _player(adapter)
     try:
         player.start_wave()
-        for _ in range(200):
+        for _ in range(stress_iterations(200)):
             player._handle_end("eof")
         assert player.state.status is PlayerStatus.PLAYING
         # Обрезка идёт при догрузке, поэтому между догрузками позиция может

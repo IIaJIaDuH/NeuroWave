@@ -124,3 +124,26 @@ jobs:
         env:
           NEUROWAVE_KEYRING: "off"
         run: python -m pytest -q -m integration
+
+  # Тесты гонок потоков (метка stress) с увеличенным числом итераций.
+  stress:
+    name: stress (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Установить зависимости
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev,local,mpris]'
+
+      - name: Стресс-тесты
+        env:
+          NEUROWAVE_KEYRING: "off"
+          NEUROWAVE_STRESS_ITERATIONS: "10"
+        run: python -m pytest -m stress -p no:randomly
