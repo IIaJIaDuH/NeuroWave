@@ -8,9 +8,10 @@
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
-from typing import Any, Callable, Iterable, Protocol
+from typing import Any, Callable, Iterable, Protocol, TypeVar
 
 from .audio.backend import AudioBackend
 from .audio.dsp_controller import DspController, DspStatus
@@ -27,6 +28,24 @@ from .storage.cache import MediaCache, download_to_cache
 from .storage.db import Database
 
 EventListener = Callable[[str, dict[str, Any]], None]
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def serialized(method: _F) -> _F:
+    """Выполнить метод под единым замком плеера.
+
+    Плеер вызывают CLI, поток событий mpv (автопереход), D-Bus-поток MPRIS,
+    Qt-поток трея и диспетчер окна. Без общего замка два «следующий трек»
+    одновременно сдвигали очередь дважды и посылали два ``loadfile`` (R-02).
+    Замок реентерабельный: методы могут вызывать друг друга.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self: "PlayerService", *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]
 
 MAX_CONSECUTIVE_FAILURES = 2
 #: Трек, проигравший дольше этого, считается рабочим: его поздний обрыв
@@ -88,6 +107,10 @@ class PlayerService:
         self._current_history_id: int | None = None
         self._current_quality: Quality | None = None
         self._current_from_cache = False
+        # Идентификатор загрузки, который вернул аудиовыход: по нему конец
+        # файла прошлого трека отличается от конца текущего.
+        self._load_token: Any = None
+        self._closed = False
         self._started_at: float | None = None
         self._boost_notice_shown = False
         backend.on_end = self._handle_end
@@ -132,6 +155,7 @@ class PlayerService:
             pass
 
     # --- запуск -------------------------------------------------------
+    @serialized
     def start_wave(self) -> Track | None:
         """Включить «Мою волну».
 
@@ -152,6 +176,7 @@ class PlayerService:
         self.queue.jump(0)
         return self._start_session()
 
+    @serialized
     def play_tracks(self, tracks: Iterable[Track], start: int = 0) -> Track | None:
         """Поставить треки в очередь и начать с позиции ``start``.
 
@@ -178,6 +203,7 @@ class PlayerService:
         return self.play_tracks([track])
 
     # --- управление ---------------------------------------------------
+    @serialized
     def toggle_pause(self) -> PlayerStatus:
         if self.state.status is PlayerStatus.PLAYING:
             self.backend.pause()
@@ -191,6 +217,7 @@ class PlayerService:
             raise PlayerError(f"Пауза недоступна в состоянии {self.state.status.value}")
         return self.state.status
 
+    @serialized
     def set_volume(self, volume: int) -> int:
         requested = self.settings.clamp_volume(volume)
         self.settings.volume = requested
@@ -217,6 +244,7 @@ class PlayerService:
             )
         return applied
 
+    @serialized
     def seek(self, position_ms: int) -> None:
         """Перемотать трек.
 
@@ -226,6 +254,7 @@ class PlayerService:
         """
         self.backend.seek(position_ms)
 
+    @serialized
     def next_track(self, automatic: bool = False) -> Track | None:
         if not automatic:
             self._failures = 0  # действие пользователя — новый счёт отказов
@@ -239,6 +268,7 @@ class PlayerService:
         self._play_current_or_skip()
         return track
 
+    @serialized
     def previous_track(self) -> Track | None:
         """Предыдущий трек; отказ потока восстанавливается, как у ``next_track``."""
         with self._lock:
@@ -250,6 +280,7 @@ class PlayerService:
                 return None
             return self.current_track
 
+    @serialized
     def stop(self) -> None:
         self.backend.stop()
         self.state.clear_overlay()
@@ -260,6 +291,7 @@ class PlayerService:
     def available_profiles(self) -> list[AudioProfile]:
         return self.profiles.all()
 
+    @serialized
     def save_profile(self, profile: AudioProfile) -> AudioProfile:
         """Сохранить пользовательский профиль в настройках плеера."""
         existing = profile.id in self.profiles.custom
@@ -267,6 +299,7 @@ class PlayerService:
         self.profiles.save(self.settings)
         return saved
 
+    @serialized
     def delete_profile(self, profile_id: str) -> bool:
         removed = self.profiles.remove(profile_id)
         self.profiles.save(self.settings)
@@ -274,6 +307,7 @@ class PlayerService:
             self.settings.dsp_profile = "flat"
         return removed
 
+    @serialized
     def set_dsp_profile(self, profile: AudioProfile | str) -> DspStatus:
         """Выбрать профиль звука: применить сейчас или сохранить до старта."""
         chosen = (
@@ -299,6 +333,7 @@ class PlayerService:
             devices, probe_sinks(), current or (self.settings.audio_output or None), probe_default_sink()
         )
 
+    @serialized
     def set_output(self, device_id: str) -> AudioOutput:
         """Выбрать выход. Несуществующий id отвергается до отправки в mpv.
 
@@ -350,6 +385,7 @@ class PlayerService:
         except PlayerError:
             pass
 
+    @serialized
     def set_dsp_mode(self, mode: str) -> DspStatus:
         from .audio.dsp_profiles import DspMode
 
@@ -364,6 +400,9 @@ class PlayerService:
         return self.dsp.set_mode(parsed)
 
     def close(self) -> None:
+        # Флаг без замка: запоздавший автопереход, ждущий замка, после
+        # закрытия не должен заново поднять mpv.
+        self._closed = True
         try:
             self.dsp.invalidate()
             self.backend.shutdown()
@@ -422,7 +461,7 @@ class PlayerService:
         url, from_cache = self._resolve_url(track)
         self._current_from_cache = from_cache
         quality = self._current_quality  # снимок: диспетчер может уже уйти вперёд
-        self.backend.load(url)
+        self._load_token = self.backend.load(url)
         self.backend.set_volume(self._apply_volume_policy())
         # Фильтры и выход живут в mpv между треками, поэтому обычно no-op.
         self.dsp.sync()
@@ -572,22 +611,30 @@ class PlayerService:
             self.state.transition(PlayerStatus.STOPPED)
         self._emit("finished", track=self.queue.current)
 
-    def _handle_end(self, reason: str = "eof") -> None:
+    def _handle_end(self, reason: str = "eof", token: Any = None) -> None:
         """Конец текущего файла по данным аудиовыхода.
 
         ``eof`` — трек доиграл. ``error`` (mpv не смог открыть или дочитать
         поток) и ``crash`` (процесс mpv упал) — это отказы: они считаются
         так же, как отказ запуска, и при ``MAX_CONSECUTIVE_FAILURES`` подряд
         очередь останавливается, а не крутится бесконечно (R-03, R-04).
+
+        ``token`` — идентификатор загрузки, к которой относится событие. Если
+        пользователь успел переключить трек, событие устарело и очередь не
+        двигается: иначе ручной «следующий» и запоздавший eof пропускали трек.
         """
-        if self.state.status not in (PlayerStatus.PLAYING, PlayerStatus.BUFFERING, PlayerStatus.PAUSED):
-            return
-        if reason == "eof":
-            self._failures = 0
-            self._mark_finished()
-            self.next_track(automatic=True)
-            return
         with self._lock:
+            if self._closed:
+                return
+            if token is not None and self._load_token is not None and token != self._load_token:
+                return
+            if self.state.status not in (PlayerStatus.PLAYING, PlayerStatus.BUFFERING, PlayerStatus.PAUSED):
+                return
+            if reason == "eof":
+                self._failures = 0
+                self._mark_finished()
+                self.next_track(automatic=True)
+                return
             track = self.queue.current
             if self._played_enough():
                 self._failures = 0

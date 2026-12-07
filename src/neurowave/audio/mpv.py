@@ -6,6 +6,7 @@ mpv декодирует поток и отдаёт звук в PipeWire/PulseAu
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import os
@@ -151,6 +152,28 @@ def _filter_text(value: Any) -> str | None:
         elif str(item).strip():
             parts.append(str(item))
     return ",".join(parts) or None
+
+
+def _deliver_end(handler: Callable[..., None], reason: str, entry: Any) -> None:
+    """Вызвать ``on_end``: с id загрузки, если обработчик его принимает."""
+    if _takes_token(handler):
+        handler(reason, entry)
+    else:
+        handler(reason)
+
+
+def _takes_token(handler: Callable[..., None]) -> bool:
+    try:
+        parameters = list(inspect.signature(handler).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in parameters):
+        return True
+    positional = [
+        p for p in parameters
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
 
 
 class MpvBackend:
@@ -328,7 +351,13 @@ class MpvBackend:
         cleanup_stale_sockets(self._socket_path.parent)
 
     # --- команды ------------------------------------------------------
-    def load(self, url: str, start_ms: int = 0) -> None:
+    def load(self, url: str, start_ms: int = 0) -> int | None:
+        """Загрузить файл. Возвращает id загрузки mpv (``playlist_entry_id``).
+
+        Тот же id приходит вторым аргументом в ``on_end``, если обработчик его
+        принимает: так владелец отличает конец своего трека от запоздавшего
+        конца предыдущего.
+        """
         self.start()
         with self._order_lock:
             self._begin_load()
@@ -344,8 +373,10 @@ class MpvBackend:
             with self._state_lock:
                 self._entry_id = _entry_id_of(reply)
                 self._has_file = True
+                entry = self._entry_id
             if start_ms > 0:
                 self.seek(start_ms)
+            return entry
 
     def play(self) -> None:
         self._set_property("pause", False)
@@ -579,9 +610,10 @@ class MpvBackend:
             self._has_file = False
             self._pending_seek = None
             self._cancel_seek_timer_locked()
-        handler: Callable[[str], None] | None = self.on_end
+        handler = self.on_end
         if handler is not None and reason in {"eof", "error"}:
-            self._events.put(lambda: handler(reason))
+            entry = message.get("playlist_entry_id")
+            self._events.put(lambda: _deliver_end(handler, reason, entry))
 
     # --- IPC ----------------------------------------------------------
     def _is_current_entry(self, message: dict[str, Any]) -> bool:
@@ -677,14 +709,14 @@ class MpvBackend:
         for event, box in list(self._pending.values()):
             box["reply"] = {"error": "mpv завершился"}
             event.set()
-        had_file = False
         with self._state_lock:
             had_file = self._has_file or self._loading
+            entry = self._entry_id
             self._entry_id = None
         self._cancel_load()
         handler = self.on_end
         if handler is not None and had_file:
-            self._events.put(lambda: handler("crash"))
+            self._events.put(lambda: _deliver_end(handler, "crash", entry))
 
     def _read_messages(self, sock: socket.socket) -> None:
         buffer = b""
