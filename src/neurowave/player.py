@@ -21,6 +21,24 @@ from .audio.dsp_profiles import AudioProfile, resolve_profile
 from .audio.profile_store import ProfileRegistry
 from .config import SAFE_VOLUME, Settings
 from .domain import Quality, StreamInfo, Track
+from .events import (
+    CacheHit,
+    OutputChanged,
+    Paused,
+    PlaybackError,
+    PlaybackFailed,
+    PlayerEvent,
+    Prefetched,
+    QueueFinished,
+    Resumed,
+    Stopped,
+    TrackStarted,
+    VolumeChanged,
+    VolumeLimited,
+    WaveExtended,
+    WaveRefillFailed,
+    parse_event,
+)
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
 from .providers.router import ProviderRouter, accepts_keyword
 from .queue import Queue
@@ -211,11 +229,11 @@ class PlayerService:
         if self.state.status is PlayerStatus.PLAYING:
             self.backend.pause()
             self.state.transition(PlayerStatus.PAUSED)
-            self._emit("paused", track=self.current_track)
+            self._emit(Paused(track=self.current_track))
         elif self.state.status is PlayerStatus.PAUSED:
             self.backend.play()
             self.state.transition(PlayerStatus.PLAYING)
-            self._emit("resumed", track=self.current_track)
+            self._emit(Resumed(track=self.current_track))
         else:
             raise PlayerError(f"Пауза недоступна в состоянии {self.state.status.value}")
         return self.state.status
@@ -226,7 +244,7 @@ class PlayerService:
         self.settings.volume = requested
         applied = self._apply_volume_policy()
         self.backend.set_volume(applied)
-        self._emit("volume", volume=applied, requested=requested)
+        self._emit(VolumeChanged(volume=applied, requested=requested))
         return applied
 
     def _apply_volume_policy(self) -> int:
@@ -240,10 +258,11 @@ class PlayerService:
         if applied != int(self.settings.volume) and not self._boost_notice_shown:
             self._boost_notice_shown = True
             self._emit(
-                "volume_limited",
-                requested=int(self.settings.volume),
-                applied=applied,
-                limit=SAFE_VOLUME,
+                VolumeLimited(
+                    requested=int(self.settings.volume),
+                    applied=applied,
+                    limit=SAFE_VOLUME,
+                )
             )
         return applied
 
@@ -291,7 +310,7 @@ class PlayerService:
         self.state.clear_overlay()
         if self.state.status is not PlayerStatus.STOPPED:
             self.state.transition(PlayerStatus.STOPPED)
-        self._emit("stopped", track=self.current_track)
+        self._emit(Stopped(track=self.current_track))
 
     def available_profiles(self) -> list[AudioProfile]:
         return self.profiles.all()
@@ -372,7 +391,7 @@ class PlayerService:
             raise
         chosen = next((item for item in self.outputs() if item.id == device_id), None)
         output = chosen or AudioOutput(id=device_id, name=device_id, kind=classify(device_id), current=True)
-        self._emit("output", output=output.to_dict())
+        self._emit(OutputChanged(output=output.to_dict()))
         return output
 
     def _sync_output(self) -> None:
@@ -416,7 +435,13 @@ class PlayerService:
                 self.store.save_queue(self.queue.snapshot())
 
     def _notify_dsp(self, event: str, payload: dict[str, Any]) -> None:
-        self._emit(event, **payload)
+        parsed = parse_event(event, payload)
+        if parsed is not None:
+            self._emit(parsed)
+            return
+        # Неожиданное имя: отдаём слушателям как есть, поведение прежнее.
+        log.warning("неизвестное событие DSP %r передано без типа", event)
+        self._dispatch(event, payload)
 
     # --- внутреннее ---------------------------------------------------
     def _start_session(self) -> Track | None:
@@ -487,12 +512,7 @@ class PlayerService:
             " (кеш)" if from_cache else "",
         )
         self._send_feedback("started")
-        self._emit(
-            "track",
-            track=track,
-            quality=quality,
-            from_cache=from_cache,
-        )
+        self._emit(TrackStarted(track=track, quality=quality, from_cache=from_cache))
         # Музыка уже играет: сетевой запрос волны не задерживает старт трека.
         self._refill_wave()
         self._prefetch_next()
@@ -501,7 +521,7 @@ class PlayerService:
         if self.cache is not None and self._cache_allowed(track):
             cached = self.cache.get(track.key)
             if cached is not None:
-                self._emit("cache_hit", track=track)
+                self._emit(CacheHit(track=track))
                 return str(cached), True
         stream = self._stream_url(track)
         self._current_quality = stream.quality
@@ -581,7 +601,7 @@ class PlayerService:
             tracks = self._fetch_wave(after)
         except Exception as exc:
             log.warning("волна не догрузилась: %s: %s", type(exc).__name__, exc)
-            self._emit("wave_refill_failed", error=str(exc))
+            self._emit(WaveRefillFailed(error=str(exc)))
             return False
         items = self.queue.items
         position = max(self.queue.position, 0)
@@ -596,7 +616,7 @@ class PlayerService:
         self.queue.extend(fresh)
         self.queue.trim_played(WAVE_KEEP_PLAYED)
         log.info("волна догружена: +%s треков, в очереди %s", len(fresh), len(self.queue))
-        self._emit("wave_extended", count=len(fresh))
+        self._emit(WaveExtended(count=len(fresh)))
         return True
 
     def _handle_failure(self, exc: NeuroWaveError) -> bool:
@@ -614,10 +634,10 @@ class PlayerService:
             type(exc).__name__,
             exc,
         )
-        self._emit("error", error=str(exc))
+        self._emit(PlaybackError(error=str(exc)))
         self.state.set_overlay(Overlay.TRACK_UNAVAILABLE, str(exc))
         if self._failures >= MAX_CONSECUTIVE_FAILURES:
-            self._emit("failed", error=str(exc))
+            self._emit(PlaybackFailed(error=str(exc)))
             self._finish()
             return False
         if self.queue.next(automatic=True) is None:
@@ -632,7 +652,7 @@ class PlayerService:
         self._current_quality = None
         if self.state.status is not PlayerStatus.STOPPED:
             self.state.transition(PlayerStatus.STOPPED)
-        self._emit("finished", track=self.queue.current)
+        self._emit(QueueFinished(track=self.queue.current))
 
     def _handle_end(self, reason: str = "eof", token: Any = None) -> None:
         """Конец текущего файла по данным аудиовыхода.
@@ -711,7 +731,7 @@ class PlayerService:
             try:
                 stream = self._stream_url(upcoming)
                 download_to_cache(self.cache, upcoming.key, stream.url, timeout=20.0)
-                self._emit("prefetched", track=upcoming)
+                self._emit(Prefetched(track=upcoming))
             except Exception as exc:
                 # Предзагрузка необязательна: пользователю не показываем, в журнал — да.
                 log.debug("предзагрузка %s не удалась: %s: %s", upcoming.key, type(exc).__name__, exc)
@@ -720,9 +740,12 @@ class PlayerService:
         self._prefetch_thread = threading.Thread(target=worker, daemon=True)
         self._prefetch_thread.start()
 
-    def _emit(self, event: str, **payload: Any) -> None:
+    def _emit(self, event: PlayerEvent) -> None:
+        self._dispatch(event.name.value, event.payload())
+
+    def _dispatch(self, name: str, payload: dict[str, Any]) -> None:
         for listener in list(self._listeners):
             try:
-                listener(event, payload)
+                listener(name, payload)
             except Exception:
-                log.exception("слушатель упал на событии %s", event)
+                log.exception("слушатель упал на событии %s", name)

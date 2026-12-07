@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 from ..config import Settings
 from ..errors import PlayerError
+from ..events import EventName
 from .profile_store import ProfileRegistry
 from .backend import AudioBackend
 from .dsp_graph import build_filter_graph
@@ -143,7 +144,7 @@ class DspController:
                 reason=str(exc) if restored_ok else (self.last_error or str(exc)),
             )
             self.status = status
-            self._notify("dsp_failed", status)
+            self._notify(EventName.DSP_FAILED.value, status)
             return status
 
         self._profile, self._graph, self._confirmed, self._verified = profile, graph, True, True
@@ -157,7 +158,7 @@ class DspController:
             graph=graph,
             confirmed=True,
         )
-        self._notify("dsp_applied", self.status)
+        self._notify(EventName.DSP_APPLIED.value, self.status)
         return self.status
 
     def set_mode(self, mode: DspMode | str) -> DspStatus:

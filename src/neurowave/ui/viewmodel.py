@@ -20,6 +20,7 @@ from typing import Any, Callable
 from ..audio.dsp_profiles import DspMode
 from ..dispatcher import CommandDispatcher
 from ..domain import Track
+from ..events import PlayerEvent, parse_event
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ class UiState:
 class PendingEvent:
     name: str
     payload: dict[str, Any] = field(default_factory=dict)
+    event: PlayerEvent | None = None
 
 
 def _subtitle(track: Track | None) -> str:
@@ -110,7 +112,8 @@ class PlayerViewModel:
     # --- события -------------------------------------------------------
     def on_event(self, name: str, payload: dict[str, Any] | None = None) -> None:
         """Вызывается из аудиопотока: только очередь, без виджетов."""
-        self._events.put(PendingEvent(name, dict(payload or {})))
+        data = dict(payload or {})
+        self._events.put(PendingEvent(name, data, parse_event(name, data)))
 
     def drain(self) -> list[PendingEvent]:
         events: list[PendingEvent] = []

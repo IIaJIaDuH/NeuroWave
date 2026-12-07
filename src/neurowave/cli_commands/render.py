@@ -11,6 +11,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from ..domain import AccountInfo
+from ..events import EventName
 
 if TYPE_CHECKING:
     from .doctor import DoctorCheck
@@ -20,7 +21,7 @@ log = logging.getLogger(__name__)
 
 
 def _console_listener(event: str, payload: dict[str, Any]) -> None:
-    if event == "track":
+    if event == EventName.TRACK:
         track = payload.get("track")
         quality = payload.get("quality")
         if track is not None:
@@ -29,9 +30,16 @@ def _console_listener(event: str, payload: dict[str, Any]) -> None:
             print(f"▶ {track.label} — {track.duration_text}{suffix}{origin}", flush=True)
             if track.url:
                 print(f"   Источник: {track.url}", flush=True)
-    elif event in {"paused", "resumed", "stopped"}:
-        print({"paused": "⏸ пауза", "resumed": "▶ продолжаем", "stopped": "■ остановлено"}[event], flush=True)
-    elif event == "volume_limited":
+    elif event in {EventName.PAUSED, EventName.RESUMED, EventName.STOPPED}:
+        print(
+            {
+                EventName.PAUSED: "⏸ пауза",
+                EventName.RESUMED: "▶ продолжаем",
+                EventName.STOPPED: "■ остановлено",
+            }[EventName(event)],
+            flush=True,
+        )
+    elif event == EventName.VOLUME_LIMITED:
         print(
             f"! Громкость ограничена до {payload.get('applied')} %: усиление выше "
             f"{payload.get('limit')} % включится только после проверки лимитера. "
@@ -39,9 +47,9 @@ def _console_listener(event: str, payload: dict[str, Any]) -> None:
             file=sys.stderr,
             flush=True,
         )
-    elif event == "error":
+    elif event == EventName.ERROR:
         print(f"! {payload.get('error')}", file=sys.stderr, flush=True)
-    elif event == "finished":
+    elif event == EventName.FINISHED:
         print("Очередь завершена.", flush=True)
 
 
