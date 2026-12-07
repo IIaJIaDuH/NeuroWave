@@ -24,3 +24,13 @@
 
 ## Правило работы
 Не изменять main, не смешивать с QA-ветками, не подключать FFT/AI до стабилизации. Перед кодом сверить актуальный main, способности провайдеров и состояния PR. Каждый этап — отдельный PR и измеряемая приёмка.
+
+## Franky — preview
+
+![Franky preview](../../assets/brand/franky/franky-preview-128.webp)
+
+128px derivative from owner-supplied WebP, not the canonical PNG. See asset register.
+
+## Archived original plans
+- [Product plan, 15 November](source/NeuroWave_Linux_Player_Plan_TZ_v1_2026-11-15.md)
+- [Sound Lab and Desktop roadmap, 16 November](source/NeuroWave_Roadmap_ADR0005_SoundLab_Desktop_v1_2026-11-16.md)

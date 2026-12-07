@@ -1,3 +1,7 @@
+> **Ветка front — проектирование нового интерфейса.** [Frontend Design Hub / начать здесь](docs/front/README.md) · [Визуальные макеты](docs/front/mockups/README.md) · [DJ Franky](docs/brand/FRANKY-V1-CANON.md)
+>
+> Ветка документационная; существующий runtime не изменён.
+
 # NeuroWave 🎧
 
 [![tests](https://github.com/IIaJIaDuH/NeuroWave/actions/workflows/tests.yml/badge.svg)](https://github.com/IIaJIaDuH/NeuroWave/actions/workflows/tests.yml)
