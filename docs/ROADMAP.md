@@ -59,13 +59,14 @@
 
 - [x] Ревью: 16 дефектов, архитектура, инструменты ([PR #40](https://github.com/IIaJIaDuH/NeuroWave/pull/40)).
 - [x] Исправлены: бесконечная волна, гонки плеера, ошибки воспроизведения и падение mpv, кеш, настройки, токены, сокет mpv, плейлисты из поиска.
-- [x] ruff и Python 3.13 в CI; 758 тестов (было 571).
+- [x] ruff и Python 3.13 в CI; 765 тестов (было 571).
 - [ ] V-1…V-3: soak, живой аккаунт и QA-прогон после исправлений — до релиза беты.
 - [x] WO-08 журнал с маскировкой секретов (`--verbose`/`doctor --report` — WO-08b).
 - [x] WO-14 межпроцессная блокировка кеша, уборка старых сокетов.
 - [x] WO-15 мелочи: версия из метаданных, ключи треков, `insert_next`, `next_track`.
-- [x] WO-11 разрезать `cli.py`: команды в `cli_commands/*`, `cli.py` — фасад (WO-11b: данные → два рендера).
-- [ ] WO-10 `ProviderSpec` и общий retry → WO-12 протоколы и mypy → WO-16 разгрузить `PlayerService`.
+- [x] WO-11 разрезать `cli.py`: команды в `cli_commands/*`, `cli.py` — фасад.
+- [x] WO-11b `Context` через `ExitStack` (утечка базы), отчёты `status`/`doctor`.
+- [ ] WO-10a хуки провайдеров в `ProviderSpec` → WO-10b общий retry → WO-10c пакет на провайдера → WO-12 протоколы и mypy → WO-16 разгрузить `PlayerService`.
 - [ ] WO-17 pre-commit, метка `stress`, указатель `docs/README.md`.
 
 ## Sprint 2 — Sound

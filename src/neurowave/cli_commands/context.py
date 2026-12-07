@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -48,6 +49,20 @@ class Context:
     router: Any = None
     #: Настройки на момент загрузки: при сохранении пишется только разница.
     settings_baseline: dict[str, Any] = field(default_factory=dict)
+    #: Ресурсы, которые закрываются вместе с контекстом (база и т. п.).
+    _resources: contextlib.ExitStack = field(
+        default_factory=contextlib.ExitStack, repr=False
+    )
+
+    def close(self) -> None:
+        """Закрыть ресурсы контекста; повторный вызов безопасен."""
+        self._resources.close()
+
+    def __enter__(self) -> Context:
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
 
     def save_settings(self) -> None:
         self.settings_baseline = ConfigStore(self.paths).save_changes(
@@ -79,45 +94,51 @@ def _resolve_provider_id(args: argparse.Namespace, settings: Settings) -> str:
 
 
 def _context(args: argparse.Namespace) -> Context:
-    paths = Paths.resolve().ensure()
-    settings = ConfigStore(paths).load()
-    db = Database(paths.database_file)
-    cache = MediaCache(
-        paths.cache_dir / "media",
-        quota_bytes=settings.cache_quota_bytes,
-        ttl_seconds=settings.cache_ttl_seconds,
-    )
-    cache.evict_expired()
-    provider_id = _resolve_provider_id(args, settings)
-    discover()
-    get_spec(provider_id)  # валидация выбора: UnknownProvider/ProviderNotImplemented
-    specs = {spec.info.id: spec for spec in all_specs()}
+    with contextlib.ExitStack() as stack:
+        paths = Paths.resolve().ensure()
+        settings = ConfigStore(paths).load()
+        db = Database(paths.database_file)
+        stack.callback(db.close)
+        cache = MediaCache(
+            paths.cache_dir / "media",
+            quota_bytes=settings.cache_quota_bytes,
+            ttl_seconds=settings.cache_ttl_seconds,
+        )
+        cache.evict_expired()
+        provider_id = _resolve_provider_id(args, settings)
+        discover()
+        get_spec(provider_id)  # валидация выбора: UnknownProvider/ProviderNotImplemented
+        specs = {spec.info.id: spec for spec in all_specs()}
 
-    def builder_for(info_id: str):
-        def build():
-            token = TokenStore(paths, provider=info_id).load()
-            return create(
-                specs[info_id],
-                ProviderContext(token=token, paths=paths, settings=settings),
-            )
+        def builder_for(info_id: str):
+            def build():
+                token = TokenStore(paths, provider=info_id).load()
+                return create(
+                    specs[info_id],
+                    ProviderContext(token=token, paths=paths, settings=settings),
+                )
 
-        return build
+            return build
 
-    router = ProviderRouter(
-        {info_id: builder_for(info_id) for info_id in specs}, default=provider_id
-    )
-    tokens = TokenStore(paths, provider=provider_id)
-    return Context(
-        paths=paths,
-        settings=settings,
-        db=db,
-        cache=cache,
-        tokens=tokens,
-        adapter=router.adapter(provider_id),
-        provider=provider_id,
-        router=router,
-        settings_baseline=settings.to_dict(),
-    )
+        router = ProviderRouter(
+            {info_id: builder_for(info_id) for info_id in specs}, default=provider_id
+        )
+        tokens = TokenStore(paths, provider=provider_id)
+        adapter = router.adapter(provider_id)
+        # Всё, что может упасть, — выше: база закрывается стеком. Дальше
+        # ресурсы переходят к контексту и закрываются в Context.close().
+        return Context(
+            paths=paths,
+            settings=settings,
+            db=db,
+            cache=cache,
+            tokens=tokens,
+            adapter=adapter,
+            provider=provider_id,
+            router=router,
+            settings_baseline=settings.to_dict(),
+            _resources=stack.pop_all(),
+        )
 
 
 def _build_backend(args: argparse.Namespace, settings: Settings):

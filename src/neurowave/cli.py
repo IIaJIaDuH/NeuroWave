@@ -171,13 +171,12 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     standalone = STANDALONE_COMMANDS.get(args.command)
     if standalone is not None:
         return standalone(args)
-    ctx = _context(args)
-    try:
-        return COMMANDS[args.command](args, ctx)
-    finally:
-        if args.command not in {"login", "logout"}:
-            _persist_refreshed_token(ctx)
-        ctx.db.close()
+    with _context(args) as ctx:
+        try:
+            return COMMANDS[args.command](args, ctx)
+        finally:
+            if args.command not in {"login", "logout"}:
+                _persist_refreshed_token(ctx)
 
 
 if __name__ == "__main__":  # pragma: no cover

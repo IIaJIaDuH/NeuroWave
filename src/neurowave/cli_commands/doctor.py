@@ -11,12 +11,14 @@ import logging
 import shutil
 import socket
 import sys
+from dataclasses import dataclass
 
 from ..config import ConfigStore, Paths, Settings
 from ..errors import ConfigError, NeuroWaveError
 from ..providers import AuthKind, get_spec
 from ..storage import TokenStore, keyring_disabled
 from .context import API_HOSTS, _resolve_provider_id
+from .render import render_doctor_text
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +85,18 @@ def _provider_dependency_checks(provider_id: str) -> list[tuple[str, bool, str]]
     return []
 
 
-def _cmd_doctor(args: argparse.Namespace) -> int:
+@dataclass
+class DoctorCheck:
+    name: str
+    ok: bool
+    detail: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {"check": self.name, "ok": self.ok, "detail": self.detail}
+
+
+def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
+    """Собрать проверки окружения без вывода."""
     checks: list[tuple[str, bool, str]] = []
 
     python_ok = sys.version_info >= (3, 10)
@@ -133,7 +146,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     else:
         checks.append(("Конфигурация", True, str(paths.settings_file)))
 
-    provider_id = _resolve_provider_id(args, settings)
+    provider_id = _resolve_provider_id(
+        argparse.Namespace(provider=requested_provider), settings
+    )
     checks.extend(_provider_dependency_checks(provider_id))
     try:
         provider_title = get_spec(provider_id).info.title
@@ -165,27 +180,16 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     else:
         checks.append(("Сеть", True, "не требуется — файлы на диске"))
 
-    if args.json:
-        print(
-            json.dumps(
-                [
-                    {"check": name, "ok": ok, "detail": detail}
-                    for name, ok, detail in checks
-                ],
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-        return 0 if all(ok for _, ok, _ in checks) else 1
+    return [DoctorCheck(name, ok, detail) for name, ok, detail in checks]
 
-    for name, ok, detail in checks:
-        print(f"{'✓' if ok else '✗'} {name}: {detail}")
-    critical = [name for name, ok, _ in checks if not ok]
-    if critical:
-        print("\nТребует внимания: " + ", ".join(critical))
-        return 1
-    print("\nОкружение готово к работе (звук проверяется на реальном устройстве).")
-    return 0
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    checks = collect_doctor(getattr(args, "provider", None))
+    if args.json:
+        print(json.dumps([c.to_dict() for c in checks], ensure_ascii=False, indent=2))
+    else:
+        render_doctor_text(checks)
+    return 0 if all(c.ok for c in checks) else 1
 
 
 def _probe_network(host: str = "api.music.yandex.net", port: int = 443) -> tuple[bool, str]:

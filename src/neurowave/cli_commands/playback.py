@@ -10,6 +10,8 @@ import json
 import logging
 import sys
 import time
+from dataclasses import dataclass, field
+from typing import Any
 
 from .. import __version__
 from ..audio.dsp_profiles import DspMode
@@ -20,12 +22,22 @@ from ..providers import AuthKind, Capability, ProviderNotImplemented
 from ..queue import Queue
 from ..state import PlayerStatus
 from .context import Context, _build_backend, _require_capability, _require_token
-from .render import _console_listener
+from .render import _console_listener, render_status_text
 
 log = logging.getLogger(__name__)
 
 
-def _cmd_status(args: argparse.Namespace, ctx: Context) -> int:
+@dataclass
+class StatusReport:
+    #: Ровно тот словарь, что уходит в JSON.
+    data: dict[str, Any]
+    #: Только для текста: недавние треки и признак ограниченной громкости.
+    recent: list[Track] = field(default_factory=list)
+    volume_limited: bool = False
+
+
+def collect_status(ctx: Context) -> StatusReport:
+    """Собрать состояние без вывода."""
     stats = ctx.cache.stats()
     recent = ctx.db.recent_tracks(limit=5)
     info = ctx.provider_info
@@ -50,34 +62,17 @@ def _cmd_status(args: argparse.Namespace, ctx: Context) -> int:
         },
         "recent": [track.to_dict() for track in recent],
     }
-    if args.json:
-        print(json.dumps(data, ensure_ascii=False, indent=2))
-        return 0
-    print(f"NeuroWave {__version__}")
-    print(f"Каталог состояния: {ctx.paths.config_dir.parent}")
-    print(f"Провайдер: {info.title} ({info.id})")
-    if needs_auth:
-        print(
-            "Токен: "
-            + ("сохранён" if data["token"]["present"] else "нет")
-            + f" ({ctx.tokens.backend})"
-        )
-    else:
-        print("Токен: не требуется")
-    print(
-        f"Аудиовыход: {ctx.settings.audio_backend} "
-        f"({ctx.settings.audio_output or 'auto'}), громкость {ctx.settings.effective_volume()}%"
+    return StatusReport(
+        data=data, recent=list(recent), volume_limited=ctx.settings.volume_limited()
     )
-    if ctx.settings.volume_limited():
-        print(
-            f"Ограничение: в настройках {ctx.settings.volume}%, применяется "
-            f"{ctx.settings.effective_volume()}% — лимитер ещё не подтверждён"
-        )
-    print(f"Кеш: {stats.megabytes_used} МБ из {stats.megabytes_quota} МБ ({stats.count} файлов)")
-    if recent:
-        print("Недавно слушали:")
-        for track in recent:
-            print(f"  • {track.label}")
+
+
+def _cmd_status(args: argparse.Namespace, ctx: Context) -> int:
+    report = collect_status(ctx)
+    if args.json:
+        print(json.dumps(report.data, ensure_ascii=False, indent=2))
+        return 0
+    render_status_text(report)
     return 0
 
 

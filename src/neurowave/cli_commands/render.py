@@ -8,9 +8,13 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..domain import AccountInfo
+
+if TYPE_CHECKING:
+    from .doctor import DoctorCheck
+    from .playback import StatusReport
 
 log = logging.getLogger(__name__)
 
@@ -78,3 +82,40 @@ def _print_account(
             unavailable_hint
             or "Сервис сообщает о недоступности — функции каталога могут не работать."
         )
+
+
+def render_doctor_text(checks: list[DoctorCheck]) -> None:
+    for check in checks:
+        print(f"{'✓' if check.ok else '✗'} {check.name}: {check.detail}")
+    critical = [check.name for check in checks if not check.ok]
+    if critical:
+        print("\nТребует внимания: " + ", ".join(critical))
+        return
+    print("\nОкружение готово к работе (звук проверяется на реальном устройстве).")
+
+
+def render_status_text(report: StatusReport) -> None:
+    data = report.data
+    print(f"NeuroWave {data['version']}")
+    print(f"Каталог состояния: {data['home']}")
+    print(f"Провайдер: {data['provider']['title']} ({data['provider']['id']})")
+    token = data["token"]
+    if token["required"]:
+        print("Токен: " + ("сохранён" if token["present"] else "нет") + f" ({token['backend']})")
+    else:
+        print("Токен: не требуется")
+    print(
+        f"Аудиовыход: {data['backend']} "
+        f"({data['audio_output']}), громкость {data['volume_effective']}%"
+    )
+    if report.volume_limited:
+        print(
+            f"Ограничение: в настройках {data['volume']}%, применяется "
+            f"{data['volume_effective']}% — лимитер ещё не подтверждён"
+        )
+    cache = data["cache"]
+    print(f"Кеш: {cache['mb']} МБ из {cache['quota_mb']} МБ ({cache['files']} файлов)")
+    if report.recent:
+        print("Недавно слушали:")
+        for track in report.recent:
+            print(f"  • {track.label}")
