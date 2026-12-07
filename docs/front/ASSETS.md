@@ -1,0 +1,5 @@
+# Asset register
+The original approved 1254×1254 PNG is identified by SHA-256 7441ffffda597ac3faae69b994c6c01078e394c660f180fbb5872cc447e25e25. The owner supplied a 512×512 WebP on 08.12.2026, SHA-256 749841b87cfb25d6a0b843a899fa075106c364a271691aecec6bf6c197272a77. Both are available in the current project attachment set; binary transfer to Git must be verified separately. Do not substitute a preview for the canonical master.
+Intended paths: assets/brand/franky/franky-v1-canon.png and franky-v1-owner-512.webp.
+Earlier generic Frankenstein screenshot is rejected design reference, not production asset; contains phone UI and unclear rights. External reference images shown in chat are inspiration, not distributable assets. Do not copy unlicensed covers/art.
+Derivative backlog: app icon 512/256/64/32/16, tray SVG, transparent hero, reference sheet (front/3-4/expressions), layered head/eyes/visor/headphones/shoulders rig with pivots. Production assets require attribution/rights, contrast and approval; MIT code license does not automatically cover art.
