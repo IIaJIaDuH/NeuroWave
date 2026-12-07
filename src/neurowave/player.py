@@ -67,7 +67,7 @@ class PlayerService:
         )
         self.store = store
         self.cache = cache
-        self._listener = listener
+        self._listeners: list[EventListener] = [listener] if listener is not None else []
         self._prefetch_enabled = prefetch and cache is not None
         self._prefetch_thread: threading.Thread | None = None
         self._failures = 0
@@ -105,8 +105,20 @@ class PlayerService:
         """Фактически применяемая громкость с учётом политики безопасности."""
         return self.settings.effective_volume()
 
-    def add_listener(self, listener: EventListener) -> None:
-        self._listener = listener
+    def add_listener(self, listener: EventListener) -> Callable[[], None]:
+        """Подписаться на события. Возвращает функцию отписки.
+
+        Слушатели накапливаются: окно, консоль и MPRIS получают события
+        одновременно, второй подписчик не отключает первого.
+        """
+        self._listeners.append(listener)
+        return lambda: self.remove_listener(listener)
+
+    def remove_listener(self, listener: EventListener) -> None:
+        try:
+            self._listeners.remove(listener)
+        except ValueError:
+            pass
 
     # --- запуск -------------------------------------------------------
     def start_wave(self) -> Track | None:
@@ -211,15 +223,18 @@ class PlayerService:
         if track is None:
             self._finish()
             return None
-        self._advance(track)
+        self._play_current_or_skip()
         return track
 
     def previous_track(self) -> Track | None:
-        track = self.queue.previous()
-        if track is None:
-            return None
-        self._play_current()
-        return track
+        """Предыдущий трек; отказ потока восстанавливается, как у ``next_track``."""
+        with self._lock:
+            track = self.queue.previous()
+            if track is None:
+                return None
+            if self._play_current_or_skip() is not None:
+                return None
+            return self.current_track
 
     def stop(self) -> None:
         self.backend.stop()
@@ -371,10 +386,6 @@ class PlayerService:
                 ) from failure
             return self.current_track
 
-    def _play_current(self) -> None:
-        with self._lock:
-            self._start_current()
-
     def _play_current_or_skip(self) -> NeuroWaveError | None:
         """Запустить текущий трек, а при отказе продолжить очередь.
 
@@ -457,9 +468,6 @@ class PlayerService:
         except Exception:
             return
 
-    def _advance(self, track: Track) -> None:
-        self._play_current_or_skip()
-
     def _handle_failure(self, exc: NeuroWaveError) -> bool:
         """Обработать отказ запуска: посчитать, показать и перейти дальше.
 
@@ -520,8 +528,8 @@ class PlayerService:
         self._prefetch_thread.start()
 
     def _emit(self, event: str, **payload: Any) -> None:
-        if self._listener is not None:
+        for listener in list(self._listeners):
             try:
-                self._listener(event, payload)
+                listener(event, payload)
             except Exception:
                 pass

@@ -365,3 +365,21 @@ def test_provider_failure_does_not_affect_other_providers():
         assert [payload["track"].key for payload in events.named("track")] == ["local:7"]
     finally:
         player.close()
+
+
+# --- R-13: «назад» восстанавливается так же, как «вперёд» -------------------
+def test_previous_to_unresolvable_track_does_not_raise(adapter, backend):
+    player, events = make_player(adapter, backend=backend)
+    try:
+        player.play_tracks([make_track(1), make_track(2), make_track(3)])
+        player.next_track()
+        assert player.current_track.id == "2"
+
+        adapter.fail_ids = {"1"}
+        player.previous_track()  # раньше TrackUnavailable вылетал в MPRIS/трей
+
+        assert player.state.status is PlayerStatus.PLAYING
+        assert player.current_track.id == "2"
+        assert events.named("error")
+    finally:
+        player.close()

@@ -101,7 +101,7 @@ class PlayerViewModel:
         self._stop = threading.Event()
         self._poller: threading.Thread | None = None
         self.last_error: str | None = None
-        player.add_listener(self.on_event)
+        self._unsubscribe = player.add_listener(self.on_event)
 
     # --- события -------------------------------------------------------
     def on_event(self, name: str, payload: dict[str, Any] | None = None) -> None:
@@ -259,3 +259,5 @@ class PlayerViewModel:
     def close(self) -> None:
         self.stop_polling()
         self.dispatcher.shutdown()
+        if callable(self._unsubscribe):
+            self._unsubscribe()

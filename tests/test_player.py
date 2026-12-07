@@ -144,3 +144,38 @@ def test_wave_feedback_only_for_wave(player, adapter):
     player.play_tracks([make_track(1), make_track(2)])
     player.next_track()
     assert adapter.feedback == []
+
+
+# --- R-14: слушатели накапливаются, а не заменяют друг друга ---------------
+def test_add_listener_keeps_existing_listeners(adapter, backend):
+    first: list[str] = []
+    second: list[str] = []
+    player = PlayerService(
+        adapter=adapter,
+        backend=backend,
+        listener=lambda event, payload: first.append(event),
+        prefetch=False,
+    )
+    unsubscribe = player.add_listener(lambda event, payload: second.append(event))
+    player.start_wave()
+    assert "track" in first and "track" in second
+
+    unsubscribe()
+    before = len(second)
+    player.next_track()
+    assert len(second) == before
+    assert first.count("track") == 2
+    player.close()
+
+
+def test_failing_listener_does_not_block_others(adapter, backend):
+    seen: list[str] = []
+
+    def broken(event, payload):
+        raise RuntimeError("слушатель упал")
+
+    player = PlayerService(adapter=adapter, backend=backend, listener=broken, prefetch=False)
+    player.add_listener(lambda event, payload: seen.append(event))
+    player.start_wave()
+    assert "track" in seen
+    player.close()
