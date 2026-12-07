@@ -81,3 +81,134 @@ def test_store_file(tmp_path):
     cache = MediaCache(tmp_path / "c", quota_bytes=100)
     path = cache.store_file("from-file", source)
     assert path.read_bytes() == b"abc"
+
+
+# --- R-05: кеш общий для основного потока и потока предзагрузки -----------
+def test_cache_survives_concurrent_writers_and_readers(tmp_path):
+    import threading
+
+    cache = MediaCache(tmp_path / "c", quota_bytes=64 * 1024, ttl_seconds=0)
+    errors: list[BaseException] = []
+
+    def writer(prefix: str) -> None:
+        try:
+            for index in range(300):
+                cache.put_bytes(f"{prefix}-{index % 40}", b"x" * 1024)
+        except BaseException as exc:  # pragma: no cover - диагностика гонки
+            errors.append(exc)
+
+    def reader() -> None:
+        try:
+            for index in range(1500):
+                cache.get(f"a-{index % 40}")
+                cache.stats()
+                cache.has(f"b-{index % 40}")
+        except BaseException as exc:  # pragma: no cover
+            errors.append(exc)
+
+    import sys
+
+    threads = [threading.Thread(target=writer, args=(p,)) for p in "ab"]
+    threads += [threading.Thread(target=reader) for _ in range(2)]
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # частое переключение потоков проявляет гонку
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(previous)
+
+    assert errors == []
+    files = {p.name for p in (tmp_path / "c").glob("*.cache")}
+    assert files == {entry.filename for entry in cache._entries.values()}
+    assert cache.stats().bytes_used <= 64 * 1024
+
+
+# --- R-06: предзагрузка пишет на диск кусками, а не держит трек в памяти ---
+def _serve(payload: bytes, *, declared: int | None = None):
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - имя из http.server
+            self.send_response(200)
+            self.send_header("Content-Length", str(declared if declared is not None else len(payload)))
+            self.end_headers()
+            try:
+                self.wfile.write(payload)
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/track"
+
+
+def test_download_streams_to_disk_without_buffering_whole_track(tmp_path):
+    import tracemalloc
+
+    from neurowave.storage.cache import download_to_cache
+
+    payload = b"a" * (24 * 1024 * 1024)
+    server, url = _serve(payload)
+    cache = MediaCache(tmp_path / "c", quota_bytes=10**9)
+    try:
+        tracemalloc.start()
+        path = download_to_cache(cache, "yandex:1", url, timeout=10)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+    finally:
+        server.shutdown()
+    assert path.stat().st_size == len(payload)
+    assert peak < 4 * 1024 * 1024, f"пик памяти {peak} байт: трек читается целиком"
+    assert not list((tmp_path / "c").glob(".part-*"))
+
+
+def test_download_rejects_declared_oversize_and_cleans_up(tmp_path):
+    from neurowave.storage.cache import download_to_cache
+
+    server, url = _serve(b"x" * 10, declared=10_000)
+    cache = MediaCache(tmp_path / "c", quota_bytes=10**9)
+    try:
+        with pytest.raises(CacheError):
+            download_to_cache(cache, "k", url, timeout=5, max_bytes=1000)
+    finally:
+        server.shutdown()
+    assert not list((tmp_path / "c").glob(".part-*"))
+    assert cache.get("k") is None
+
+
+def test_download_stops_when_stream_exceeds_limit(tmp_path):
+    from neurowave.storage.cache import download_to_cache
+
+    server, url = _serve(b"x" * 5000, declared=0)  # размер не объявлен честно
+    cache = MediaCache(tmp_path / "c", quota_bytes=10**9)
+    try:
+        with pytest.raises(CacheError):
+            download_to_cache(cache, "k", url, timeout=5, max_bytes=1000)
+    finally:
+        server.shutdown()
+    assert not list((tmp_path / "c").glob(".part-*"))
+
+
+def test_stale_partial_downloads_are_removed_on_open(tmp_path):
+    import os
+    import time
+
+    directory = tmp_path / "c"
+    directory.mkdir()
+    stale = directory / ".part-old"
+    stale.write_bytes(b"half")
+    old = time.time() - 7200
+    os.utime(stale, (old, old))
+    fresh = directory / ".part-new"
+    fresh.write_bytes(b"in progress")
+
+    MediaCache(directory)
+    assert not stale.exists()
+    assert fresh.exists()  # возможно, его прямо сейчас пишет другая сессия

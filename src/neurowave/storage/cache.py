@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import time
 import urllib.request
 from dataclasses import asdict, dataclass
@@ -19,6 +20,10 @@ from typing import Any, Callable
 from ..errors import CacheError
 
 INDEX_NAME = ".index.json"
+#: Предел одного трека в кеше независимо от квоты: hi-res FLAC укладывается,
+#: а ошибочный бесконечный поток не забьёт диск целиком.
+MAX_TRACK_BYTES = 512 * 1024**2
+DOWNLOAD_CHUNK = 256 * 1024
 
 
 @dataclass(frozen=True)
@@ -60,14 +65,27 @@ class MediaCache:
         self._clock = clock
         self._entries: dict[str, _Entry] = {}
         self._index_file = self._dir / INDEX_NAME
+        # Кешем пользуются основной поток (get, stats) и поток предзагрузки
+        # (put_file): без блокировки словарь записей меняется во время обхода.
+        self._lock = threading.RLock()
         self._load_index()
+        self._remove_stale_parts()
 
     # --- публичное ----------------------------------------------------
+    @property
+    def directory(self) -> Path:
+        return self._dir
+
     def has(self, key: str) -> bool:
-        entry = self._entries.get(key)
-        return entry is not None and not self._expired(entry)
+        with self._lock:
+            entry = self._entries.get(key)
+            return entry is not None and not self._expired(entry)
 
     def get(self, key: str) -> Path | None:
+        with self._lock:
+            return self._get_locked(key)
+
+    def _get_locked(self, key: str) -> Path | None:
         entry = self._entries.get(key)
         if entry is None:
             return None
@@ -85,35 +103,54 @@ class MediaCache:
     def put_bytes(self, key: str, data: bytes) -> Path:
         if not data:
             raise CacheError("Нельзя кешировать пустые данные")
-        size = len(data)
-        if size > self._quota:
+        if len(data) > self._quota:
             raise CacheError("Трек больше разрешённой квоты кеша")
-        self._make_room(size, protect=key)
-        filename = self._filename_for(key)
-        path = self._dir / filename
-        fd, tmp_name = tempfile.mkstemp(prefix=".part-", dir=str(self._dir))
+        fd, tmp_name = self.temp_file()
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.replace(tmp_name, path)
         except BaseException:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+            _unlink_quietly(tmp_name)
             raise
-        now = self._clock()
-        self._entries[key] = _Entry(
-            key=key,
-            filename=filename,
-            size=size,
-            created_at=now,
-            last_used=now,
-        )
-        self._save_index()
-        return path
+        return self.put_file(key, tmp_name)
+
+    def temp_file(self) -> tuple[int, str]:
+        """Временный файл в каталоге кеша: из него ``put_file`` делает запись."""
+        return tempfile.mkstemp(prefix=".part-", dir=str(self._dir))
+
+    def put_file(self, key: str, tmp_path: Path | str) -> Path:
+        """Принять готовый файл из каталога кеша (см. :meth:`temp_file`).
+
+        Файл переносится атомарно (``os.replace``), без чтения в память.
+        При отказе временный файл удаляется.
+        """
+        tmp = Path(tmp_path)
+        try:
+            size = tmp.stat().st_size
+            if size <= 0:
+                raise CacheError("Нельзя кешировать пустые данные")
+            if size > self._quota:
+                raise CacheError("Трек больше разрешённой квоты кеша")
+            with self._lock:
+                self._make_room(size, protect=key)
+                filename = self._filename_for(key)
+                path = self._dir / filename
+                os.replace(tmp, path)
+                now = self._clock()
+                self._entries[key] = _Entry(
+                    key=key,
+                    filename=filename,
+                    size=size,
+                    created_at=now,
+                    last_used=now,
+                )
+                self._save_index()
+                return path
+        except BaseException:
+            _unlink_quietly(tmp)
+            raise
 
     def store_file(self, key: str, source: Path | str) -> Path:
         source_path = Path(source)
@@ -123,6 +160,10 @@ class MediaCache:
             raise CacheError(f"Не удалось прочитать {source_path}: {exc}") from exc
 
     def evict_expired(self) -> int:
+        with self._lock:
+            return self._evict_expired_locked()
+
+    def _evict_expired_locked(self) -> int:
         expired = [key for key, entry in self._entries.items() if self._expired(entry)]
         for key in expired:
             self._drop(key)
@@ -131,6 +172,10 @@ class MediaCache:
         return len(expired)
 
     def clear(self) -> None:
+        with self._lock:
+            self._clear_locked()
+
+    def _clear_locked(self) -> None:
         for entry in list(self._entries.values()):
             try:
                 (self._dir / entry.filename).unlink()
@@ -140,16 +185,18 @@ class MediaCache:
         self._save_index()
 
     def stats(self) -> CacheStats:
-        return CacheStats(
-            count=len(self._entries),
-            bytes_used=sum(entry.size for entry in self._entries.values()),
-            quota_bytes=self._quota,
-        )
+        with self._lock:
+            return CacheStats(
+                count=len(self._entries),
+                bytes_used=sum(entry.size for entry in self._entries.values()),
+                quota_bytes=self._quota,
+            )
 
     def set_quota(self, quota_bytes: int) -> None:
-        self._quota = max(0, int(quota_bytes))
-        self._evict_to_quota()
-        self._save_index()
+        with self._lock:
+            self._quota = max(0, int(quota_bytes))
+            self._evict_to_quota()
+            self._save_index()
 
     # --- внутреннее ---------------------------------------------------
     def _expired(self, entry: _Entry) -> bool:
@@ -170,7 +217,7 @@ class MediaCache:
         return hashlib.sha256(key.encode("utf-8")).hexdigest()[:40] + ".cache"
 
     def _make_room(self, incoming: int, protect: str) -> None:
-        self.evict_expired()
+        self._evict_expired_locked()
         total = sum(entry.size for entry in self._entries.values())
         if total + incoming <= self._quota:
             return
@@ -192,6 +239,16 @@ class MediaCache:
             total -= entry.size
             if total <= self._quota:
                 break
+
+    def _remove_stale_parts(self, max_age: float = 3600.0) -> None:
+        """Убрать недокачанные ``.part-*`` прошлых сессий (падение, kill)."""
+        now = time.time()
+        for part in self._dir.glob(".part-*"):
+            try:
+                if now - part.stat().st_mtime > max_age:
+                    part.unlink()
+            except OSError:
+                continue
 
     def _load_index(self) -> None:
         if not self._index_file.exists():
@@ -222,11 +279,15 @@ class MediaCache:
                 json.dump(payload, handle, ensure_ascii=False)
             os.replace(tmp_name, self._index_file)
         except BaseException:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
+            _unlink_quietly(tmp_name)
             raise
+
+
+def _unlink_quietly(path: Path | str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 def download_to_cache(
@@ -236,14 +297,36 @@ def download_to_cache(
     timeout: float = 20.0,
     max_bytes: int | None = None,
 ) -> Path:
-    """Скачать поток в кеш (для предзагрузки следующего трека)."""
-    limit = max_bytes if max_bytes is not None else cache.stats().quota_bytes
+    """Скачать поток в кеш (для предзагрузки следующего трека).
+
+    Данные пишутся кусками во временный файл в каталоге кеша и переносятся
+    атомарно: трек не держится в памяти целиком (FLAC — это десятки МБ).
+    """
+    quota = cache.stats().quota_bytes
+    limit = min(quota, MAX_TRACK_BYTES) if max_bytes is None else min(quota, max_bytes)
     request = urllib.request.Request(url, headers={"User-Agent": "NeuroWave/0.1"})
+    fd, tmp_name = cache.temp_file()
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            data = response.read(limit + 1)
-    except OSError as exc:
-        raise CacheError(f"Не удалось загрузить трек в кеш: {exc}") from exc
-    if len(data) > limit:
-        raise CacheError("Ответ больше разрешённой квоты кеша")
-    return cache.put_bytes(key, data)
+        with os.fdopen(fd, "wb") as handle:
+            try:
+                with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+                    declared = response.headers.get("Content-Length") if response.headers else None
+                    if declared and declared.isdigit() and int(declared) > limit:
+                        raise CacheError("Ответ больше разрешённого размера трека в кеше")
+                    written = 0
+                    while True:
+                        chunk = response.read(DOWNLOAD_CHUNK)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if written > limit:
+                            raise CacheError("Ответ больше разрешённого размера трека в кеше")
+                        handle.write(chunk)
+            except OSError as exc:
+                raise CacheError(f"Не удалось загрузить трек в кеш: {exc}") from exc
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        _unlink_quietly(tmp_name)
+        raise
+    return cache.put_file(key, tmp_name)
