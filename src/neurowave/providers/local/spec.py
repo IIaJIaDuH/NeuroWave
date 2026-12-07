@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ..local import LocalMusicAdapter, default_root
-from .base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
+from .adapter import LocalMusicAdapter, default_root
+from ..base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
 
 LOCAL_INFO = ProviderInfo(
     id="local",

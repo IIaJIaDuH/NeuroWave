@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Callable
 
-from ..yandex import YandexMusicAdapter
-from .base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
+from .adapter import YandexMusicAdapter
+from ..base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
 
 YANDEX_INFO = ProviderInfo(
     id="yandex",

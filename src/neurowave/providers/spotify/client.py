@@ -16,11 +16,11 @@ import time
 import urllib.parse
 from typing import Any, Callable, ClassVar, Mapping
 
-from .. import USER_AGENT as _PACKAGE_USER_AGENT
-from ..errors import ApiError, AuthError, NetworkError, SubscriptionRequired
-from ..net.http import HttpResponse as _BaseResponse
-from ..net.http import UrllibTransport as _SharedTransport
-from ..net.retry import RetryPolicy, is_transient_status, parse_retry_after
+from ... import USER_AGENT as _PACKAGE_USER_AGENT
+from ...errors import ApiError, AuthError, NetworkError, SubscriptionRequired
+from ...net.http import HttpResponse as _BaseResponse
+from ...net.http import UrllibTransport as _SharedTransport
+from ...net.retry import RetryPolicy, is_transient_status, parse_retry_after
 from .auth import SpotifyCredentials
 
 API_ROOT = "https://api.spotify.com/v1"

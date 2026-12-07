@@ -18,13 +18,13 @@ import time
 import urllib.parse
 from typing import Any, Callable, ClassVar, Mapping
 
-from .. import USER_AGENT as _PACKAGE_USER_AGENT
-from ..errors import ApiError, AuthError, NetworkError, TrackUnavailable
-from ..net.http import REDIRECT_STATUSES
-from ..net.http import HttpResponse as _BaseResponse
-from ..net.http import UrllibTransport as _SharedTransport
-from ..net.retry import RetryPolicy, is_transient_status, parse_retry_after
-from ..streams import valid_stream_url
+from ... import USER_AGENT as _PACKAGE_USER_AGENT
+from ...errors import ApiError, AuthError, NetworkError, TrackUnavailable
+from ...net.http import REDIRECT_STATUSES
+from ...net.http import HttpResponse as _BaseResponse
+from ...net.http import UrllibTransport as _SharedTransport
+from ...net.retry import RetryPolicy, is_transient_status, parse_retry_after
+from ...streams import valid_stream_url
 
 API_ROOT = "https://api.soundcloud.com"
 USER_AGENT = _PACKAGE_USER_AGENT

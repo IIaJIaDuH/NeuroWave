@@ -15,8 +15,8 @@ import random
 from pathlib import Path
 from typing import Any
 
-from ..domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
-from ..errors import TrackUnavailable
+from ...domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
+from ...errors import TrackUnavailable
 
 log = logging.getLogger(__name__)
 

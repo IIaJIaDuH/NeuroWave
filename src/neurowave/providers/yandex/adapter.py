@@ -26,7 +26,7 @@ import time
 from collections.abc import Mapping
 from typing import Any, Callable
 
-from ..domain import (
+from ...domain import (
     AccountInfo,
     NamedRef,
     Quality,
@@ -34,7 +34,7 @@ from ..domain import (
     StreamInfo,
     Track,
 )
-from ..errors import (
+from ...errors import (
     ApiError,
     AuthError,
     ConfigError,
@@ -43,8 +43,8 @@ from ..errors import (
     SubscriptionRequired,
     TrackUnavailable,
 )
-from ..net.retry import RetryPolicy
-from ..streams import valid_stream_url as _valid_stream_url
+from ...net.retry import RetryPolicy
+from ...streams import valid_stream_url as _valid_stream_url
 
 log = logging.getLogger(__name__)
 

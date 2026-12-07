@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ..soundcloud import SoundCloudAdapter
-from .base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
+from .adapter import SoundCloudAdapter
+from ..base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
 
 SOUNDCLOUD_INFO = ProviderInfo(
     id="soundcloud",

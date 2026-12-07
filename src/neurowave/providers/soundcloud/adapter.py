@@ -14,8 +14,8 @@ from __future__ import annotations
 import urllib.parse
 from typing import Any
 
-from ..domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
-from ..errors import TrackUnavailable
+from ...domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
+from ...errors import TrackUnavailable
 from .client import PLAYABLE_ACCESS, SoundCloudClient
 
 CODECS = {".mp3": "mp3", ".m4a": "aac", ".aac": "aac", ".ogg": "vorbis", ".opus": "opus"}

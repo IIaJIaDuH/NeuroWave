@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..spotify import SpotifyAdapter
-from ..spotify.auth import SpotifyCredentials
-from .base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
+from .adapter import SpotifyAdapter
+from .auth import SpotifyCredentials
+from ..base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
 
 SPOTIFY_INFO = ProviderInfo(
     id="spotify",
