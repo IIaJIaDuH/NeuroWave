@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
 from ..errors import ApiError, AuthError, NetworkError, TrackUnavailable
+from ..streams import valid_stream_url
 
 API_ROOT = "https://api.soundcloud.com"
 USER_AGENT = "NeuroWave/0.1 (+https://github.com/IIaJIaDuH/NeuroWave)"
@@ -170,7 +171,12 @@ class SoundCloudClient:
         if response.status in REDIRECT_STATUSES:
             if not location:
                 raise ApiError("SoundCloud не вернул адрес потока")
-            return location
+            # В mpv уходит только абсолютный http(s): file:, относительные
+            # адреса и прочие схемы из ответа отвергаются, как у Яндекса.
+            checked = valid_stream_url(location)
+            if checked is None:
+                raise ApiError("SoundCloud вернул непригодный адрес потока")
+            return checked
         if response.status == 401:
             raise AuthError("SoundCloud отклонил ключ: проверьте client_id/access token")
         if response.status in (403, 404):
@@ -184,6 +190,10 @@ class SoundCloudClient:
         raise ApiError(f"SoundCloud вернул {response.status} вместо адреса потока")
 
     # --- внутреннее ---------------------------------------------------
+    def _backoff_sleep(self, attempt: int) -> None:
+        delay = self._backoff * (2 ** (attempt - 1))
+        self._sleep(delay + self._rng.uniform(0, delay * 0.2))
+
     @staticmethod
     def _quote(track_id: str) -> str:
         return urllib.parse.quote(str(track_id), safe="")
@@ -212,7 +222,14 @@ class SoundCloudClient:
         merged: dict[str, Any] = {**auth_params, **(params or {})}
         url = self._url(path, merged)
         for attempt in range(1, self._retries + 1):
-            response = self._transport.json(url, headers, self._timeout)
+            try:
+                response = self._transport.json(url, headers, self._timeout)
+            except NetworkError:
+                # Обрыв сети на чтении повторяем так же, как 5xx.
+                if attempt >= self._retries:
+                    raise
+                self._backoff_sleep(attempt)
+                continue
             if 200 <= response.status < 300:
                 return response.json()
             if response.status == 401:
@@ -222,8 +239,7 @@ class SoundCloudClient:
             if response.status == 429:
                 raise ApiError("SoundCloud ограничил частоту запросов: подождите и повторите")
             if response.status >= 500 and attempt < self._retries:
-                delay = self._backoff * (2 ** (attempt - 1))
-                self._sleep(delay + self._rng.uniform(0, delay * 0.2))
+                self._backoff_sleep(attempt)
                 continue
             raise ApiError(f"SoundCloud вернул {response.status}")
         raise ApiError("SoundCloud: запрос не выполнен")

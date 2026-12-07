@@ -1213,10 +1213,14 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             ("Токен", True, "сохранён" if token_present else "нет — нужен neurowave login")
         )
 
-    if needs_auth:
-        host = API_HOSTS.get(provider_id, "api.music.yandex.net")
+    host = API_HOSTS.get(provider_id)
+    if needs_auth and host:
         network_ok, network_note = _probe_network(host)
         checks.append(("Сеть до API", network_ok, network_note))
+    elif needs_auth:
+        # Сторонний провайдер: его хост неизвестен, а проверять чужой (Яндекс)
+        # бессмысленно — это вводило в заблуждение.
+        checks.append(("Сеть до API", True, "не проверяется для этого провайдера"))
     else:
         checks.append(("Сеть", True, "не требуется — файлы на диске"))
 

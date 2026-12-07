@@ -24,7 +24,6 @@ import re
 import time
 from collections.abc import Mapping
 from typing import Any, Callable
-from urllib.parse import urlsplit
 
 from ..domain import (
     AccountInfo,
@@ -43,6 +42,7 @@ from ..errors import (
     SubscriptionRequired,
     TrackUnavailable,
 )
+from ..streams import valid_stream_url as _valid_stream_url
 
 WAVE_STATION = "user:onyourwave"
 LOSSLESS_CODECS = {"flac", "alac", "wav", "aiff"}
@@ -73,7 +73,6 @@ _METHOD_HINT = (
     "pip install -U yandex-music"
 )
 
-_ALLOWED_STREAM_SCHEMES = {"http", "https"}
 _MISSING = object()
 
 
@@ -118,29 +117,6 @@ def _vendor_method(obj: Any, name: str) -> Callable[..., Any]:
     if not callable(method):
         raise ApiError(_METHOD_HINT.format(name=name))
     return method
-
-
-def _valid_stream_url(value: Any) -> str | None:
-    """Ссылка на поток, которую можно отдать плееру; иначе ``None``.
-
-    Принимаем только абсолютные ``http(s)`` URL: ``file:``, ``javascript:`` и
-    прочие схемы из ответа сервиса не должны попадать в mpv. Пробелы по краям
-    срезаем, сам URL наружу в сообщениях не выводим.
-    """
-    if not isinstance(value, str):
-        return None
-    url = value.strip()
-    if not url:
-        return None
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return None
-    if parts.scheme.lower() not in _ALLOWED_STREAM_SCHEMES:
-        return None
-    if not parts.netloc:
-        return None
-    return url
 
 
 def _as_bool(value: Any, default: bool = True) -> bool:
@@ -494,8 +470,14 @@ class YandexMusicAdapter:
         return result
 
     def playlist_tracks(self, identifier: str | int, limit: int = 200) -> list[Track]:
+        """Треки плейлиста: ``kind`` — свой, ``uid:kind`` — чужой (из поиска)."""
         client = self.client
-        playlist = self._call(_vendor_method(client, "users_playlists"), identifier)
+        owner, kind = _playlist_ref(identifier)
+        method = _vendor_method(client, "users_playlists")
+        if owner is None:
+            playlist = self._call(method, kind)
+        else:
+            playlist = self._call(method, kind, user_id=owner)
         if playlist is None:
             raise TrackUnavailable(f"Плейлист {identifier} недоступен")
         shorts = _sequence(getattr(playlist, "tracks", None))
@@ -809,3 +791,16 @@ def _named_id(item: Any) -> bool:
 
 def _bitrate(info: Any) -> int:
     return _as_int(getattr(info, "bitrate_in_kbps", None)) or 0
+
+
+def _playlist_ref(identifier: str | int) -> tuple[str | None, str]:
+    """``"uid:kind"`` → ``("uid", "kind")``; голый ``kind`` → ``(None, kind)``.
+
+    Поиск отдаёт плейлисты в форме ``uid:kind``: раньше эта строка целиком
+    уходила как ``kind`` текущего пользователя, и плейлист не находился.
+    """
+    text = str(identifier).strip()
+    owner, separator, kind = text.partition(":")
+    if separator and owner and kind:
+        return owner, kind
+    return None, text

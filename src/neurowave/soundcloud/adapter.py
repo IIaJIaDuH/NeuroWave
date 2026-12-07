@@ -90,8 +90,19 @@ class SoundCloudAdapter:
             id=str(data.get("id") or ""),
             title=str(data.get("title") or "Без названия"),
             artists=(username,) if username else (),
-            duration_ms=int(duration) if duration else None,
+            duration_ms=_duration_ms(duration),
             available=playable,
             provider=cls.provider,
             url=data.get("permalink_url") or None,
         )
+
+
+def _duration_ms(value: object) -> int | None:
+    """Длительность из ответа; нечисловое значение не роняет весь список."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
