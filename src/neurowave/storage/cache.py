@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -20,6 +21,12 @@ from typing import Any, Callable
 from ..errors import CacheError
 
 INDEX_NAME = ".index.json"
+LOCK_NAME = ".index.lock"
+
+try:  # POSIX: блокировка между процессами; на других платформах — только потоки
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 #: Предел одного трека в кеше независимо от квоты: hi-res FLAC укладывается,
 #: а ошибочный бесконечный поток не забьёт диск целиком.
 MAX_TRACK_BYTES = 512 * 1024**2
@@ -68,7 +75,11 @@ class MediaCache:
         # Кешем пользуются основной поток (get, stats) и поток предзагрузки
         # (put_file): без блокировки словарь записей меняется во время обхода.
         self._lock = threading.RLock()
-        self._load_index()
+        self._lock_file = self._dir / LOCK_NAME
+        self._depth = 0  # вложенность _locked(): файл блокируется один раз
+        self._lock_fd: int | None = None
+        with self._locked():
+            pass  # _locked() читает индекс с диска
         self._remove_stale_parts()
 
     # --- публичное ----------------------------------------------------
@@ -77,12 +88,12 @@ class MediaCache:
         return self._dir
 
     def has(self, key: str) -> bool:
-        with self._lock:
+        with self._locked():
             entry = self._entries.get(key)
             return entry is not None and not self._expired(entry)
 
     def get(self, key: str) -> Path | None:
-        with self._lock:
+        with self._locked():
             return self._get_locked(key)
 
     def _get_locked(self, key: str) -> Path | None:
@@ -133,7 +144,7 @@ class MediaCache:
                 raise CacheError("Нельзя кешировать пустые данные")
             if size > self._quota:
                 raise CacheError("Трек больше разрешённой квоты кеша")
-            with self._lock:
+            with self._locked():
                 self._make_room(size, protect=key)
                 filename = self._filename_for(key)
                 path = self._dir / filename
@@ -161,7 +172,7 @@ class MediaCache:
 
     def discard(self, key: str) -> bool:
         """Удалить запись и файл (например, если mpv не смог его прочитать)."""
-        with self._lock:
+        with self._locked():
             if key not in self._entries:
                 return False
             self._drop(key)
@@ -169,7 +180,7 @@ class MediaCache:
             return True
 
     def evict_expired(self) -> int:
-        with self._lock:
+        with self._locked():
             return self._evict_expired_locked()
 
     def _evict_expired_locked(self) -> int:
@@ -181,7 +192,7 @@ class MediaCache:
         return len(expired)
 
     def clear(self) -> None:
-        with self._lock:
+        with self._locked():
             self._clear_locked()
 
     def _clear_locked(self) -> None:
@@ -194,7 +205,7 @@ class MediaCache:
         self._save_index()
 
     def stats(self) -> CacheStats:
-        with self._lock:
+        with self._locked():
             return CacheStats(
                 count=len(self._entries),
                 bytes_used=sum(entry.size for entry in self._entries.values()),
@@ -202,7 +213,7 @@ class MediaCache:
             )
 
     def set_quota(self, quota_bytes: int) -> None:
-        with self._lock:
+        with self._locked():
             self._quota = max(0, int(quota_bytes))
             self._evict_to_quota()
             self._save_index()
@@ -258,6 +269,52 @@ class MediaCache:
                     part.unlink()
             except OSError:
                 continue
+
+    @contextlib.contextmanager
+    def _locked(self):
+        """Замок потоков + flock между процессами, с перечитыванием индекса.
+
+        Кешем пользуются одновременно несколько процессов: идущая сессия и
+        ``neurowave cache clear`` в другом терминале. Индекс на диске —
+        источник правды: под замком он перечитывается, а каждое изменение
+        сразу записывается, поэтому чужие записи не теряются.
+        """
+        with self._lock:
+            outermost = self._depth == 0
+            if outermost:
+                self._acquire_file_lock()
+                self._entries = {}
+                self._load_index()
+            self._depth += 1
+            try:
+                yield
+            finally:
+                self._depth -= 1
+                if outermost:
+                    self._release_file_lock()
+
+    def _acquire_file_lock(self) -> None:
+        if fcntl is None:
+            return
+        try:
+            fd = os.open(self._lock_file, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            return  # без файла блокировки кеш работает как раньше
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            os.close(fd)
+            return
+        self._lock_fd = fd
+
+    def _release_file_lock(self) -> None:
+        fd, self._lock_fd = self._lock_fd, None
+        if fd is None:
+            return
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
     def _load_index(self) -> None:
         if not self._index_file.exists():

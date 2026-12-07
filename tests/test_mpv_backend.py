@@ -360,3 +360,54 @@ def test_shutdown_is_not_reported_as_crash(fake_mpv, tmp_path) -> None:
     backend.shutdown()
     time.sleep(0.2)
     assert received == []
+
+
+def test_legacy_sockets_in_shared_tmp_are_collected(tmp_path, monkeypatch) -> None:
+    """Старые версии клали сокеты прямо в /tmp: новые их подбирают."""
+    import os
+    import tempfile
+
+    from neurowave.audio.mpv import cleanup_legacy_sockets
+
+    shared = tmp_path / "tmp"
+    shared.mkdir()
+    private = tmp_path / "run" / "neurowave"
+    private.mkdir(parents=True)
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(shared))
+
+    dead = shared / "neurowave-mpv-999999.sock"
+    dead.write_text("")
+    alive = shared / f"neurowave-mpv-{os.getppid()}.sock"
+    alive.write_text("")
+
+    assert cleanup_legacy_sockets(private) == 1
+    assert not dead.exists()
+    assert alive.exists()  # процесс жив — сокет чужой сессии
+    # Если сокеты и так живут в /tmp, второй проход не нужен.
+    assert cleanup_legacy_sockets(shared) == 0
+
+
+def test_stale_socket_cleanup_skips_files_of_other_users(tmp_path, monkeypatch) -> None:
+    import os
+
+    from neurowave.audio import mpv as mpv_module
+
+    dead = tmp_path / "neurowave-mpv-999999.sock"
+    dead.write_text("")
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(dead).st_uid + 1)
+
+    assert mpv_module.cleanup_stale_sockets(tmp_path) == 0
+    assert dead.exists()
+
+
+def test_start_collects_legacy_sockets(fake_mpv, tmp_path, monkeypatch) -> None:
+    from neurowave.audio import mpv as mpv_module
+
+    seen: list[Path] = []
+    monkeypatch.setattr(mpv_module, "cleanup_legacy_sockets", lambda d: seen.append(d) or 0)
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    try:
+        backend.start()
+    finally:
+        backend.shutdown()
+    assert seen == [tmp_path]

@@ -98,6 +98,8 @@ def cleanup_stale_sockets(directory: Path | None = None) -> int:
         pid = int(match.group("pid"))
         if pid == os.getpid():
             continue  # свой сокет: им управляет текущая сессия
+        if not _owned_by_me(path):
+            continue  # в общем /tmp файлы других пользователей не трогаем
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -109,6 +111,32 @@ def cleanup_stale_sockets(directory: Path | None = None) -> int:
         except PermissionError:
             continue  # процесс существует, но чужой
     return removed
+
+
+def _owned_by_me(path: Path) -> bool:
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:  # pragma: no cover - не POSIX
+        return True
+    try:
+        return path.lstat().st_uid == getuid()
+    except OSError:
+        return False
+
+
+def cleanup_legacy_sockets(socket_dir: Path) -> int:
+    """Убрать сокеты старых версий из общего временного каталога.
+
+    До перехода на ``$XDG_RUNTIME_DIR/neurowave`` сокеты создавались прямо
+    в /tmp и после SIGKILL оставались там навсегда. Новые версии туда больше
+    не пишут, поэтому сами их и подбирают — только свои и только мёртвые.
+    """
+    legacy = Path(tempfile.gettempdir())
+    try:
+        if socket_dir.resolve() == legacy.resolve():
+            return 0  # тот же каталог уже чистит cleanup_stale_sockets
+    except OSError:
+        return 0
+    return cleanup_stale_sockets(legacy)
 
 
 def _volume_value(volume: Any) -> int:
@@ -247,6 +275,7 @@ class MpvBackend:
         except OSError:
             pass
         cleanup_stale_sockets(self._socket_path.parent)
+        cleanup_legacy_sockets(self._socket_path.parent)
         args = [
             self._binary,
             "--no-video",

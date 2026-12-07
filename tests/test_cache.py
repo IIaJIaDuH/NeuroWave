@@ -212,3 +212,46 @@ def test_stale_partial_downloads_are_removed_on_open(tmp_path):
     MediaCache(directory)
     assert not stale.exists()
     assert fresh.exists()  # возможно, его прямо сейчас пишет другая сессия
+
+
+def test_two_instances_on_same_directory_see_each_other(tmp_path):
+    # Сессия и `neurowave cache clear` в другом терминале — два процесса
+    # с одним каталогом. Индекс одного не должен затирать записи другого.
+    first = MediaCache(tmp_path, quota_bytes=10_000, ttl_seconds=0)
+    second = MediaCache(tmp_path, quota_bytes=10_000, ttl_seconds=0)
+
+    first.put_bytes("a", b"aaa")
+    assert second.get("a") is not None
+
+    second.put_bytes("b", b"bbb")
+    first.put_bytes("c", b"ccc")
+    reopened = MediaCache(tmp_path, quota_bytes=10_000, ttl_seconds=0)
+    assert {k for k in "abc" if reopened.has(k)} == {"a", "b", "c"}
+
+    second.clear()
+    assert not first.has("a")
+    assert first.stats().count == 0
+
+
+def _fill_cache(directory: str, prefix: str, count: int) -> None:
+    cache = MediaCache(directory, quota_bytes=10_000_000, ttl_seconds=0)
+    for i in range(count):
+        cache.put_bytes(f"{prefix}-{i}", b"x" * 64)
+
+
+def test_concurrent_processes_do_not_lose_index_entries(tmp_path):
+    import multiprocessing
+
+    ctx = multiprocessing.get_context("fork")
+    procs = [
+        ctx.Process(target=_fill_cache, args=(str(tmp_path), f"p{n}", 25))
+        for n in range(4)
+    ]
+    for proc in procs:
+        proc.start()
+    for proc in procs:
+        proc.join(timeout=60)
+        assert proc.exitcode == 0
+
+    cache = MediaCache(tmp_path, quota_bytes=10_000_000, ttl_seconds=0)
+    assert cache.stats().count == 100
