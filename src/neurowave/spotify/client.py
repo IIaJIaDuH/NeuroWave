@@ -13,14 +13,14 @@ from __future__ import annotations
 import json
 import random
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from .. import USER_AGENT as _PACKAGE_USER_AGENT
 from ..errors import ApiError, AuthError, NetworkError, SubscriptionRequired
+from ..net.http import HttpResponse as _BaseResponse
+from ..net.http import UrllibTransport as _SharedTransport
+from ..net.retry import RetryPolicy, is_transient_status, parse_retry_after
 from .auth import SpotifyCredentials
 
 API_ROOT = "https://api.spotify.com/v1"
@@ -40,21 +40,10 @@ NO_DEVICE_HINT = (
 )
 
 
-@dataclass(frozen=True)
-class HttpResponse:
+class HttpResponse(_BaseResponse):
     """Ответ транспорта: статус, заголовки и тело (204 — пустое)."""
 
-    status: int
-    headers: Mapping[str, str] = field(default_factory=dict)
-    body: bytes = b""
-
-    def json(self) -> Any:
-        if not self.body:
-            return None
-        try:
-            return json.loads(self.body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ApiError("Spotify вернул некорректный JSON") from exc
+    service: ClassVar[str] = "Spotify"
 
 
 def _error_message(response: HttpResponse) -> str:
@@ -74,35 +63,24 @@ def _error_message(response: HttpResponse) -> str:
     return ""
 
 
-class UrllibTransport:
+class UrllibTransport(_SharedTransport):
     """Настоящая сеть; тесты подменяют её фейком с тем же контрактом."""
 
-    def request(
+    def request(  # type: ignore[override]
         self,
         method: str,
         url: str,
         headers: Mapping[str, str],
         body: bytes | None,
         timeout: float,
-    ) -> HttpResponse:
-        request = urllib.request.Request(
-            url, data=body, headers=dict(headers), method=method
+        *,
+        follow_redirects: bool = True,
+        response_class: type[_BaseResponse] = HttpResponse,
+    ) -> _BaseResponse:
+        return super().request(
+            method, url, headers, body, timeout,
+            follow_redirects=follow_redirects, response_class=response_class,
         )
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return HttpResponse(
-                    status=int(response.status),
-                    headers=dict(response.headers.items()),
-                    body=response.read(),
-                )
-        except urllib.error.HTTPError as exc:
-            return HttpResponse(
-                status=int(exc.code),
-                headers=dict((exc.headers or {}).items()),
-                body=exc.read() or b"",
-            )
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise NetworkError(f"Сеть недоступна: {exc}") from exc
 
 
 class SpotifyClient:
@@ -133,6 +111,7 @@ class SpotifyClient:
         self._timeout = max(1.0, float(timeout))
         self._retries = max(1, int(retries))
         self._backoff = max(0.0, float(backoff))
+        self._policy = RetryPolicy(retries=self._retries, backoff=self._backoff)
         self._sleep = sleep
         self._clock = clock
         self._rng = rng or random.Random()
@@ -240,9 +219,15 @@ class SpotifyClient:
         url = self._url(path, params)
         body = json.dumps(payload).encode("utf-8") if payload is not None else None
         refreshed = False
+        budget = self._policy.budget(self._sleep, self._rng)
         for attempt in range(1, self._retries + 1):
             headers = self._headers()
-            response = self._transport.request(method, url, headers, body, self._timeout)
+            try:
+                response = self._transport.request(method, url, headers, body, self._timeout)
+            except NetworkError:
+                if not budget.wait(attempt):
+                    raise
+                continue
             if 200 <= response.status < 300:
                 return response.json()
             if response.status == 401:
@@ -258,12 +243,12 @@ class SpotifyClient:
                 )
             if response.status == 404:
                 raise ApiError(_error_message(response) or NO_DEVICE_HINT)
+            if is_transient_status(response.status) and budget.wait(
+                attempt, parse_retry_after(response.headers)
+            ):
+                continue
             if response.status == 429:
                 raise ApiError("Spotify ограничил частоту запросов: подождите и повторите")
-            if response.status >= 500 and attempt < self._retries:
-                delay = self._backoff * (2 ** (attempt - 1))
-                self._sleep(delay + self._rng.uniform(0, delay * 0.2))
-                continue
             message = _error_message(response)
             raise ApiError(
                 f"Spotify вернул {response.status}" + (f": {message}" if message else "")

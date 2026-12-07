@@ -43,6 +43,7 @@ from ..errors import (
     SubscriptionRequired,
     TrackUnavailable,
 )
+from ..net.retry import RetryPolicy
 from ..streams import valid_stream_url as _valid_stream_url
 
 log = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ FEEDBACK_TYPES = {
 
 #: Верхняя граница суммарного ожидания между повторами. Даже при большом
 #: ``retries`` команда завершается за предсказуемое время, а не «висит».
-MAX_RETRY_DELAY = 4.0
+MAX_RETRY_DELAY = RetryPolicy().max_total_wait  # совместимость: лимит живёт в net.retry
 
 #: Признаки ограничения подписки в тексте ошибки 403 (401 и 403 библиотека
 #: отдаёт одним классом ``UnauthorizedError`` и не даёт статус отдельно).
@@ -725,7 +726,9 @@ class YandexMusicAdapter:
         base_error = getattr(ym_exceptions, "YandexMusicError", Exception)
 
         attempts = self._retries if retry else 1
-        waited = 0.0
+        budget = RetryPolicy(
+            retries=attempts, backoff=self._backoff, max_total_wait=MAX_RETRY_DELAY
+        ).budget(self._sleep, self._rng)
         for attempt in range(1, attempts + 1):
             try:
                 return func(*args, **kwargs)
@@ -745,14 +748,8 @@ class YandexMusicAdapter:
             except schema_mismatch:  # type: ignore[misc]
                 raise ApiError(_SCHEMA_HINT) from None
             except network as exc:  # type: ignore[misc]
-                if attempt >= attempts or not _retryable(exc, timed_out):
+                if not _retryable(exc, timed_out) or not budget.wait(attempt):
                     raise NetworkError(_network_message(exc, timed_out)) from None
-                delay = min(self._backoff * (2 ** (attempt - 1)), MAX_RETRY_DELAY)
-                delay += self._rng.uniform(0.0, delay * 0.2)
-                if waited + delay > MAX_RETRY_DELAY:
-                    raise NetworkError(_network_message(exc, timed_out)) from None
-                waited += delay
-                self._sleep(delay)
             except base_error as exc:
                 raise _api_error(exc, schema_mismatch) from None
         raise ApiError("Запрос не выполнен: сервис не ответил")

@@ -13,96 +13,49 @@ SoundCloud принимает два вида ключа:
 
 from __future__ import annotations
 
-import json
 import random
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, ClassVar, Mapping
 
 from .. import USER_AGENT as _PACKAGE_USER_AGENT
 from ..errors import ApiError, AuthError, NetworkError, TrackUnavailable
+from ..net.http import REDIRECT_STATUSES
+from ..net.http import HttpResponse as _BaseResponse
+from ..net.http import UrllibTransport as _SharedTransport
+from ..net.retry import RetryPolicy, is_transient_status, parse_retry_after
 from ..streams import valid_stream_url
 
 API_ROOT = "https://api.soundcloud.com"
 USER_AGENT = _PACKAGE_USER_AGENT
 PLAYABLE_ACCESS = "playable"
-REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 USER_TOKEN_PREFIX = "2-"
 
 
-@dataclass(frozen=True)
-class HttpResponse:
+class HttpResponse(_BaseResponse):
     """Ответ транспорта: статус, заголовки и тело (может быть пустым)."""
 
-    status: int
-    headers: Mapping[str, str] = field(default_factory=dict)
-    body: bytes = b""
-
-    def json(self) -> Any:
-        if not self.body:
-            return None
-        try:
-            return json.loads(self.body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ApiError("SoundCloud вернул некорректный JSON") from exc
+    service: ClassVar[str] = "SoundCloud"
 
 
 def _header(headers: Mapping[str, str], name: str) -> str | None:
-    """Заголовок без учёта регистра (urllib и тесты пишут по-разному)."""
-    wanted = name.lower()
-    for key, value in headers.items():
-        if key.lower() == wanted:
-            return value
-    return None
+    """Заголовок без учёта регистра (оставлено для совместимости)."""
+    return HttpResponse(status=0, headers=headers).header(name)
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Не идти по редиректу: от CDN нужен только ``Location``."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
-        return None
-
-
-class UrllibTransport:
+class UrllibTransport(_SharedTransport):
     """Настоящая сеть. Тесты подменяют её фейком с тем же контрактом."""
 
     def json(self, url: str, headers: Mapping[str, str], timeout: float) -> HttpResponse:
-        request = urllib.request.Request(url, headers=dict(headers))
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return HttpResponse(
-                    status=int(response.status),
-                    headers=dict(response.headers.items()),
-                    body=response.read(),
-                )
-        except urllib.error.HTTPError as exc:
-            return HttpResponse(
-                status=int(exc.code),
-                headers=dict((exc.headers or {}).items()),
-                body=exc.read() or b"",
-            )
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise NetworkError(f"Сеть недоступна: {exc}") from exc
+        return self.request(  # type: ignore[return-value]
+            "GET", url, headers, None, timeout, response_class=HttpResponse
+        )
 
     def resolve(self, url: str, headers: Mapping[str, str], timeout: float) -> HttpResponse:
-        opener = urllib.request.build_opener(_NoRedirect())
-        request = urllib.request.Request(url, headers=dict(headers))
-        try:
-            with opener.open(request, timeout=timeout) as response:
-                return HttpResponse(
-                    status=int(response.status),
-                    headers=dict(response.headers.items()),
-                )
-        except urllib.error.HTTPError as exc:
-            known = dict((exc.headers or {}).items())
-            if exc.code in REDIRECT_STATUSES:
-                return HttpResponse(status=int(exc.code), headers=known)
-            return HttpResponse(status=int(exc.code), headers=known, body=exc.read() or b"")
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise NetworkError(f"Сеть недоступна: {exc}") from exc
+        return self.request(  # type: ignore[return-value]
+            "GET", url, headers, None, timeout,
+            follow_redirects=False, response_class=HttpResponse,
+        )
 
 
 class SoundCloudClient:
@@ -124,6 +77,7 @@ class SoundCloudClient:
         self._timeout = max(1.0, float(timeout))
         self._retries = max(1, int(retries))
         self._backoff = max(0.0, float(backoff))
+        self._policy = RetryPolicy(retries=self._retries, backoff=self._backoff)
         self._sleep = sleep
         self._rng = rng or random.Random()
         self._api_root = api_root.rstrip("/")
@@ -167,8 +121,25 @@ class SoundCloudClient:
         """Разрешить редирект ``/stream`` в подписанный адрес CDN для mpv."""
         headers, params = self._auth()
         url = self._url(f"/tracks/{self._quote(track_id)}/stream", params)
-        response = self._transport.resolve(url, headers, self._timeout)
-        location = _header(response.headers, "Location")
+        budget = self._policy.budget(self._sleep, self._rng)
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                response = self._transport.resolve(url, headers, self._timeout)
+            except NetworkError:
+                if not budget.wait(attempt):
+                    raise
+                continue
+            if is_transient_status(response.status) and budget.wait(
+                attempt, parse_retry_after(response.headers)
+            ):
+                continue
+            return self._stream_result(response)
+
+    @staticmethod
+    def _stream_result(response: HttpResponse) -> str:
+        location = response.header("Location")
         if response.status in REDIRECT_STATUSES:
             if not location:
                 raise ApiError("SoundCloud не вернул адрес потока")
@@ -191,10 +162,6 @@ class SoundCloudClient:
         raise ApiError(f"SoundCloud вернул {response.status} вместо адреса потока")
 
     # --- внутреннее ---------------------------------------------------
-    def _backoff_sleep(self, attempt: int) -> None:
-        delay = self._backoff * (2 ** (attempt - 1))
-        self._sleep(delay + self._rng.uniform(0, delay * 0.2))
-
     @staticmethod
     def _quote(track_id: str) -> str:
         return urllib.parse.quote(str(track_id), safe="")
@@ -222,14 +189,16 @@ class SoundCloudClient:
         headers, auth_params = self._auth()
         merged: dict[str, Any] = {**auth_params, **(params or {})}
         url = self._url(path, merged)
-        for attempt in range(1, self._retries + 1):
+        budget = self._policy.budget(self._sleep, self._rng)
+        attempt = 0
+        while True:
+            attempt += 1
             try:
                 response = self._transport.json(url, headers, self._timeout)
             except NetworkError:
                 # Обрыв сети на чтении повторяем так же, как 5xx.
-                if attempt >= self._retries:
+                if not budget.wait(attempt):
                     raise
-                self._backoff_sleep(attempt)
                 continue
             if 200 <= response.status < 300:
                 return response.json()
@@ -237,10 +206,10 @@ class SoundCloudClient:
                 raise AuthError("SoundCloud отклонил ключ: проверьте client_id/access token")
             if response.status in (403, 404):
                 raise TrackUnavailable(f"SoundCloud: нет доступа ({response.status})")
+            if is_transient_status(response.status) and budget.wait(
+                attempt, parse_retry_after(response.headers)
+            ):
+                continue
             if response.status == 429:
                 raise ApiError("SoundCloud ограничил частоту запросов: подождите и повторите")
-            if response.status >= 500 and attempt < self._retries:
-                self._backoff_sleep(attempt)
-                continue
             raise ApiError(f"SoundCloud вернул {response.status}")
-        raise ApiError("SoundCloud: запрос не выполнен")
