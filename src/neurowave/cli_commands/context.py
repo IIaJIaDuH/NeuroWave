@@ -24,6 +24,7 @@ from ..providers import (
     discover,
     get_spec,
 )
+from ..providers.protocols import CredentialRefresher, TokenHolder, implements
 from ..providers.local import LOCAL_SPEC
 from ..providers.router import ProviderRouter
 from ..providers.soundcloud import SOUNDCLOUD_SPEC
@@ -51,7 +52,7 @@ class Context:
     tokens: TokenStore
     adapter: Any
     provider: str = "yandex"
-    router: Any = None
+    router: ProviderRouter | None = None
     #: Настройки на момент загрузки: при сохранении пишется только разница.
     settings_baseline: dict[str, Any] = field(default_factory=dict)
     #: Ресурсы, которые закрываются вместе с контекстом (база и т. п.).
@@ -81,11 +82,11 @@ class Context:
 
 def _persist_refreshed_token(ctx: Context) -> None:
     """Сохранить ротированные credentials, если провайдер их обновляет."""
-    storage_token = getattr(ctx.adapter, "storage_token", None)
-    if not callable(storage_token):
+    adapter = ctx.adapter
+    if not implements(adapter, CredentialRefresher):
         return
     try:
-        current = storage_token()
+        current = adapter.storage_token()
     except NeuroWaveError:
         return
     if not current:
@@ -157,7 +158,7 @@ def _require_token(ctx: Context) -> None:
     info = ctx.provider_info
     if info.auth is AuthKind.NONE:
         return
-    if not getattr(ctx.adapter, "token", None):
+    if not (implements(ctx.adapter, TokenHolder) and ctx.adapter.token):
         hint = (
             "neurowave login --token <ключ>"
             if info.auth is AuthKind.API_TOKEN

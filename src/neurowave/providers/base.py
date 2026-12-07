@@ -142,6 +142,9 @@ class MusicProvider(Protocol):
     Реализация провайдера не обязана уметь всё: отсутствующие операции
     объявляются в :attr:`ProviderInfo.capabilities`, а ядро не должно их
     вызывать.
+
+    Протоколы по возможностям (``CatalogProvider``, ``StreamProvider``,
+    ``WaveSource`` и др.) — в :mod:`neurowave.providers.protocols`.
     """
 
     def wave_tracks(self, after: str | None = ...) -> list[Any]: ...

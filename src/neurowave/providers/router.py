@@ -16,6 +16,7 @@ from typing import Any, Callable, Mapping
 from ..domain import StreamInfo, Track
 from ..errors import NeuroWaveError
 from .base import Capability, ProviderInfo
+from .protocols import StreamProvider, WaveFeedback, WaveSource, implements
 from .registry import ProviderNotImplemented, get_spec
 
 
@@ -61,30 +62,28 @@ class ProviderRouter:
     def stream_url(self, track: Track) -> StreamInfo:
         """Ссылка на поток именно у того провайдера, которому принадлежит трек."""
         adapter = self.adapter_for(track)
-        stream_url = getattr(adapter, "stream_url", None)
-        if stream_url is None:
+        if not implements(adapter, StreamProvider):
             info = self.info(track.provider)
             title = info.title if info else (track.provider or self._default)
             raise ProviderNotImplemented(
                 f"«{title}» не отдаёт поток: воспроизведение возможно только "
                 "в плеере сервиса."
             )
-        return stream_url(track.id)
+        return adapter.stream_url(track.id)
 
     def wave_tracks(self, after: str | None = None) -> list[Track]:
         """Пачка персонального потока; ``after`` — ключ последнего трека."""
         adapter = self.adapter(self._default)
-        wave_tracks = getattr(adapter, "wave_tracks", None)
-        if wave_tracks is None:
+        if not implements(adapter, WaveSource):
             raise ProviderNotImplemented(
                 f"«{self.info(self._default).title if self.info(self._default) else self._default}» "
                 "не поддерживает персональный поток."
             )
         if after:
             provider, raw_id = Track.split_key(after)
-            if provider in (None, self._default) and accepts_keyword(wave_tracks, "after"):
-                return list(wave_tracks(after=raw_id))
-        return list(wave_tracks())
+            if provider in (None, self._default) and accepts_keyword(adapter.wave_tracks, "after"):
+                return list(adapter.wave_tracks(after=raw_id))
+        return list(adapter.wave_tracks())
 
     def wave_feedback(
         self,
@@ -94,10 +93,9 @@ class ProviderRouter:
     ) -> bool:
         provider, raw_id = Track.split_key(track_key or "")
         adapter = self.adapter(provider)
-        feedback = getattr(adapter, "wave_feedback", None)
-        if feedback is None:
+        if not implements(adapter, WaveFeedback):
             return False
-        return bool(feedback(kind, raw_id, total_played_seconds))
+        return bool(adapter.wave_feedback(kind, raw_id, total_played_seconds))
 
     # --- политика -----------------------------------------------------
     def info(self, provider_id: str | None) -> ProviderInfo | None:

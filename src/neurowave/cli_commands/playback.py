@@ -18,7 +18,7 @@ from ..audio.dsp_profiles import DspMode
 from ..domain import Track
 from ..errors import PlayerError
 from ..player import PlayerService
-from ..providers import AuthKind, Capability, ProviderNotImplemented
+from ..providers import AuthKind, Capability, ProviderNotImplemented, TokenHolder, implements
 from ..queue import Queue
 from ..state import PlayerStatus
 from .context import Context, _build_backend, _require_capability, _require_token
@@ -47,7 +47,7 @@ def collect_status(ctx: Context) -> StatusReport:
         "home": str(ctx.paths.config_dir.parent),
         "provider": {"id": info.id, "title": info.title, "auth": info.auth.value},
         "token": {
-            "present": bool(getattr(ctx.adapter, "token", None)),
+            "present": implements(ctx.adapter, TokenHolder) and bool(ctx.adapter.token),
             "required": needs_auth,
             "backend": ctx.tokens.backend,
         },

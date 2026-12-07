@@ -22,7 +22,7 @@ from .audio.profile_store import ProfileRegistry
 from .config import SAFE_VOLUME, Settings
 from .domain import Quality, StreamInfo, Track
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
-from .providers.router import accepts_keyword
+from .providers.router import ProviderRouter, accepts_keyword
 from .queue import Queue
 from .state import Overlay, PlayerStateMachine, PlayerStatus
 from .storage.cache import MediaCache, download_to_cache
@@ -81,7 +81,7 @@ class PlayerService:
         store: Database | None = None,
         cache: MediaCache | None = None,
         listener: EventListener | None = None,
-        router: Any | None = None,
+        router: ProviderRouter | None = None,
         prefetch: bool = True,
         dsp: DspController | None = None,
     ):

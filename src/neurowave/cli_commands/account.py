@@ -10,7 +10,15 @@ import logging
 import sys
 
 from ..errors import AuthError, NetworkError, NeuroWaveError
-from ..providers import AuthKind, ProviderContext, ProviderNotImplemented, create, get_spec
+from ..providers import (
+    AuthKind,
+    ProviderContext,
+    ProviderNotImplemented,
+    Verifiable,
+    create,
+    get_spec,
+    implements,
+)
 from .context import Context, _require_token
 from .render import _print_account
 
@@ -45,11 +53,10 @@ def _cmd_login(args: argparse.Namespace, ctx: Context) -> int:
             spec,
             ProviderContext(token=stored_token, paths=ctx.paths, settings=ctx.settings),
         )
-        verify = getattr(adapter, "verify", None)
-        if verify is not None:
+        if implements(adapter, Verifiable):
             print("Проверяю ключ…", flush=True)
             try:
-                verify()
+                adapter.verify()
             except NetworkError as exc:
                 # Ключ не подтверждён, но и не опровергнут: сеть — не повод его терять.
                 print(
