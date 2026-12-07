@@ -382,10 +382,10 @@ def test_doctor_does_not_probe_yandex_for_unknown_provider(
     tmp_path: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """R-15: для стороннего провайдера хост Яндекса не проверяется."""
-    import neurowave.cli as cli
+    from neurowave.cli_commands import doctor
 
     probed: list[str] = []
-    monkeypatch.setattr(cli, "_probe_network", lambda host, port=443: (probed.append(host), (True, ""))[1])
+    monkeypatch.setattr(doctor, "_probe_network", lambda host, port=443: (probed.append(host), (True, ""))[1])
     main(["--home", str(tmp_path), "--provider", "acme-plugin", "--json", "doctor"])
     checks = {item["check"]: item for item in json.loads(capsys.readouterr().out)}
     assert probed == []
