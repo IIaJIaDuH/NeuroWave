@@ -13,6 +13,7 @@ import queue
 import shutil
 import re
 import socket
+import stat
 import subprocess
 import tempfile
 import threading
@@ -32,6 +33,45 @@ SEEK_READY_TIMEOUT = 5.0
 
 SOCKET_NAME = "neurowave-mpv-{pid}.sock"
 _SOCKET_RE = re.compile(r"^neurowave-mpv-(?P<pid>\d+)\.sock$")
+
+
+def _private_dir(path: Path) -> bool:
+    """Каталог наш, не симлинк и закрыт для группы и остальных."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        return False
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        return False
+    return not info.st_mode & (stat.S_IRWXG | stat.S_IRWXO)
+
+
+def default_socket_dir(env: dict[str, str] | None = None) -> Path:
+    """Приватный каталог для IPC-сокета mpv.
+
+    В общем ``/tmp`` имя ``neurowave-mpv-<pid>.sock`` предсказуемо: другой
+    пользователь мог бы подложить свой сокет и получать команды и подписанные
+    ссылки на поток. Поэтому сокет живёт в ``$XDG_RUNTIME_DIR/neurowave``
+    (каталог 0700), а без него — в ``<tmp>/neurowave-<uid>`` с проверкой
+    владельца и прав. Если проверка не прошла, берётся новый ``mkdtemp``.
+    """
+    env = os.environ if env is None else env
+    candidates: list[Path] = []
+    runtime = env.get("XDG_RUNTIME_DIR")
+    if runtime and Path(runtime).is_absolute():
+        candidates.append(Path(runtime) / "neurowave")
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    candidates.append(Path(tempfile.gettempdir()) / f"neurowave-{uid}")
+    for directory in candidates:
+        try:
+            directory.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            continue
+        if _private_dir(directory):
+            return directory
+    return Path(tempfile.mkdtemp(prefix="neurowave-"))
 
 
 def cleanup_stale_sockets(directory: Path | None = None) -> int:
@@ -125,9 +165,11 @@ class MpvBackend:
         self.on_end = on_end
         self._binary = binary
         self._socket_path = Path(
-            socket_path
-            or Path(tempfile.gettempdir()) / f"neurowave-mpv-{os.getpid()}.sock"
+            socket_path or default_socket_dir() / SOCKET_NAME.format(pid=os.getpid())
         )
+        # Громкость, заданная до запуска mpv: применяется аргументом при старте,
+        # а не поднимает процесс ради одного свойства.
+        self._volume: int | None = None
         self._extra_args = list(extra_args or [])
         self._start_timeout = start_timeout
         self._process: subprocess.Popen[bytes] | None = None
@@ -186,6 +228,9 @@ class MpvBackend:
             f"--input-ipc-server={self._socket_path}",
             *self._extra_args,
         ]
+        if self._volume is not None:
+            # После extra_args: политика громкости плеера важнее аргументов.
+            args.append(f"--volume={self._volume}")
         self._process = subprocess.Popen(  # noqa: S603
             args,
             stdout=subprocess.DEVNULL,
@@ -295,7 +340,11 @@ class MpvBackend:
             self._cancel_load()
 
     def set_volume(self, volume: int) -> None:
-        self._set_property("volume", _volume_value(volume))
+        value = _volume_value(volume)
+        self._volume = value
+        if not self.is_running:
+            return  # применится аргументом --volume при запуске
+        self._set_property("volume", value)
 
     def seek(self, position_ms: int) -> None:
         """Перемотать текущий файл.
@@ -524,6 +573,10 @@ class MpvBackend:
         self._command("set_property", name, value, optional=optional)
 
     def _get_property(self, name: str) -> Any:
+        # Чтение не запускает mpv: опрос позиции из окна или MPRIS до первого
+        # трека не должен поднимать процесс.
+        if not self.is_running:
+            return None
         # Отсутствующее свойство — штатная ситуация (например time-pos в idle).
         reply = self._command("get_property", name, optional=True)
         if not reply or reply.get("error") != "success":
@@ -531,9 +584,9 @@ class MpvBackend:
         return reply.get("data")
 
     def _command(self, *args: Any, optional: bool = False) -> dict[str, Any] | None:
-        self.start() if self._socket is None and not self._closing else None
+        # Команды не запускают mpv неявно: процесс поднимает только load().
         if self._socket is None:
-            raise PlayerError("mpv IPC недоступен")
+            raise PlayerError("mpv не запущен: сначала нужно загрузить трек")
         request_id = self._send({"command": list(args)})
         event, box = self._pending[request_id]
         if not event.wait(COMMAND_TIMEOUT):

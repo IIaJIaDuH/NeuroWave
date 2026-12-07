@@ -119,6 +119,7 @@ def test_mpv_error_reply_is_raised_and_recorded(fake_mpv, tmp_path) -> None:
     """
     backend = _backend(fake_mpv, tmp_path, "deny-af")
     try:
+        backend.start()  # команды не поднимают mpv неявно
         with pytest.raises(PlayerError) as exc:
             backend.set_audio_filter("lavfi=[no_such_filter=1]")
         assert "af" in str(exc.value) and "error running command" in str(exc.value)
@@ -210,3 +211,85 @@ def test_stale_sockets_of_dead_processes_are_removed(tmp_path) -> None:
     assert not dead.exists()
     assert mine.exists()  # свой сокет не трогаем
     assert other.exists()  # чужие файлы не наши
+
+
+# --- WO-09: mpv не стартует ради громкости и чтения свойств --------------
+def test_volume_before_start_does_not_spawn_mpv(fake_mpv, tmp_path) -> None:
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    try:
+        backend.set_volume(42)
+        assert backend.position_ms() == 0
+        assert backend.audio_device() is None
+        assert backend.is_playing() is False
+        assert backend.is_running is False
+    finally:
+        backend.shutdown()
+
+
+def test_volume_before_start_is_passed_as_argument(fake_mpv, tmp_path, monkeypatch) -> None:
+    import subprocess
+
+    seen: list[list[str]] = []
+    real_popen = subprocess.Popen
+
+    def recording_popen(args, *rest, **kwargs):
+        seen.append(list(args))
+        return real_popen(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", recording_popen)
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    try:
+        backend.set_volume(42)
+        backend.start()
+        assert seen and seen[0][-1] == "--volume=42"
+    finally:
+        backend.shutdown()
+
+
+def test_command_without_running_mpv_is_an_error_not_a_spawn(fake_mpv, tmp_path) -> None:
+    backend = _backend(fake_mpv, tmp_path, "idle")
+    try:
+        with pytest.raises(PlayerError):
+            backend.play()
+        assert backend.is_running is False
+    finally:
+        backend.shutdown()
+
+
+# --- WO-09: сокет в приватном каталоге, а не в общем /tmp -----------------
+def test_default_socket_dir_prefers_xdg_runtime(tmp_path) -> None:
+    from neurowave.audio.mpv import default_socket_dir
+
+    runtime = tmp_path / "run"
+    runtime.mkdir(mode=0o700)
+    directory = default_socket_dir({"XDG_RUNTIME_DIR": str(runtime)})
+    assert directory == runtime / "neurowave"
+    assert directory.stat().st_mode & 0o077 == 0
+
+
+def test_default_socket_dir_rejects_shared_directory(tmp_path, monkeypatch) -> None:
+    import tempfile
+
+    from neurowave.audio import mpv
+
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    shared = tmp_path / f"neurowave-{mpv.os.getuid()}"
+    shared.mkdir()
+    shared.chmod(0o777)  # подложенный «общий» каталог нельзя использовать
+    runtime = tmp_path / "run"
+    runtime.mkdir(mode=0o755)
+    (runtime / "neurowave").symlink_to(shared)  # и симлинк тоже
+
+    directory = mpv.default_socket_dir({"XDG_RUNTIME_DIR": str(runtime)})
+    assert directory not in {shared, runtime / "neurowave"}
+    assert directory.stat().st_mode & 0o077 == 0
+
+
+def test_backend_socket_is_not_in_shared_tmp(monkeypatch, tmp_path) -> None:
+    from neurowave.audio.mpv import MpvBackend
+
+    runtime = tmp_path / "run"
+    runtime.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    backend = MpvBackend(binary="/nonexistent/mpv")
+    assert backend._socket_path.parent == runtime / "neurowave"
