@@ -14,7 +14,7 @@ import signal
 import socket
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Sequence
 
 from . import __version__
@@ -77,6 +77,14 @@ class Context:
     adapter: Any
     provider: str = "yandex"
     router: Any = None
+    #: Настройки на момент загрузки: при сохранении пишется только разница.
+    settings_baseline: dict[str, Any] = field(default_factory=dict)
+
+    def save_settings(self) -> None:
+        self.settings_baseline = ConfigStore(self.paths).save_changes(
+            self.settings, self.settings_baseline
+        )
+
     @property
     def provider_info(self):
         return get_spec(self.provider).info
@@ -214,6 +222,7 @@ def _context(args: argparse.Namespace) -> Context:
         adapter=router.adapter(provider_id),
         provider=provider_id,
         router=router,
+        settings_baseline=settings.to_dict(),
     )
 
 
@@ -589,7 +598,7 @@ def _cmd_output(args: argparse.Namespace, ctx: Context) -> int:
             print("Доступны: " + ", ".join(sorted(known)), file=sys.stderr)
             return 2
         ctx.settings.audio_output = args.set_id
-        ConfigStore(ctx.paths).save(ctx.settings)
+        ctx.save_settings()
         outputs = build_outputs(devices, probe_sinks(), args.set_id, probe_default_sink())
     if args.json:
         data = {
@@ -645,7 +654,7 @@ def _cmd_sound(args: argparse.Namespace, ctx: Context) -> int:
             return 2
     if chosen is not None:
         ctx.settings.dsp_profile = chosen.id
-        ConfigStore(ctx.paths).save(ctx.settings)
+        ctx.save_settings()
     registry = ProfileRegistry.from_settings(ctx.settings)
     profile = registry.resolve(ctx.settings.dsp_profile)
     graph = build_filter_graph(profile)
@@ -851,7 +860,7 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
         _stop_quietly(mpris)
         player.stop()
         player.close()
-        ConfigStore(ctx.paths).save(ctx.settings)
+        ctx.save_settings()
 
 
 def _cmd_tray(args: argparse.Namespace, ctx: Context) -> int:
@@ -876,7 +885,7 @@ def _cmd_tray(args: argparse.Namespace, ctx: Context) -> int:
         _stop_quietly(mpris)
         player.stop()
         player.close()
-        ConfigStore(ctx.paths).save(ctx.settings)
+        ctx.save_settings()
 
 
 def _play_session(
@@ -896,7 +905,7 @@ def _play_session(
         _stop_quietly(mpris)
         player.stop()
         player.close()
-        ConfigStore(ctx.paths).save(ctx.settings)
+        ctx.save_settings()
     return 0
 
 

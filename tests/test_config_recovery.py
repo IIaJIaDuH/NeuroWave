@@ -222,3 +222,76 @@ def test_doctor_with_valid_config_still_passes_config_check(tmp_path, capsys):
     config = [item for item in checks if item["check"] == "Конфигурация"]
     assert config[0]["ok"] is True
     assert code in (0, 1)  # остальные проверки зависят от окружения
+
+
+# --- R-07: сессия не откатывает чужие изменения настроек -------------------
+def test_session_save_keeps_external_changes(tmp_path):
+    store = _store(tmp_path)
+    store.save(Settings(volume=50, dsp_profile="flat"))
+
+    session = store.load()
+    baseline = session.to_dict()
+
+    external = store.load()  # другая команда меняет профиль во время сессии
+    external.dsp_profile = "hifi"
+    store.save(external)
+
+    session.volume = 70  # сессия поменяла только громкость
+    store.save_changes(session, baseline)
+
+    saved = store.load()
+    assert saved.volume == 70
+    assert saved.dsp_profile == "hifi"
+
+
+def test_session_save_without_changes_does_not_touch_file(tmp_path):
+    store = _store(tmp_path)
+    store.save(Settings(volume=50))
+    session = store.load()
+    baseline = session.to_dict()
+    path = tmp_path / "config" / "config.json"
+    before = path.stat().st_mtime_ns
+
+    store.save_changes(session, baseline)
+    assert path.stat().st_mtime_ns == before
+
+
+def test_session_save_replaces_broken_file(tmp_path):
+    store = _store(tmp_path)
+    session = Settings(volume=40)
+    baseline = Settings().to_dict()
+    path = tmp_path / "config" / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{битый json", encoding="utf-8")
+
+    store.save_changes(session, baseline)
+    assert store.load().volume == 40
+
+
+# --- A-7: флаги и строки проверяются так же строго, как числа --------------
+@pytest.mark.parametrize(
+    "raw,expected",
+    [(True, True), (False, False), ("false", False), ("true", True), ("0", False), (1, True)],
+)
+def test_bool_settings_accept_explicit_values(tmp_path, raw, expected):
+    _write_config(tmp_path, {"shuffle": raw})
+    assert _store(tmp_path).load().shuffle is expected
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("shuffle", "наверное"),
+        ("boost_verified", 2),
+        ("boost_verified", None),
+        ("provider", 1),
+        ("audio_backend", "pulse"),
+        ("audio_backend", None),
+        ("custom_profiles", {"id": "x"}),
+    ],
+)
+def test_invalid_flag_or_string_is_reported_by_name(tmp_path, field, value):
+    _write_config(tmp_path, {field: value})
+    with pytest.raises(ConfigError) as exc:
+        _store(tmp_path).load()
+    assert field in str(exc.value)

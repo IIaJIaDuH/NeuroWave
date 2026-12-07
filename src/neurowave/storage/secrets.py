@@ -99,10 +99,18 @@ class TokenStore:
                 self._remove_file()
                 return
             except Exception:
+                # Старая запись не должна пережить новый токен: иначе следующий
+                # запуск прочитает её из keyring раньше файла.
+                self._forget_keyring_entry()
                 self._keyring = None
         self._write_file(token)
 
     def load(self) -> str | None:
+        # Файл рядом с keyring появляется только после сбоя записи в keyring
+        # (при удачной записи файл удаляется), значит он свежее записи keyring.
+        from_file = self._read_file()
+        if from_file:
+            return from_file
         if self._keyring is not None:
             try:
                 token = self._keyring.get_password(KEYRING_SERVICE, self._user)
@@ -110,7 +118,7 @@ class TokenStore:
                     return token.strip()
             except Exception:
                 pass
-        return self._read_file()
+        return None
 
     def delete(self) -> None:
         if self._keyring is not None:
@@ -119,6 +127,12 @@ class TokenStore:
             except Exception:
                 pass
         self._remove_file()
+
+    def _forget_keyring_entry(self) -> None:
+        try:
+            self._keyring.delete_password(KEYRING_SERVICE, self._user)
+        except Exception:
+            pass
 
     def present(self) -> bool:
         return bool(self.load())

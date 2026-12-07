@@ -80,6 +80,34 @@ def _coerce_ttl(value: Any) -> int:
     raise _bad_setting("cache_ttl_days", value, expected)
 
 
+_TRUE = frozenset({"true", "1", "yes", "on"})
+_FALSE = frozenset({"false", "0", "no", "off"})
+BOOL_FIELDS = ("shuffle", "reduced_motion", "ai_enabled", "autoplay_wave_feedback", "boost_verified")
+STR_FIELDS = ("provider", "local_music_dir", "language", "dsp_profile", "audio_output")
+AUDIO_BACKENDS = ("mpv", "null")
+
+
+def _coerce_bool(name: str, value: Any) -> bool:
+    """Флаг: bool, 0/1 или строка true/false. ``"false"`` больше не даёт True."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in _TRUE:
+            return True
+        if lowered in _FALSE:
+            return False
+    raise _bad_setting(name, value, "true или false")
+
+
+def _coerce_str(name: str, value: Any) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    raise _bad_setting(name, value, "строка")
+
+
 @dataclass(frozen=True)
 class Paths:
     """Каталоги приложения. ``NEUROWAVE_HOME`` подменяет всё дерево (тесты)."""
@@ -184,6 +212,18 @@ class Settings:
         settings.cache_quota_gb = _coerce_quota(settings.cache_quota_gb)
         settings.cache_ttl_days = _coerce_ttl(settings.cache_ttl_days)
         settings.repeat = RepeatMode.parse(settings.repeat).value
+        for name in BOOL_FIELDS:
+            setattr(settings, name, _coerce_bool(name, getattr(settings, name)))
+        for name in STR_FIELDS:
+            setattr(settings, name, _coerce_str(name, getattr(settings, name)))
+        backend = _coerce_str("audio_backend", settings.audio_backend)
+        if backend not in AUDIO_BACKENDS:
+            raise _bad_setting("audio_backend", backend, " или ".join(AUDIO_BACKENDS))
+        settings.audio_backend = backend
+        if not settings.provider:
+            settings.provider = "yandex"
+        if not isinstance(settings.custom_profiles, list):
+            raise _bad_setting("custom_profiles", settings.custom_profiles, "список профилей")
         # Ленивый импорт: audio импортирует config (MAX_VOLUME), поэтому
         # обычный импорт на уровне модуля дал бы цикл.
         from .audio.dsp_profiles import AudioProfile, DspError
@@ -230,6 +270,34 @@ class ConfigStore:
     def save(self, settings: Settings) -> None:
         self._paths.ensure()
         atomic_write_json(self._paths.settings_file, settings.to_dict())
+
+    def save_changes(self, settings: Settings, baseline: Mapping[str, Any]) -> dict[str, Any]:
+        """Записать только поля, изменённые относительно ``baseline``.
+
+        Долгая сессия держит снимок настроек с момента старта. Если записать
+        его целиком, выбор, сделанный за это время другой командой
+        (``neurowave sound --profile``, ``output --set``) или руками в файле,
+        молча откатится. Поэтому файл перечитывается, поверх кладутся только
+        собственные изменения сессии. Возвращает новый ``baseline``.
+        """
+        current = settings.to_dict()
+        changed = {key: value for key, value in current.items() if baseline.get(key) != value}
+        if not changed:
+            return current
+        on_disk: dict[str, Any] = {}
+        file = self._paths.settings_file
+        try:
+            raw = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+            if isinstance(raw, dict):
+                on_disk = raw
+        except (OSError, json.JSONDecodeError):
+            on_disk = {}  # битый файл заменяем целиком: читать из него нечего
+        try:
+            merged = Settings.from_dict({**on_disk, **changed})
+        except (ConfigError, TypeError, ValueError, OverflowError):
+            merged = settings  # чужое некорректное значение не должно блокировать запись
+        self.save(merged)
+        return merged.to_dict()
 
 
 def atomic_write_json(path: Path, data: Mapping[str, Any]) -> None:

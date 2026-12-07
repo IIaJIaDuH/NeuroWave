@@ -185,8 +185,6 @@ class PlayerService:
         self.settings.volume = requested
         applied = self._apply_volume_policy()
         self.backend.set_volume(applied)
-        if self.store is not None:
-            self.store.set_setting("volume", requested)
         self._emit("volume", volume=applied, requested=requested)
         return applied
 
@@ -268,8 +266,6 @@ class PlayerService:
             else (self.profiles.get(profile) or resolve_profile(profile))
         )
         self.settings.dsp_profile = chosen.id
-        if self.store is not None:
-            self.store.set_setting("dsp_profile", chosen.id)
         if getattr(self.backend, "is_running", False):
             return self.dsp.apply(chosen)
         # mpv ещё не запущен: не поднимаем процесс ради фильтра, но интерфейс
@@ -303,8 +299,6 @@ class PlayerService:
             raise PlayerError(f"Нет такого аудиовыхода: {device_id}. Доступны: {options}")
         previous = self.settings.audio_output
         self.settings.audio_output = device_id
-        if self.store is not None:
-            self.store.set_setting("audio_output", device_id)
         if not running:
             return AudioOutput(id=device_id, name=device_id, kind=classify(device_id), current=True)
         try:
