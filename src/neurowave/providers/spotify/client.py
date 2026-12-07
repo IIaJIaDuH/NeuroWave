@@ -46,7 +46,7 @@ class HttpResponse(_BaseResponse):
     service: ClassVar[str] = "Spotify"
 
 
-def _error_message(response: HttpResponse) -> str:
+def _error_message(response: _BaseResponse) -> str:
     """Достать ``error.message`` из тела, если сервис его прислал."""
     try:
         payload = response.json()
@@ -66,7 +66,7 @@ def _error_message(response: HttpResponse) -> str:
 class UrllibTransport(_SharedTransport):
     """Настоящая сеть; тесты подменяют её фейком с тем же контрактом."""
 
-    def request(  # type: ignore[override]
+    def request(
         self,
         method: str,
         url: str,

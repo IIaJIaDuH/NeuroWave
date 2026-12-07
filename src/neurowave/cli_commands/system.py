@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from typing import Any
 
 from ..config import ConfigStore, Paths
 from ..providers import AuthKind, all_specs, discover, plugin_errors, planned
@@ -23,7 +24,7 @@ def _cmd_providers(args: argparse.Namespace) -> int:
     current = _resolve_provider_id(args, settings)
     discover()
 
-    rows = []
+    rows: list[dict[str, Any]] = []
     for spec in all_specs():
         info = spec.info
         rows.append(
@@ -41,7 +42,7 @@ def _cmd_providers(args: argparse.Namespace) -> int:
                 "current": info.id == current,
             }
         )
-    unavailable = [
+    unavailable: list[dict[str, Any]] = [
         {
             "id": info.id,
             "title": info.title,

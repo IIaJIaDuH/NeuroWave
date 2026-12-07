@@ -154,6 +154,8 @@ class Database:
                     float(played_at if played_at is not None else time.time()),
                 ),
             )
+        # INSERT всегда выставляет lastrowid; None бывает только у запросов без вставки.
+        assert cursor.lastrowid is not None
         return int(cursor.lastrowid)
 
     def mark_finished(self, history_id: int, finished: bool = True) -> None:

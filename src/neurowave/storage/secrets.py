@@ -16,7 +16,7 @@ import logging
 import hashlib
 import os
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 from ..config import Paths
 from ..logs import register_secret
@@ -74,11 +74,11 @@ class TokenStore:
         return self._provider
 
     @staticmethod
-    def _import_keyring():
+    def _import_keyring() -> Any:
         if keyring_disabled():
             return None
         try:
-            import keyring  # type: ignore
+            import keyring
 
             keyring.get_keyring()
             return keyring
@@ -125,7 +125,7 @@ class TokenStore:
             return from_file
         if self._keyring is not None:
             try:
-                token = self._keyring.get_password(KEYRING_SERVICE, self._user)
+                token: str | None = self._keyring.get_password(KEYRING_SERVICE, self._user)
                 if token:
                     register_secret(token.strip())
                     return token.strip()

@@ -247,8 +247,8 @@ def _plus_flag(value: Any) -> bool | None:
 
 def _require_yandex_music():
     try:
-        import yandex_music  # type: ignore
-        from yandex_music import exceptions as ym_exceptions  # type: ignore
+        import yandex_music
+        from yandex_music import exceptions as ym_exceptions
     except ImportError as exc:  # pragma: no cover - защита от неполной установки
         raise ConfigError(
             "Не установлена библиотека yandex-music. Выполните: pip install yandex-music"
@@ -732,22 +732,22 @@ class YandexMusicAdapter:
         for attempt in range(1, attempts + 1):
             try:
                 return func(*args, **kwargs)
-            except unauthorized as exc:  # type: ignore[misc]
+            except unauthorized as exc:
                 raise _auth_error(exc) from None
-            except not_found:  # type: ignore[misc]
+            except not_found:
                 # Текст исключения библиотеки — тело ответа сервера, наружу его
                 # не выводим.
                 raise TrackUnavailable(
                     "Трек, плейлист или ссылка недоступны в сервисе (404)"
                 ) from None
-            except bad_request:  # type: ignore[misc]
+            except bad_request:
                 raise ApiError(
                     "Сервис отклонил запрос (400): вероятно, изменился формат "
                     "запроса. Обновите yandex-music: pip install -U yandex-music"
                 ) from None
-            except schema_mismatch:  # type: ignore[misc]
+            except schema_mismatch:
                 raise ApiError(_SCHEMA_HINT) from None
-            except network as exc:  # type: ignore[misc]
+            except network as exc:
                 if not _retryable(exc, timed_out) or not budget.wait(attempt):
                     raise NetworkError(_network_message(exc, timed_out)) from None
             except base_error as exc:

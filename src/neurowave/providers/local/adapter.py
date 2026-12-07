@@ -68,7 +68,7 @@ def _read_tags(path: Path) -> dict[str, Any]:
     тегов не должна делать файл недоступным: он всё равно играет.
     """
     try:
-        from tinytag import TinyTag  # type: ignore
+        from tinytag import TinyTag
     except Exception:
         return {}
     try:

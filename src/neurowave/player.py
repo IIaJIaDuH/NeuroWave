@@ -717,20 +717,21 @@ class PlayerService:
         return track.key if self._router is not None else track.id
 
     def _prefetch_next(self) -> None:
-        if not self._prefetch_enabled or self.cache is None:
+        cache = self.cache  # присваивается один раз в __init__; локальная копия — для сужения Optional
+        if not self._prefetch_enabled or cache is None:
             return
         if self._prefetch_thread is not None and self._prefetch_thread.is_alive():
             return
         upcoming = self.queue.preview_next()
         if upcoming is None or not self._cache_allowed(upcoming):
             return
-        if self.cache.has(upcoming.key):
+        if cache.has(upcoming.key):
             return
 
         def worker() -> None:
             try:
                 stream = self._stream_url(upcoming)
-                download_to_cache(self.cache, upcoming.key, stream.url, timeout=20.0)
+                download_to_cache(cache, upcoming.key, stream.url, timeout=20.0)
                 self._emit(Prefetched(track=upcoming))
             except Exception as exc:
                 # Предзагрузка необязательна: пользователю не показываем, в журнал — да.

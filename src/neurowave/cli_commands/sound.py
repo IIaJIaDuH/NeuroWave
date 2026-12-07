@@ -9,6 +9,7 @@ import argparse
 import json
 import logging
 import sys
+from typing import Any
 
 from ..audio.devices import (
     build_outputs,
@@ -99,7 +100,7 @@ def _cmd_sound(args: argparse.Namespace, ctx: Context) -> int:
     profile = registry.resolve(ctx.settings.dsp_profile)
     graph = build_filter_graph(profile)
     note = " (сохранено, применится при следующем воспроизведении)" if chosen is not None else ""
-    data = {
+    data: dict[str, Any] = {
         "profile": profile.id,
         "name": profile.name,
         "mode": profile.mode.value,

@@ -146,14 +146,15 @@ def configure_logging(
         logger = logging.getLogger(LOGGER_NAME)
         logger.setLevel(level)
         formatter = RedactingFormatter(FORMAT)
-        path: Path | None = Path(log_dir) / LOG_FILE_NAME
+        log_path = Path(log_dir) / LOG_FILE_NAME
+        path: Path | None = log_path
         try:
             Path(log_dir).mkdir(parents=True, exist_ok=True, mode=0o700)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             os.close(fd)
-            os.chmod(path, 0o600)
+            os.chmod(log_path, 0o600)
             file_handler = logging.handlers.RotatingFileHandler(
-                path, maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT, encoding="utf-8"
+                log_path, maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT, encoding="utf-8"
             )
         except OSError:
             path = None

@@ -36,7 +36,7 @@ class Capability(str, Enum):
     LYRICS = "lyrics"
 
     @property
-    def title(self) -> str:
+    def title(self) -> str:  # type: ignore[override]  # публичное имя (тексты CLI), см. A-3; переименование сломает API
         return {
             Capability.CATALOG: "каталог и поиск",
             Capability.LIBRARY: "библиотека и лайки",

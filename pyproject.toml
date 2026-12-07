@@ -27,7 +27,7 @@ mpris = ["dbus-next>=0.2.3"]
 local = ["tinytag>=1.10"]
 ui = ["PySide6-Essentials>=6.6"]
 desktop = ["dbus-next>=0.2.3", "PySide6-Essentials>=6.6", "keyring>=24"]
-dev = ["pytest>=8", "build>=1.2", "ruff>=0.6"]
+dev = ["pytest>=8", "build>=1.2", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
 neurowave = "neurowave.cli:main"
@@ -57,3 +57,65 @@ markers = [
     "integration: тесты с настоящим mpv (пропускаются, если mpv не установлен)",
 ]
 addopts = "-q"
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/neurowave"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+show_error_codes = true
+
+# Уровень 1: строгое ядро.
+[[tool.mypy.overrides]]
+module = [
+    "neurowave.domain",
+    "neurowave.queue",
+    "neurowave.state",
+    "neurowave.config",
+    "neurowave.streams",
+    "neurowave.logs",
+    "neurowave.events",
+    "neurowave.dispatcher",
+    "neurowave.storage.*",
+    "neurowave.net.*",
+    "neurowave.providers.base",
+    "neurowave.providers.protocols",
+    "neurowave.providers.registry",
+    "neurowave.providers.router",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_return_any = true
+
+# Уровень 2: остальное ядро — режим по умолчанию + проверка тел без аннотаций.
+[[tool.mypy.overrides]]
+module = [
+    "neurowave.player",
+    "neurowave.audio.*",
+    "neurowave.cli",
+    "neurowave.cli_commands.*",
+    "neurowave.providers",
+    "neurowave.providers.catalog",
+    "neurowave.providers.yandex.*",
+    "neurowave.providers.soundcloud.*",
+    "neurowave.providers.spotify.*",
+    "neurowave.providers.local.*",
+    "neurowave.yandex",
+    "neurowave.soundcloud",
+    "neurowave.spotify",
+    "neurowave.local",
+]
+check_untyped_defs = true
+
+# Уровень 3: пока без проверки.
+[[tool.mypy.overrides]]
+module = ["neurowave.ui.*", "neurowave.integrations.*"]
+# WO-12c: Qt/D-Bus — отдельной задачей
+ignore_errors = true
+
+# Сторонние библиотеки без типов (точечно, не глобально).
+[[tool.mypy.overrides]]
+module = ["yandex_music.*", "tinytag.*", "keyring.*", "dbus_next.*", "PySide6.*"]
+ignore_missing_imports = true

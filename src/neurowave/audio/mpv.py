@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from ..config import MAX_VOLUME
 from ..errors import PlayerError
@@ -61,9 +61,9 @@ def default_socket_dir(env: dict[str, str] | None = None) -> Path:
     (каталог 0700), а без него — в ``<tmp>/neurowave-<uid>`` с проверкой
     владельца и прав. Если проверка не прошла, берётся новый ``mkdtemp``.
     """
-    env = os.environ if env is None else env
+    environ: Mapping[str, str] = os.environ if env is None else env
     candidates: list[Path] = []
-    runtime = env.get("XDG_RUNTIME_DIR")
+    runtime = environ.get("XDG_RUNTIME_DIR")
     if runtime and Path(runtime).is_absolute():
         candidates.append(Path(runtime) / "neurowave")
     uid = os.getuid() if hasattr(os, "getuid") else 0

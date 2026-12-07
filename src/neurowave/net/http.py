@@ -42,7 +42,9 @@ class HttpResponse:
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Не идти по редиректу: от CDN нужен только ``Location``."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+    def redirect_request(  # noqa: D401
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
         return None
 
 

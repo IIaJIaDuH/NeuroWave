@@ -69,14 +69,17 @@ class ProviderRouter:
                 f"«{title}» не отдаёт поток: воспроизведение возможно только "
                 "в плеере сервиса."
             )
-        return adapter.stream_url(track.id)
+        stream: StreamInfo = adapter.stream_url(track.id)
+        return stream
 
     def wave_tracks(self, after: str | None = None) -> list[Track]:
         """Пачка персонального потока; ``after`` — ключ последнего трека."""
         adapter = self.adapter(self._default)
         if not implements(adapter, WaveSource):
+            info = self.info(self._default)
+            title = info.title if info else self._default
             raise ProviderNotImplemented(
-                f"«{self.info(self._default).title if self.info(self._default) else self._default}» "
+                f"«{title}» "
                 "не поддерживает персональный поток."
             )
         if after:

@@ -16,7 +16,7 @@ import time
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .. import USER_AGENT
 from ..errors import CacheError
@@ -272,7 +272,7 @@ class MediaCache:
                 continue
 
     @contextlib.contextmanager
-    def _locked(self):
+    def _locked(self) -> Iterator[None]:
         """Замок потоков + flock между процессами, с перечитыванием индекса.
 
         Кешем пользуются одновременно несколько процессов: идущая сессия и
