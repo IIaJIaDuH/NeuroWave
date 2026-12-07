@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..domain import AccountInfo, SearchResults, Track
+from ...domain import AccountInfo, SearchResults, Track
 from .client import SpotifyClient
 
 TRACK_URI_PREFIX = "spotify:track:"

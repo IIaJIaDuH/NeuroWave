@@ -1,10 +1,16 @@
-"""SoundCloud как третий провайдер: каталог, поиск и прямой поток.
+"""Совместимость: реализация переехала в `neurowave.providers.soundcloud`.
 
-Сеть живёт только в :mod:`neurowave.soundcloud.client`; адаптер и тесты
-работают через подменяемый транспорт, поэтому unit-тесты не ходят в интернет.
+Старый путь сохранён на один релиз. Подмодули — те же объекты модулей,
+поэтому `monkeypatch` по старому пути действует на настоящий код.
 """
 
-from .adapter import SoundCloudAdapter
-from .client import HttpResponse, SoundCloudClient, UrllibTransport
+import sys
 
-__all__ = ["SoundCloudAdapter", "SoundCloudClient", "HttpResponse", "UrllibTransport"]
+from ..providers.soundcloud import adapter
+from ..providers.soundcloud import client
+from ..providers.soundcloud import HttpResponse, SoundCloudAdapter, SoundCloudClient, UrllibTransport
+
+sys.modules[__name__ + ".adapter"] = adapter
+sys.modules[__name__ + ".client"] = client
+
+__all__ = ["HttpResponse", "SoundCloudAdapter", "SoundCloudClient", "UrllibTransport", "adapter", "client"]

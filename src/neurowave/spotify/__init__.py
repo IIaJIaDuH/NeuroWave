@@ -1,11 +1,18 @@
-"""Spotify как «пульт»: каталог и управление Spotify Connect без потока.
+"""Совместимость: реализация переехала в `neurowave.providers.spotify`.
 
-Никакого извлечения аудио: поток остаётся в приложении Spotify, ядро только
-командует устройством (`DELEGATED_PLAYBACK`). Сеть живёт в
-:mod:`neurowave.spotify.client` и подменяется транспортом в тестах.
+Старый путь сохранён на один релиз. Подмодули — те же объекты модулей,
+поэтому `monkeypatch` по старому пути действует на настоящий код.
 """
 
-from .adapter import SpotifyAdapter, SpotifyDevice
-from .client import HttpResponse, SpotifyClient, UrllibTransport
+import sys
 
-__all__ = ["SpotifyAdapter", "SpotifyDevice", "SpotifyClient", "HttpResponse", "UrllibTransport"]
+from ..providers.spotify import adapter
+from ..providers.spotify import auth
+from ..providers.spotify import client
+from ..providers.spotify import HttpResponse, SpotifyAdapter, SpotifyClient, SpotifyDevice, UrllibTransport
+
+sys.modules[__name__ + ".adapter"] = adapter
+sys.modules[__name__ + ".auth"] = auth
+sys.modules[__name__ + ".client"] = client
+
+__all__ = ["HttpResponse", "SpotifyAdapter", "SpotifyClient", "SpotifyDevice", "UrllibTransport", "adapter", "auth", "client"]

@@ -19,14 +19,14 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 import time
 from collections.abc import Mapping
 from typing import Any, Callable
-from urllib.parse import urlsplit
 
-from ..domain import (
+from ...domain import (
     AccountInfo,
     NamedRef,
     Quality,
@@ -34,7 +34,7 @@ from ..domain import (
     StreamInfo,
     Track,
 )
-from ..errors import (
+from ...errors import (
     ApiError,
     AuthError,
     ConfigError,
@@ -43,6 +43,10 @@ from ..errors import (
     SubscriptionRequired,
     TrackUnavailable,
 )
+from ...net.retry import RetryPolicy
+from ...streams import valid_stream_url as _valid_stream_url
+
+log = logging.getLogger(__name__)
 
 WAVE_STATION = "user:onyourwave"
 LOSSLESS_CODECS = {"flac", "alac", "wav", "aiff"}
@@ -56,7 +60,7 @@ FEEDBACK_TYPES = {
 
 #: Верхняя граница суммарного ожидания между повторами. Даже при большом
 #: ``retries`` команда завершается за предсказуемое время, а не «висит».
-MAX_RETRY_DELAY = 4.0
+MAX_RETRY_DELAY = RetryPolicy().max_total_wait  # совместимость: лимит живёт в net.retry
 
 #: Признаки ограничения подписки в тексте ошибки 403 (401 и 403 библиотека
 #: отдаёт одним классом ``UnauthorizedError`` и не даёт статус отдельно).
@@ -73,7 +77,6 @@ _METHOD_HINT = (
     "pip install -U yandex-music"
 )
 
-_ALLOWED_STREAM_SCHEMES = {"http", "https"}
 _MISSING = object()
 
 
@@ -118,29 +121,6 @@ def _vendor_method(obj: Any, name: str) -> Callable[..., Any]:
     if not callable(method):
         raise ApiError(_METHOD_HINT.format(name=name))
     return method
-
-
-def _valid_stream_url(value: Any) -> str | None:
-    """Ссылка на поток, которую можно отдать плееру; иначе ``None``.
-
-    Принимаем только абсолютные ``http(s)`` URL: ``file:``, ``javascript:`` и
-    прочие схемы из ответа сервиса не должны попадать в mpv. Пробелы по краям
-    срезаем, сам URL наружу в сообщениях не выводим.
-    """
-    if not isinstance(value, str):
-        return None
-    url = value.strip()
-    if not url:
-        return None
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return None
-    if parts.scheme.lower() not in _ALLOWED_STREAM_SCHEMES:
-        return None
-    if not parts.netloc:
-        return None
-    return url
 
 
 def _as_bool(value: Any, default: bool = True) -> bool:
@@ -267,8 +247,8 @@ def _plus_flag(value: Any) -> bool | None:
 
 def _require_yandex_music():
     try:
-        import yandex_music  # type: ignore
-        from yandex_music import exceptions as ym_exceptions  # type: ignore
+        import yandex_music
+        from yandex_music import exceptions as ym_exceptions
     except ImportError as exc:  # pragma: no cover - защита от неполной установки
         raise ConfigError(
             "Не установлена библиотека yandex-music. Выполните: pip install yandex-music"
@@ -295,7 +275,6 @@ class YandexMusicAdapter:
         self._sleep = sleep
         self._rng = rng or random.Random()
         self._wave_batch_id: str | None = None
-        self._wave_queue: str | None = None
 
     # --- подключение --------------------------------------------------
     @property
@@ -344,7 +323,7 @@ class YandexMusicAdapter:
 
         try:
             token = client.device_auth(callback, device_name=device_name, timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 - библиотека, OAuth и сеть
+        except Exception:  # noqa: BLE001 - библиотека, OAuth и сеть
             # Текст чужой ошибки может содержать тело ответа: наружу — только
             # понятное действие, без цепочки с сырым ответом в traceback.
             raise AuthError(
@@ -368,6 +347,7 @@ class YandexMusicAdapter:
             status = client.account_status()
             plus = _plus_flag(getattr(status, "plus", None))
         except Exception:  # noqa: BLE001 - без статуса Плюса аккаунт всё ещё полезен
+            log.debug("статус Плюса недоступен", exc_info=True)
             plus = None
         return AccountInfo(
             uid=_as_int(getattr(account, "uid", None)),
@@ -388,7 +368,7 @@ class YandexMusicAdapter:
 
         tracks = self._tracks(_results(result, "tracks"), limit)
         artists = [
-            NamedRef(id=str(getattr(item, "id")), name=getattr(item, "name") or "?")
+            NamedRef(id=str(item.id), name=getattr(item, "name", None) or "?")
             for item in _results(result, "artists")[:limit]
             if _named_id(item)
         ]
@@ -399,7 +379,7 @@ class YandexMusicAdapter:
             year = _as_int(getattr(item, "year", None))
             albums.append(
                 NamedRef(
-                    id=str(getattr(item, "id")),
+                    id=str(item.id),
                     name=getattr(item, "title", None) or "?",
                     subtitle=str(year) if year else None,
                 )
@@ -495,8 +475,14 @@ class YandexMusicAdapter:
         return result
 
     def playlist_tracks(self, identifier: str | int, limit: int = 200) -> list[Track]:
+        """Треки плейлиста: ``kind`` — свой, ``uid:kind`` — чужой (из поиска)."""
         client = self.client
-        playlist = self._call(_vendor_method(client, "users_playlists"), identifier)
+        owner, kind = _playlist_ref(identifier)
+        method = _vendor_method(client, "users_playlists")
+        if owner is None:
+            playlist = self._call(method, kind)
+        else:
+            playlist = self._call(method, kind, user_id=owner)
         if playlist is None:
             raise TrackUnavailable(f"Плейлист {identifier} недоступен")
         shorts = _sequence(getattr(playlist, "tracks", None))
@@ -507,17 +493,23 @@ class YandexMusicAdapter:
         return self._tracks(raw, limit)
 
     # --- «Моя волна» ---------------------------------------------------
-    def wave_tracks(self) -> list[Track]:
+    def wave_tracks(self, after: str | None = None) -> list[Track]:
+        """Очередная пачка волны.
+
+        ``after`` — id трека, который играл последним: по документации
+        ``yandex-music`` именно он передаётся в ``queue`` для продолжения
+        цепочки (раньше туда ошибочно уходил ``batch_id``). ``batch_id``
+        нужен только для feedback.
+        """
         client = self.client
         result = self._call(
             _vendor_method(client, "rotor_station_tracks"),
             WAVE_STATION,
-            queue=self._wave_queue,
+            queue=after or None,
         )
         if result is None:
             raise ApiError("«Моя волна» не вернула треки")
         self._wave_batch_id = getattr(result, "batch_id", None)
-        self._wave_queue = self._wave_batch_id
         sequence = _sequence(getattr(result, "sequence", None))
         tracks: list[Track] = []
         for item in sequence:
@@ -734,34 +726,30 @@ class YandexMusicAdapter:
         base_error = getattr(ym_exceptions, "YandexMusicError", Exception)
 
         attempts = self._retries if retry else 1
-        waited = 0.0
+        budget = RetryPolicy(
+            retries=attempts, backoff=self._backoff, max_total_wait=MAX_RETRY_DELAY
+        ).budget(self._sleep, self._rng)
         for attempt in range(1, attempts + 1):
             try:
                 return func(*args, **kwargs)
-            except unauthorized as exc:  # type: ignore[misc]
+            except unauthorized as exc:
                 raise _auth_error(exc) from None
-            except not_found:  # type: ignore[misc]
+            except not_found:
                 # Текст исключения библиотеки — тело ответа сервера, наружу его
                 # не выводим.
                 raise TrackUnavailable(
                     "Трек, плейлист или ссылка недоступны в сервисе (404)"
                 ) from None
-            except bad_request:  # type: ignore[misc]
+            except bad_request:
                 raise ApiError(
                     "Сервис отклонил запрос (400): вероятно, изменился формат "
                     "запроса. Обновите yandex-music: pip install -U yandex-music"
                 ) from None
-            except schema_mismatch:  # type: ignore[misc]
+            except schema_mismatch:
                 raise ApiError(_SCHEMA_HINT) from None
-            except network as exc:  # type: ignore[misc]
-                if attempt >= attempts or not _retryable(exc, timed_out):
+            except network as exc:
+                if not _retryable(exc, timed_out) or not budget.wait(attempt):
                     raise NetworkError(_network_message(exc, timed_out)) from None
-                delay = min(self._backoff * (2 ** (attempt - 1)), MAX_RETRY_DELAY)
-                delay += self._rng.uniform(0.0, delay * 0.2)
-                if waited + delay > MAX_RETRY_DELAY:
-                    raise NetworkError(_network_message(exc, timed_out)) from None
-                waited += delay
-                self._sleep(delay)
             except base_error as exc:
                 raise _api_error(exc, schema_mismatch) from None
         raise ApiError("Запрос не выполнен: сервис не ответил")
@@ -804,3 +792,16 @@ def _named_id(item: Any) -> bool:
 
 def _bitrate(info: Any) -> int:
     return _as_int(getattr(info, "bitrate_in_kbps", None)) or 0
+
+
+def _playlist_ref(identifier: str | int) -> tuple[str | None, str]:
+    """``"uid:kind"`` → ``("uid", "kind")``; голый ``kind`` → ``(None, kind)``.
+
+    Поиск отдаёт плейлисты в форме ``uid:kind``: раньше эта строка целиком
+    уходила как ``kind`` текущего пользователя, и плейлист не находился.
+    """
+    text = str(identifier).strip()
+    owner, separator, kind = text.partition(":")
+    if separator and owner and kind:
+        return owner, kind
+    return None, text

@@ -14,6 +14,22 @@ from .base import (
     ProviderInfo,
     ProviderSpec,
 )
+from .protocols import (
+    CAPABILITY_PROTOCOLS,
+    CatalogProvider,
+    CredentialRefresher,
+    LibraryProvider,
+    PlaylistProvider,
+    RemoteControlProvider,
+    StreamProvider,
+    TokenHolder,
+    Verifiable,
+    WaveFeedback,
+    WaveSource,
+    implements,
+    missing_protocols,
+    protocol_members,
+)
 from .registry import (
     ProviderNotImplemented,
     UnknownProvider,
@@ -28,9 +44,23 @@ from .registry import (
 )
 
 __all__ = [
+    "CAPABILITY_PROTOCOLS",
     "AuthKind",
     "Capability",
+    "CatalogProvider",
+    "CredentialRefresher",
+    "LibraryProvider",
     "MusicProvider",
+    "PlaylistProvider",
+    "RemoteControlProvider",
+    "StreamProvider",
+    "TokenHolder",
+    "Verifiable",
+    "WaveFeedback",
+    "WaveSource",
+    "implements",
+    "missing_protocols",
+    "protocol_members",
     "ProviderContext",
     "ProviderInfo",
     "ProviderNotImplemented",

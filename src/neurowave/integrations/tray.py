@@ -2,13 +2,17 @@
 
 Модуль импортируется и без PySide6: :func:`is_available` сообщает причину, а
 ядро, CLI и тесты остаются работоспособными без GUI. Трей не трогает
-аудиопоток: он лишь вызывает публичные методы `PlayerService`.
+аудиопоток: он лишь ставит команды в `CommandDispatcher`, как окно.
 """
 
 from __future__ import annotations
 
+import queue
 import sys
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Callable, cast
+
+from ..dispatcher import CommandDispatcher
 
 TITLE = "NeuroWave"
 UPDATE_INTERVAL_MS = 1000
@@ -32,19 +36,94 @@ def is_available() -> tuple[bool, str]:
     return True, ""
 
 
+@dataclass(frozen=True)
+class TraySnapshot:
+    """Тексты трея: то, что `refresh()` показывает в меню и подсказке."""
+
+    play_label: str
+    quality_label: str
+    tooltip: str
+
+
+class TrayController:
+    """Команды трея через CommandDispatcher; Qt-поток не ждёт плеер.
+
+    Ошибки команд возникают в потоке диспетчера, а Qt трогать оттуда нельзя:
+    они складываются в очередь, и `drain_errors()` забирает их в Qt-потоке.
+    """
+
+    def __init__(self, player: Any, dispatcher: CommandDispatcher | None = None) -> None:
+        self._player = player
+        self._owns_dispatcher = dispatcher is None
+        self._dispatcher = dispatcher if dispatcher is not None else CommandDispatcher()
+        self._errors: queue.SimpleQueue[str] = queue.SimpleQueue()
+
+    def _guarded(self, name: str, action: Callable[[], Any]) -> Callable[[], Any]:
+        def run() -> Any:
+            try:
+                return action()
+            except Exception as exc:  # ошибка действия не должна ронять трей
+                self._errors.put(f"{name}: {exc}")
+                raise
+
+        return run
+
+    def _cmd(self, name: str, action: Callable[[], Any]) -> None:
+        self._dispatcher.submit(name, self._guarded(name, action), generation=self._dispatcher.generation)
+
+    def _nav(self, name: str, action: Callable[[], Any]) -> None:
+        """Навигация: новое поколение отменяет ещё не начатые команды."""
+        generation = self._dispatcher.bump_generation()
+        self._dispatcher.submit(name, self._guarded(name, action), generation=generation)
+
+    def toggle_pause(self) -> None:
+        self._cmd("Пауза", self._player.toggle_pause)
+
+    def next_track(self) -> None:
+        self._nav("Следующий", self._player.next_track)
+
+    def previous_track(self) -> None:
+        self._nav("Предыдущий", self._player.previous_track)
+
+    def drain_errors(self) -> list[str]:
+        """Сообщения об ошибках команд, накопленные с прошлого вызова."""
+        messages: list[str] = []
+        while True:
+            try:
+                messages.append(self._errors.get_nowait())
+            except queue.Empty:
+                return messages
+
+    def snapshot(self) -> TraySnapshot:
+        player = self._player
+        track = player.current_track
+        playing = getattr(player.state, "status", None)
+        quality = player.current_quality
+        return TraySnapshot(
+            play_label="Пауза" if getattr(playing, "value", "") == "playing" else "Играть",
+            quality_label=f"Источник: {quality.label()}" if quality else "Источник: —",
+            tooltip=f"{TITLE} — {track.label}" if track else TITLE,
+        )
+
+    def shutdown(self) -> None:
+        """Закрыть диспетчер, если он создан здесь; чужой не трогаем."""
+        if self._owns_dispatcher:
+            self._dispatcher.shutdown()
+
+
 def _make_icon() -> Any:
     """Иконка рисуется кодом: не зависим от путей внутри репозитория."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
 
     pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.transparent)
+    pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     gradient = QLinearGradient(0, 0, 64, 64)
     gradient.setColorAt(0.0, QColor("#4fd1ff"))
     gradient.setColorAt(1.0, QColor("#8b5cf6"))
-    painter.setPen(Qt.NoPen)
+    painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(gradient))
     painter.drawEllipse(QRectF(3, 3, 58, 58))
     painter.setPen(QPen(QColor("#08111a"), 5))
@@ -55,7 +134,7 @@ def _make_icon() -> Any:
     return QIcon(pixmap)
 
 
-def run_tray(player: Any, on_quit: Any = None) -> int:
+def run_tray(player: Any, on_quit: Any = None, dispatcher: CommandDispatcher | None = None) -> int:
     """Показать трей и блокироваться до «Выхода».
 
     Сессия ядра уже должна играть: трей только управляет ею.
@@ -67,26 +146,24 @@ def run_tray(player: Any, on_quit: Any = None) -> int:
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-    app = QApplication.instance() or QApplication(sys.argv)
+    # instance() типизирован как QCoreApplication; в проекте нигде не создаётся
+    # QCoreApplication/QGuiApplication, поэтому существующий экземпляр — QApplication.
+    app = cast(QApplication, QApplication.instance() or QApplication(sys.argv))
     app.setApplicationName(TITLE)
     app.setQuitOnLastWindowClosed(False)
 
     if not QSystemTrayIcon.isSystemTrayAvailable():
         raise TrayUnavailable("системный лоток недоступен (нет панели/статус-нотификатора)")
 
-    def guard(action: str, fn: Any) -> None:
-        try:
-            fn()
-        except Exception as exc:  # ошибка действия не должна ронять трей
-            tray.showMessage(TITLE, f"{action}: {exc}", QSystemTrayIcon.Warning, 4000)
+    controller = TrayController(player, dispatcher)
 
     menu = QMenu()
     play_action = menu.addAction("Пауза")
-    play_action.triggered.connect(lambda: guard("Пауза", player.toggle_pause))
+    play_action.triggered.connect(controller.toggle_pause)
     next_action = menu.addAction("Следующий")
-    next_action.triggered.connect(lambda: guard("Следующий", player.next_track))
+    next_action.triggered.connect(controller.next_track)
     previous_action = menu.addAction("Предыдущий")
-    previous_action.triggered.connect(lambda: guard("Предыдущий", player.previous_track))
+    previous_action.triggered.connect(controller.previous_track)
     menu.addSeparator()
     quality_action = menu.addAction("Источник: —")
     quality_action.setEnabled(False)
@@ -98,15 +175,15 @@ def run_tray(player: Any, on_quit: Any = None) -> int:
     tray.setToolTip(TITLE)
     tray.setContextMenu(menu)
     tray.show()
-    tray.showMessage(TITLE, "«Моя волна» в трее", QSystemTrayIcon.Information, 3000)
+    tray.showMessage(TITLE, "«Моя волна» в трее", QSystemTrayIcon.MessageIcon.Information, 3000)
 
     def refresh() -> None:
-        track = player.current_track
-        playing = getattr(player.state, "status", None)
-        play_action.setText("Пауза" if getattr(playing, "value", "") == "playing" else "Играть")
-        quality = player.current_quality
-        quality_action.setText(f"Источник: {quality.label()}" if quality else "Источник: —")
-        tray.setToolTip(f"{TITLE} — {track.label}" if track else TITLE)
+        for message in controller.drain_errors():
+            tray.showMessage(TITLE, message, QSystemTrayIcon.MessageIcon.Warning, 4000)
+        snap = controller.snapshot()
+        play_action.setText(snap.play_label)
+        quality_action.setText(snap.quality_label)
+        tray.setToolTip(snap.tooltip)
 
     timer = QTimer()
     timer.timeout.connect(refresh)
@@ -116,6 +193,7 @@ def run_tray(player: Any, on_quit: Any = None) -> int:
     code = app.exec()
     timer.stop()
     tray.hide()
+    controller.shutdown()
     if on_quit is not None:
         on_quit()
     return int(code)
