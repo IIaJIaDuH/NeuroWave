@@ -84,6 +84,8 @@ class Queue:
     def insert_next(self, track: Track) -> int:
         index = self._position + 1
         self._items.insert(index, track)
+        if self._position < 0:
+            self._position = 0  # как add(): в пустой очереди трек становится текущим
         return index
 
     def remove(self, track_key: str) -> bool:

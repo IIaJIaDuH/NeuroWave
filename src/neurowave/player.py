@@ -268,8 +268,10 @@ class PlayerService:
         if track is None:
             self._finish()
             return None
-        self._play_current_or_skip()
-        return track
+        if self._play_current_or_skip() is not None:
+            return None
+        # При отказе очередь могла уйти дальше: вернуть то, что играет.
+        return self.current_track
 
     @serialized
     def previous_track(self) -> Track | None:

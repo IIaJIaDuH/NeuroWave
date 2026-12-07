@@ -17,6 +17,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..audio.dsp_profiles import DspMode
 from ..dispatcher import CommandDispatcher
 from ..domain import Track
 
@@ -252,8 +253,8 @@ class PlayerViewModel:
         self._cmd("mode", lambda: self.player.set_dsp_mode(mode))
 
     def toggle_pure(self) -> None:
-        enhanced = getattr(self.player.dsp.status, "mode", None)
-        mode = "pure" if getattr(enhanced, "value", "pure") == "enhanced" else "enhanced"
+        current = getattr(self.player.dsp.status, "mode", None)
+        mode = "pure" if current is DspMode.ENHANCED else "enhanced"
         self.set_mode(mode)
 
     def set_output(self, output_id: str) -> None:

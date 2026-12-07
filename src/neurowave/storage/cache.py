@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .. import USER_AGENT
 from ..errors import CacheError
 
 INDEX_NAME = ".index.json"
@@ -370,7 +371,7 @@ def download_to_cache(
     """
     quota = cache.stats().quota_bytes
     limit = min(quota, MAX_TRACK_BYTES) if max_bytes is None else min(quota, max_bytes)
-    request = urllib.request.Request(url, headers={"User-Agent": "NeuroWave/0.1"})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     fd, tmp_name = cache.temp_file()
     try:
         with os.fdopen(fd, "wb") as handle:

@@ -28,7 +28,7 @@ from .audio.devices import (
     probe_sinks,
 )
 from .audio.dsp_graph import build_filter_graph, describe_profile
-from .audio.dsp_profiles import BUILTIN_PROFILES, DspError, get_profile, resolve_profile
+from .audio.dsp_profiles import BUILTIN_PROFILES, DspError, DspMode, get_profile, resolve_profile
 from .audio.profile_store import ProfileRegistry
 # Реэкспорт: `build_parser` и `_add_playback_options` остаются доступны из
 # `neurowave.cli`, как и до выделения модуля.
@@ -986,7 +986,7 @@ def _handle_key(player: PlayerService, key: str) -> bool:
     elif key == "-":
         player.set_volume(player.volume - 5)
     elif key in {"e", "effects"}:
-        mode = "pure" if player.dsp.status.mode.value == "enhanced" else "enhanced"
+        mode = "pure" if player.dsp.status.mode is DspMode.ENHANCED else "enhanced"
         status = player.set_dsp_mode(mode)
         print(f"Звук: {status.mode.value} · {status.name}", flush=True)
     elif key in {"s", "status"}:

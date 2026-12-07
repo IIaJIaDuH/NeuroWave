@@ -22,11 +22,12 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from .. import USER_AGENT as _PACKAGE_USER_AGENT
 from ..errors import ApiError, AuthError, NetworkError, TrackUnavailable
 from ..streams import valid_stream_url
 
 API_ROOT = "https://api.soundcloud.com"
-USER_AGENT = "NeuroWave/0.1 (+https://github.com/IIaJIaDuH/NeuroWave)"
+USER_AGENT = _PACKAGE_USER_AGENT
 PLAYABLE_ACCESS = "playable"
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 USER_TOKEN_PREFIX = "2-"

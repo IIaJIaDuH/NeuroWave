@@ -19,6 +19,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from .. import USER_AGENT as _PACKAGE_USER_AGENT
 from ..errors import ApiError, AuthError, NetworkError, SubscriptionRequired
 from .auth import SpotifyCredentials
 
@@ -28,7 +29,7 @@ REFRESH_HINT = (
     "Выполните вход заново: neurowave login --token <access token> "
     "--refresh-token <refresh token> --client-id <client_id>"
 )
-USER_AGENT = "NeuroWave/0.1 (+https://github.com/IIaJIaDuH/NeuroWave)"
+USER_AGENT = _PACKAGE_USER_AGENT
 PREMIUM_HINT = (
     "Spotify: управление воспроизведением требует Premium и активного устройства. "
     "Проверьте подписку и откройте приложение Spotify."
