@@ -202,3 +202,99 @@ def test_clamp_returns_copy_and_keeps_other_fields() -> None:
     assert prefs.width == 400
     assert result.section == "soundlab"
     assert result.maximized is True
+
+
+# --- UI-05 (Часть A): трей, мини-плеер, Now Playing ----------------------
+
+
+def test_new_fields_round_trip(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    original = UiPreferences(
+        close_to_tray=True,
+        mini_x=-120,
+        mini_y=40,
+        mini_pinned=True,
+        nowplaying_mode="album",
+    )
+    save_preferences(original, path)
+    assert load_preferences(path) == original
+
+
+def test_new_fields_have_safe_defaults() -> None:
+    prefs = UiPreferences()
+    assert prefs.close_to_tray is False
+    assert prefs.mini_x is None
+    assert prefs.mini_y is None
+    assert prefs.mini_pinned is False
+    assert prefs.nowplaying_mode == "minimal"
+
+
+@pytest.mark.parametrize("mode", ["minimal", "album", "spectrum", "franky"])
+def test_known_nowplaying_modes_are_accepted(tmp_path: Path, mode: str) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(json.dumps({"nowplaying_mode": mode}), encoding="utf-8")
+    assert load_preferences(path).nowplaying_mode == mode
+
+
+@pytest.mark.parametrize("value", ["karaoke", "", "ALBUM", 3, None, ["album"]])
+def test_foreign_nowplaying_mode_falls_back_to_minimal(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, value: object
+) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(json.dumps({"nowplaying_mode": value, "width": 1000}), encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        loaded = load_preferences(path)
+    assert loaded.nowplaying_mode == "minimal"
+    assert loaded.width == 1000
+    assert any("nowplaying_mode" in record.getMessage() for record in caplog.records)
+
+
+def test_new_fields_wrong_type_reset_only_that_field(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(
+        json.dumps(
+            {
+                "close_to_tray": "yes",
+                "mini_x": True,
+                "mini_y": 1.5,
+                "mini_pinned": 1,
+                "height": 700,
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_preferences(path)
+    assert loaded.close_to_tray is False
+    assert loaded.mini_x is None
+    assert loaded.mini_y is None
+    assert loaded.mini_pinned is False
+    assert loaded.height == 700
+
+
+def test_new_optional_fields_accept_null(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(json.dumps({"mini_x": None, "mini_y": 30}), encoding="utf-8")
+    loaded = load_preferences(path)
+    assert loaded.mini_x is None
+    assert loaded.mini_y == 30
+
+
+def test_reading_new_fields_never_rewrites_file(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    content = json.dumps(
+        {"close_to_tray": "bad", "nowplaying_mode": "karaoke", "future": [1]}
+    ).encode("utf-8")
+    path.write_bytes(content)
+    load_preferences(path)
+    assert path.read_bytes() == content
+
+
+def test_save_keeps_unknown_keys_next_to_new_fields(tmp_path: Path) -> None:
+    path = _state_file(tmp_path)
+    path.write_text(json.dumps({"future_key": "keep", "mini_pinned": False}), encoding="utf-8")
+    save_preferences(UiPreferences(mini_pinned=True, close_to_tray=True), path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["future_key"] == "keep"
+    assert raw["mini_pinned"] is True
+    assert raw["close_to_tray"] is True
+    assert raw["nowplaying_mode"] == "minimal"

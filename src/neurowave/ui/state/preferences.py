@@ -22,6 +22,9 @@ STATE_FILE_NAME = "ui-state.json"
 
 Screen = tuple[int, int, int, int]  # (x, y, ширина, высота) доступной области экрана
 
+#: Допустимые режимы раздела «Сейчас играет». Чужое значение в файле — ``minimal``.
+NOWPLAYING_MODES: tuple[str, ...] = ("minimal", "album", "spectrum", "franky")
+
 
 @dataclass
 class UiPreferences:
@@ -35,6 +38,13 @@ class UiPreferences:
     section: str = "home"
     #: None — решает ширина окна (узкое окно сворачивает панель).
     sidebar_collapsed: bool | None = None
+    #: Сворачивать в трей при закрытии окна (действует, только если трей доступен).
+    close_to_tray: bool = False
+    #: Положение мини-плеера; None — Qt выберет его сам.
+    mini_x: int | None = None
+    mini_y: int | None = None
+    mini_pinned: bool = False
+    nowplaying_mode: str = "minimal"
 
 
 def default_path() -> Path:
@@ -64,6 +74,10 @@ def _is_str(value: object) -> bool:
     return isinstance(value, str)
 
 
+def _is_nowplaying_mode(value: object) -> bool:
+    return isinstance(value, str) and value in NOWPLAYING_MODES
+
+
 # Проверка типа для каждого поля UiPreferences. Тест следит, что поля не пропущены.
 _CHECKS: dict[str, Callable[[object], bool]] = {
     "width": _is_int,
@@ -73,6 +87,11 @@ _CHECKS: dict[str, Callable[[object], bool]] = {
     "maximized": _is_bool,
     "section": _is_str,
     "sidebar_collapsed": _is_optional_bool,
+    "close_to_tray": _is_bool,
+    "mini_x": _is_optional_int,
+    "mini_y": _is_optional_int,
+    "mini_pinned": _is_bool,
+    "nowplaying_mode": _is_nowplaying_mode,
 }
 
 _OWN_KEYS = frozenset(f.name for f in fields(UiPreferences))
@@ -112,7 +131,10 @@ def load_preferences(path: Path | None = None) -> UiPreferences:
         if _CHECKS[name](value):
             values[name] = value
         else:
-            log.warning("Поле «%s» в файле состояния имеет неверный тип; взято значение по умолчанию", name)
+            log.warning(
+                "Поле «%s» в файле состояния имеет неверный тип или значение; взято значение по умолчанию",
+                name,
+            )
     return UiPreferences(**values)
 
 
