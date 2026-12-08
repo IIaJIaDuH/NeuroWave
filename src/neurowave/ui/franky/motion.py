@@ -33,7 +33,7 @@ EXPRESSIONS = {
     "blink": Expression("closed", "smile", _BLINK_TIME),
     "wink-left": Expression("wink-left", "smirk", 0.46, -1.8),
     "wink-right": Expression("wink-right", "smirk", 0.46, 1.8),
-    "smile": Expression(None, "smile", 1.25),
+    "smile": Expression(None, "smile", 1.25, 0.9),
     "smirk": Expression("neutral", "smirk", 1.25, -2.0),
     "grin": Expression(None, "grin", 1.25),
     "laugh": Expression("closed", "laugh", 1.10, 1.7),
@@ -62,6 +62,7 @@ class FrankyMotion:
         self._next_blink = self._blink_after(now)
         self._last_frame = now
         self._action: str | None = None
+        self._automatic_priority: int | None = None
         self._action_at = self._action_until = now
         self._last_audio = self._beat_at = -float("inf")
         self._bass = self._energy = self._baseline = 0.0
@@ -112,9 +113,24 @@ class FrankyMotion:
         """Replace the current cue. Use neutral to release an active cue."""
         if name == "neutral":
             self._action = None
+            self._automatic_priority = None
             return
         expression = EXPRESSIONS[name]
         self._start(now, name, expression.duration if duration is None else duration)
+
+    def express_automatically(self, now: float, name: str, priority: int) -> bool:
+        if self._action is not None and now < self._action_until:
+            active = self._automatic_priority
+            if active is None or active >= priority:
+                return False
+        self.express(now, name)
+        self._automatic_priority = priority
+        return True
+
+    def clear_automatic_expression(self) -> None:
+        if self._automatic_priority is not None:
+            self._action = None
+            self._automatic_priority = None
 
     def speak(self, now: float, duration: float) -> None:
         """Start timed mouth movement. Duration is in seconds."""
@@ -124,12 +140,14 @@ class FrankyMotion:
         if not isfinite(duration) or duration <= 0:
             raise ValueError("Franky cue duration must be positive and finite")
         self._action = name
+        self._automatic_priority = None
         self._action_at = now
         self._action_until = now + duration
 
     def _face(self, now: float) -> tuple[str, str, float, float]:
         if self._action is not None and now >= self._action_until:
             self._action = None
+            self._automatic_priority = None
 
         eyes_override = None
         mouth = "smile"

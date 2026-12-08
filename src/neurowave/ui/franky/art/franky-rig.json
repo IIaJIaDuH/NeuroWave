@@ -13,10 +13,20 @@
       "id": "torso",
       "src": "sprites/torso.webp",
       "x": 80,
-      "y": 770,
+      "y": 722,
       "width": 1254,
       "height": 975,
       "z": 0,
+      "parent": "stage"
+    },
+    {
+      "id": "collar-front",
+      "src": "sprites/collar-front.webp",
+      "x": 490,
+      "y": 846,
+      "width": 435,
+      "height": 166,
+      "z": 4,
       "parent": "stage"
     },
     {
@@ -35,7 +45,7 @@
       "x": 503,
       "y": 254,
       "width": 407,
-      "height": 660,
+      "height": 736,
       "z": 2,
       "parent": "head"
     },
@@ -263,7 +273,7 @@
       "id": "light-equalizer",
       "src": "sprites/light-equalizer.webp",
       "x": 612,
-      "y": 1151,
+      "y": 1103,
       "width": 199,
       "height": 149,
       "z": 10,

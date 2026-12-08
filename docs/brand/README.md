@@ -56,6 +56,7 @@
 - [BRAND-BOOK.md](BRAND-BOOK.md) — система бренда, типографика, палитра, тон.
 - [MASCOT-DESIGN-BRIEF.md](MASCOT-DESIGN-BRIEF.md) — подробное ТЗ художнику, иконка, список ассетов и ревью.
 - [BEAT-ANIMATION-SPEC.md](BEAT-ANIMATION-SPEC.md) — как заставить Franky качать головой под настоящий beat без задержки звука.
+- [FRANKY-REACTION-RULES.md](FRANKY-REACTION-RULES.md) — действующие правила мимики, приоритеты и подключение к виджету.
 - [FRANKY-PERSONALITY-BACKLOG.md](FRANKY-PERSONALITY-BACKLOG.md) — **отложенная задумка**: вкусы, сарказм, контекстные реплики, локальная память и опциональные LLM/TTS.
 - [DELIVERY.md](DELIVERY.md) — этапы, защита daily-driver и готовность к релизу.
 

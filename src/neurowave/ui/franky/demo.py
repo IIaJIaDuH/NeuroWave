@@ -9,6 +9,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .reactions import AnalysisFrame, ReactionEvent, ReactionKind
 from .widget import FrankyWidget
 
 _CUES = (
@@ -31,6 +33,14 @@ _CUES = (
     ("Возмущение", "annoyed"),
     ("Удивление", "surprise"),
 )
+_EVENTS = (
+    ("Новый трек", ReactionKind.TRACK_STARTED),
+    ("Тот же трек", ReactionKind.TRACK_STARTED),
+    ("Лайк подтверждён", ReactionKind.LIKED),
+    ("Музыкальное открытие", ReactionKind.DISCOVERY),
+    ("Шутка показана", ReactionKind.JOKE),
+    ("Воспроизведение не восстановилось", ReactionKind.PLAYBACK_FAILED),
+)
 
 
 class FrankyDemo(QWidget):
@@ -38,7 +48,9 @@ class FrankyDemo(QWidget):
         super().__init__()
         self.setWindowTitle("NeuroWave • DJ Franky")
         self.resize(640, 760)
-        self._franky = FrankyWidget(self)
+        self._franky = FrankyWidget(self, automatic_reactions=True)
+        self._generation = 0
+        self._track_key = 0
 
         self._bpm = QSpinBox()
         self._bpm.setRange(50, 200)
@@ -50,12 +62,28 @@ class FrankyDemo(QWidget):
         self._audio_enabled.toggled.connect(self._franky.set_playing)
         reduced = QCheckBox("Меньше движения")
         reduced.toggled.connect(self._franky.set_reduced_motion)
+        automatic = QCheckBox("Автоэмоции")
+        automatic.setChecked(True)
+        automatic.toggled.connect(self._franky.set_automatic_reactions)
 
         controls = QHBoxLayout()
         controls.addWidget(self._audio_enabled)
         controls.addWidget(self._bpm)
         controls.addStretch()
+        controls.addWidget(automatic)
         controls.addWidget(reduced)
+
+        self._events = QComboBox()
+        self._events.setAccessibleName("Событие плеера")
+        self._events.addItems([label for label, _ in _EVENTS])
+        dispatch = QPushButton("Подать событие")
+        dispatch.clicked.connect(self._send_event)
+        event_bar = QHBoxLayout()
+        event_bar.addWidget(self._events, 1)
+        event_bar.addWidget(dispatch)
+        self._reaction_status = QLabel()
+        self._reaction_status.setAccessibleName("Результат реакции")
+        self._reaction_status.setStyleSheet("font-size: 13px; font-weight: normal;")
 
         faces = QGridLayout()
         for index, (label, cue) in enumerate(_CUES):
@@ -73,6 +101,8 @@ class FrankyDemo(QWidget):
         layout.addWidget(QLabel("DJ FRANKY"))
         layout.addWidget(self._franky, 1)
         layout.addLayout(controls)
+        layout.addLayout(event_bar)
+        layout.addWidget(self._reaction_status)
         layout.addLayout(faces)
 
         self.setStyleSheet("""
@@ -101,6 +131,22 @@ class FrankyDemo(QWidget):
         else:
             self._timer.stop()
 
+    def _send_event(self) -> None:
+        selected = self._events.currentIndex()
+        _, kind = _EVENTS[selected]
+        track_key = None
+        if kind == ReactionKind.TRACK_STARTED:
+            if selected == 0:
+                self._track_key += 1
+            track_key = str(self._track_key)
+            self._generation += 1
+            self._franky.set_generation(self._generation)
+            self._audio_enabled.setChecked(True)
+        elif kind == ReactionKind.PLAYBACK_FAILED:
+            self._audio_enabled.setChecked(False)
+        cue = self._franky.react(ReactionEvent(kind, self._generation, monotonic(), track_key))
+        self._reaction_status.setText(f"Реакция · {cue}" if cue else "Событие пропущено")
+
     def _audio_frame(self) -> None:
         now = monotonic()
         beat = now >= self._next_beat
@@ -108,7 +154,9 @@ class FrankyDemo(QWidget):
             self._last_beat = now
             self._next_beat = now + 60 / self._bpm.value()
         pulse = exp(-(now - self._last_beat) / 0.12)
-        self._franky.feed_audio(0.08 + 0.86 * pulse, 0.19 + 0.63 * pulse, beat)
+        self._franky.feed_analysis(
+            AnalysisFrame(self._generation, now, 0.08 + 0.86 * pulse, 0.19 + 0.63 * pulse, beat)
+        )
 
 
 def main() -> int:
