@@ -1,4 +1,4 @@
-"""Верхняя панель (#Topbar): знак, поиск-заглушка, выход и режим, настройки."""
+"""Верхняя панель (#Topbar): знак, поиск, выход и режим, настройки."""
 
 from __future__ import annotations
 
@@ -11,13 +11,17 @@ from ..theme import DEEP_SPACE
 from ..viewmodel import UiState
 from .elided import ElidedLabel
 
-SEARCH_STUB = "Поиск — в UI-02"
+SEARCH_HINT = "Поиск треков, исполнителей, альбомов"
 
 
 class Topbar(QWidget):
     HEIGHT = 56
 
-    def __init__(self, on_settings: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        on_settings: Callable[[], None],
+        on_search: Callable[[str], None] | None = None,
+    ) -> None:
         super().__init__()
         self.setObjectName("Topbar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -32,10 +36,12 @@ class Topbar(QWidget):
         layout.addWidget(brand)
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText(SEARCH_STUB)
-        self.search.setToolTip(SEARCH_STUB)
+        self.search.setPlaceholderText(SEARCH_HINT)
+        self.search.setToolTip(SEARCH_HINT)
         self.search.setAccessibleName("Поиск")
-        self.search.setEnabled(False)
+        self.search.setClearButtonEnabled(True)
+        if on_search is not None:
+            self.search.textChanged.connect(on_search)
         self.search.setMaximumWidth(420)
         self.search.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout.addWidget(self.search, 1)
@@ -55,6 +61,7 @@ class Topbar(QWidget):
         self.settings_button = QPushButton("⚙")
         self.settings_button.setAccessibleName("Настройки")
         self.settings_button.setToolTip("Настройки")
+        self.settings_button.setObjectName("IconButton")
         self.settings_button.setFixedSize(36, 36)
         self.settings_button.clicked.connect(lambda: on_settings())
         layout.addWidget(self.settings_button)

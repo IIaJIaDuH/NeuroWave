@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 TITLE = "NeuroWave"
 REFRESH_MS = 200
+DRAIN_MS = 50
 MIN_WIDTH = 900
 MIN_HEIGHT = 600
 COLLAPSE_BELOW = 1100
@@ -40,6 +41,23 @@ EXTRA_QSS = (
     f"border-radius: {DEEP_SPACE.radius_button}px; font-size: 22px; }}\n"
     "#Transparent, QCheckBox, QSlider { background: transparent; }\n"
     f"#Separator {{ background-color: {DEEP_SPACE.border}; border: none; }}\n"
+    f"QLineEdit {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+    f"border-radius: {DEEP_SPACE.radius_button}px; padding: 6px 10px; }}\n"
+    f"QLineEdit:focus {{ border: 2px solid {DEEP_SPACE.cyan}; }}\n"
+    f"QTableView#TrackTable, QListWidget#RefList, QListWidget#QueueList {{ background-color: {DEEP_SPACE.midnight}; "
+    f"border: none; outline: none; selection-background-color: {DEEP_SPACE.hover}; "
+    f"selection-color: {DEEP_SPACE.mint}; }}\n"
+    f"QTableView#TrackTable::item, QListWidget#RefList::item, QListWidget#QueueList::item {{ padding: 6px 8px; }}\n"
+    f"QHeaderView::section {{ background-color: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; border: none; "
+    f"border-bottom: 1px solid {DEEP_SPACE.border}; padding: 6px 8px; }}\n"
+    f"QTabWidget::pane {{ border: none; }}\n"
+    f"QTabBar::tab {{ background: transparent; color: {DEEP_SPACE.muted}; padding: 8px 16px; border: none; }}\n"
+    f"QTabBar::tab:selected {{ color: {DEEP_SPACE.mint}; border-bottom: 2px solid {DEEP_SPACE.mint}; }}\n"
+    f"QTabBar::tab:disabled {{ color: {DEEP_SPACE.border}; }}\n"
+    f"QMenu {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; }}\n"
+    f"QMenu::item {{ padding: 6px 20px; }}\n"
+    f"QMenu::item:selected {{ background-color: {DEEP_SPACE.hover}; }}\n"
+    f"QMenu::item:disabled {{ color: {DEEP_SPACE.muted}; }}\n"
     # Дорожка ползунков: по умолчанию тёмная линия на тёмном фоне не видна.
     f"QSlider::groove:horizontal {{ height: 4px; background: {DEEP_SPACE.border}; border-radius: 2px; }}\n"
     f"QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.cyan}; border-radius: 2px; }}\n"
@@ -122,9 +140,15 @@ def _build_window(
     from .components.player_bar import PlayerBar
     from .components.sidebar import Sidebar
     from .components.topbar import Topbar
+    from .pages.common import MusicPage
     from .pages.home import HomePage
+    from .pages.library import LibraryPage
     from .pages.placeholder import placeholder_page
+    from .pages.playlists import PlaylistsPage
+    from .pages.queue import QueuePage
+    from .pages.search import SearchPage
     from .pages.soundlab import soundlab_page
+    from .pages.wave import WavePage
 
     owns_loader = loader is None
     page_loader: Loader = loader if loader is not None else _Loader()
@@ -166,7 +190,8 @@ def _build_window(
         snap = vm.snapshot()
         player_bar.update_state(snap)
         topbar.update_state(snap)
-        home.update_state(snap)
+        for page in music.values():
+            page.update_state(snap)
         events = vm.drain()
         normal = ""
         cleared = False
@@ -213,25 +238,65 @@ def _build_window(
 
     pages = QStackedWidget()
     page_index: dict[str, int] = {}
-    home = HomePage(vm, guarded)
+    home = HomePage(vm, guarded, catalog, page_loader)
+    wave = WavePage(vm, guarded, catalog, page_loader)
+    playlists = PlaylistsPage(vm, guarded, catalog, page_loader)
+    search = SearchPage(vm, guarded, catalog, page_loader, open_playlist=lambda ref: open_playlist(ref))
+    library = LibraryPage(vm, guarded, catalog, page_loader)
+    queue_page = QueuePage(vm, guarded)
+    # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
+    music: dict[str, MusicPage] = {
+        "home": home,
+        "wave": wave,
+        "search": search,
+        "library": library,
+        "playlists": playlists,
+        "queue": queue_page,
+    }
 
     def go(section_id: str) -> None:
         item = section(section_id)
         current["section"] = item.id
         pages.setCurrentIndex(page_index[item.id])
+        queue_page.active = item.id == "queue"
+        page = music.get(item.id)
+        if page is not None:
+            page.on_show()
+
+    def open_playlist(ref: Any) -> None:
+        sidebar.select("playlists")
+        playlists.open_ref(ref)
+
+    def drain_pages() -> None:
+        # Результаты фоновых загрузок приходят сюда из очереди загрузчика, не из потоков.
+        for result in page_loader.drain():
+            for page in music.values():
+                if page.handles(result.key):
+                    page.apply(result)
 
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
     for item in SECTIONS:
-        if item.id == HOME:
-            widget = home.widget
+        if item.id in music:
+            widget = music[item.id].widget
         elif item.id == "soundlab":
             widget = soundlab_page(open_lab)
         else:
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
     player_bar = PlayerBar(vm, guarded)
-    topbar = Topbar(lambda: sidebar.select("settings"))
+    topbar = Topbar(lambda: sidebar.select("settings"), on_search=lambda text: topbar_search(text))
+    search.on_query_changed = lambda text: mirror_to_topbar(text)
+
+    def topbar_search(text: str) -> None:
+        # Ввод в верхней панели открывает «Поиск» и передаёт текст странице.
+        search.set_query(text)
+        if text.strip() and current["section"] != "search":
+            sidebar.select("search")
+
+    def mirror_to_topbar(text: str) -> None:
+        if topbar.search.text() != text:
+            topbar.search.setText(text)
 
     central = QWidget()
     outer = QVBoxLayout(central)
@@ -322,9 +387,9 @@ def _build_window(
         guarded("Пауза", vm.toggle)
 
     def focus_search() -> None:
-        # В UI-01 поле поиска выключено: фокус ему не передаётся.
-        if topbar.search.isEnabled():
-            topbar.search.setFocus()
+        # Ctrl+F открывает «Поиск» и ставит фокус в поле страницы.
+        sidebar.select("search")
+        search.focus()
 
     space = QShortcut(QKeySequence(Qt.Key.Key_Space), window)
     space.setContext(Qt.ShortcutContext.WindowShortcut)
@@ -336,6 +401,9 @@ def _build_window(
     timer = QTimer(window)
     timer.timeout.connect(refresh)
     timer.start(REFRESH_MS)
+    drain_timer = QTimer(window)
+    drain_timer.timeout.connect(drain_pages)
+    drain_timer.start(DRAIN_MS)
     output_timer = QTimer(window)
     output_timer.timeout.connect(load_outputs)
     output_timer.start(5000)
@@ -347,6 +415,8 @@ def _build_window(
     window._viewmodel = vm  # type: ignore[attr-defined]
     window._catalog = catalog  # type: ignore[attr-defined]
     window._loader = page_loader  # type: ignore[attr-defined]
+    window._music_pages = music  # type: ignore[attr-defined]
+    window._drain_pages = drain_pages  # type: ignore[attr-defined]
     window._sidebar = sidebar  # type: ignore[attr-defined]
     window._pages = pages  # type: ignore[attr-defined]
     window._nav_buttons = sidebar.buttons  # type: ignore[attr-defined]

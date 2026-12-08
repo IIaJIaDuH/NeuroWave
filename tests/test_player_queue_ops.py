@@ -264,3 +264,36 @@ def test_play_at_and_remove_at_from_two_threads() -> None:
             assert current is not None and current.key == view.items[view.position].key
     finally:
         service.close()
+
+
+def test_queue_snapshot_does_not_wait_for_busy_player(svc: PlayerService) -> None:
+    """GUI зовёт снимок по таймеру: занятый замок (сеть в команде) не вешает окно."""
+    fresh = svc.queue_snapshot()
+    held = threading.Event()
+    release = threading.Event()
+
+    def busy() -> None:
+        with svc._lock:
+            held.set()
+            release.wait(5)
+
+    worker = threading.Thread(target=busy)
+    worker.start()
+    try:
+        assert held.wait(5)
+        result: list[QueueView] = []
+        reader = threading.Thread(target=lambda: result.append(svc.queue_snapshot()))
+        reader.start()
+        reader.join(1)
+        assert not reader.is_alive(), "снимок очереди ждал замок плеера"
+        assert result == [fresh]
+    finally:
+        release.set()
+        worker.join(5)
+
+
+def test_queue_snapshot_is_fresh_when_player_is_free(svc: PlayerService) -> None:
+    svc.queue_snapshot()
+    svc.clear_upcoming()
+    view = svc.queue_snapshot()
+    assert len(view.items) == view.position + 1

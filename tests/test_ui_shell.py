@@ -133,7 +133,7 @@ def test_navigation_between_sections(env) -> None:
     window = build()
     assert "Волна ещё не запущена" in _visible_page_text(window)
     window._nav_buttons["search"].click()
-    assert "UI-02" in _visible_page_text(window)
+    assert "Каталог недоступен" in _visible_page_text(window)
     window._nav_buttons["home"].click()
     assert "ТВОЯ ВОЛНА. ТВОЙ БИТ." in _visible_page_text(window)
     window._topbar.settings_button.click()
@@ -142,16 +142,16 @@ def test_navigation_between_sections(env) -> None:
     assert window._nav_buttons["settings"].isChecked()
 
 
-def test_search_stub_is_disabled_and_ctrl_f_is_safe(env) -> None:
+def test_topbar_search_is_enabled_and_has_no_stage_stub(env) -> None:
     build, *_ = env
     window = build()
     search = window._topbar.search
-    assert search.isEnabled() is False
-    assert "UI-02" in search.placeholderText()
-    assert "UI-02" in search.toolTip()
+    assert search.isEnabled() is True
+    assert "UI-02" not in search.placeholderText()
+    assert "UI-02" not in search.toolTip()
 
 
-@pytest.mark.parametrize(("saved", "expected"), [("soundlab", 7), ("nonsense", 0), ("settings", 0)])
+@pytest.mark.parametrize(("saved", "expected"), [("soundlab", 8), ("nonsense", 0), ("settings", 0)])
 def test_section_is_restored(env, saved: str, expected: int) -> None:
     build, *_ = env
     window = build(UiPreferences(section=saved))

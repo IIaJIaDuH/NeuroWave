@@ -53,6 +53,12 @@ class CatalogGateway:
         if not self.supports(capability):
             raise CapabilityMissing(message)
 
+    def wave_source(self) -> str:
+        """Название источника «Моей волны»; без нужных возможностей — ``CapabilityMissing``."""
+        if not (self.supports(Capability.PERSONAL_RADIO) or self.supports(Capability.SHUFFLE_LIBRARY)):
+            raise CapabilityMissing(f"«{self.provider_title()}» не даёт персональный поток")
+        return self.provider_title()
+
     # --- данные -------------------------------------------------------
     def recent(self, limit: int = 20) -> list[Track]:
         """Недавно слушали: локальная история, без сети."""

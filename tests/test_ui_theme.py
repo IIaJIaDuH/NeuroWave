@@ -32,6 +32,7 @@ COLOR_FIELDS = (
     "error",
     "border",
     "hover",
+    "disabled",
 )
 
 # Пары, которые реально используются в интерфейсе (текст на фоне).
@@ -120,3 +121,18 @@ def test_stylesheet_uses_custom_tokens() -> None:
     custom = Tokens(mint="#00FF88")
     assert "#00FF88" in build_stylesheet(custom)
     assert "#00FF88" not in build_stylesheet()
+
+
+def test_disabled_text_is_distinct_but_readable() -> None:
+    """Выключенная кнопка отличима от активной и всё ещё читается (UI-02)."""
+    sheet = build_stylesheet()
+    assert f"QPushButton:disabled {{ color: {DEEP_SPACE.disabled}" in sheet
+    assert contrast_ratio(DEEP_SPACE.disabled, DEEP_SPACE.midnight) >= 3.0
+    assert contrast_ratio(DEEP_SPACE.ivory, DEEP_SPACE.disabled) >= 2.0
+    assert contrast_ratio(DEEP_SPACE.muted, DEEP_SPACE.disabled) >= 1.5
+
+
+def test_plain_buttons_have_secondary_style() -> None:
+    sheet = build_stylesheet()
+    assert "QPushButton { " in sheet
+    assert "QPushButton:hover" in sheet

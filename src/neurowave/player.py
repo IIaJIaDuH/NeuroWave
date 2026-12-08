@@ -139,6 +139,7 @@ class PlayerService:
         # Автопереход идёт из потока аудиособытий, а команды — из CLI/MPRIS.
         # Старт трека должен выполняться целиком, иначе события перепутаются.
         self._lock = threading.RLock()
+        self._queue_view: QueueView | None = None
         self._current_history_id: int | None = None
         self._current_quality: Quality | None = None
         self._current_from_cache = False
@@ -291,13 +292,29 @@ class PlayerService:
         """Удалить все треки после текущего; возвращает их число."""
         return self.queue.clear_upcoming()
 
-    @serialized
     def queue_snapshot(self) -> QueueView:
-        return QueueView(
-            items=self.queue.items,
-            position=self.queue.position,
-            wave_active=self.wave_active,
-        )
+        """Снимок очереди для GUI: не ждёт замок плеера.
+
+        Окно зовёт его по таймеру из GUI-потока, а команда под замком может
+        ждать сеть (разрешение потока). Если замок занят, отдаём последний
+        согласованный снимок: устаревший вид безопасен, потому что каждая
+        операция над позицией сверяет ``expected_key``.
+        """
+        if not self._lock.acquire(blocking=False):
+            cached = self._queue_view
+            if cached is not None:
+                return cached
+            return QueueView(self.queue.items, self.queue.position, self.wave_active)
+        try:
+            view = QueueView(
+                items=self.queue.items,
+                position=self.queue.position,
+                wave_active=self.wave_active,
+            )
+            self._queue_view = view
+            return view
+        finally:
+            self._lock.release()
 
     def _check_queue_slot(self, position: int, expected_key: str) -> None:
         """Отклонить операцию, если на позиции уже другой трек (устаревший снимок)."""

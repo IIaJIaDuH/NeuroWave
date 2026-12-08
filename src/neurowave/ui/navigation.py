@@ -19,17 +19,23 @@ HOME = "home"
 
 SECTIONS: tuple[Section, ...] = (
     Section("home", "Главная", "music", "⌂", True),
-    Section("wave", "Моя волна", "music", "≈", False, "UI-02"),
-    Section("search", "Поиск", "music", "⌕", False, "UI-02"),
-    Section("library", "Медиатека", "music", "▤", False, "UI-02"),
-    Section("favorites", "Избранное", "music", "♥", False, "UI-02"),
-    Section("playlists", "Плейлисты", "music", "☰", False, "UI-02"),
-    Section("podcasts", "Подкасты", "music", "◉", False, "UI-02"),
+    Section("wave", "Моя волна", "music", "≈", True),
+    Section("search", "Поиск", "music", "⌕", True),
+    Section("library", "Медиатека", "music", "▤", True),
+    Section("favorites", "Избранное", "music", "♥", False, "UI-02c"),
+    Section("playlists", "Плейлисты", "music", "☰", True),
+    Section("queue", "Очередь", "music", "≡", True),
+    Section("podcasts", "Подкасты", "music", "◉", False, "после беты"),
     Section("soundlab", "Sound Lab", "tools", "♬", True),
     Section("usb", "USB Mixtape", "tools", "⏏", False, "UI-06"),
     Section("franky", "DJ Franky", "tools", "☺", False, "UI-08"),
     Section("settings", "Настройки", "tools", "⚙", False, "UI-09"),
 )
+
+def stage_text(item: Section) -> str:
+    """«на этапе UI-09» или «после беты»: для подсказок и заглушек."""
+    return f"на этапе {item.stage}" if item.stage.startswith("UI") else item.stage
+
 
 _BY_ID = {item.id: item for item in SECTIONS}
 

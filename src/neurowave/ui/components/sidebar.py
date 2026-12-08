@@ -7,7 +7,7 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QButtonGroup, QFrame, QPushButton, QVBoxLayout, QWidget
 
-from ..navigation import SECTIONS, Section
+from ..navigation import SECTIONS, Section, stage_text
 
 EXPANDED_WIDTH = 220
 COLLAPSED_WIDTH = 64
@@ -70,5 +70,5 @@ class Sidebar(QWidget):
             button.setStyleSheet("text-align: center; padding: 8px 0;")
         else:
             button.setText(f"{item.icon}  {item.title}")
-            button.setToolTip("" if item.ready else f"{item.title} — появится на этапе {item.stage}")
+            button.setToolTip("" if item.ready else f"{item.title} — появится {stage_text(item)}")
             button.setStyleSheet("")

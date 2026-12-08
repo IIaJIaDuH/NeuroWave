@@ -27,6 +27,7 @@ class Tokens:
     error: str = "#F87171"      # ошибки
     border: str = "#263344"     # разделители
     hover: str = "#1C2938"      # hover
+    disabled: str = "#6B7787"   # текст выключенных элементов (отличим от muted)
     radius_card: int = 12
     radius_button: int = 8
     space: tuple[int, ...] = (4, 8, 12, 16, 24, 32)
@@ -86,12 +87,21 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
         ("#NavButton:hover", f"background-color: {t.hover};"),
         ("#NavButton:checked", f"color: {t.mint}; background-color: {t.hover}; font-weight: bold;"),
         (
+            "QPushButton",
+            f"background-color: {t.panel}; color: {t.ivory}; border: 1px solid {t.border}; "
+            f"border-radius: {t.radius_button}px; padding: 6px 12px;",
+        ),
+        ("QPushButton:hover", f"background-color: {t.hover};"),
+        # Квадратные кнопки-иконки (⚙, транспорт): отступы съели бы глиф.
+        ("#IconButton", "padding: 0px;"),
+        (
             "#PrimaryButton",
             f"background-color: {t.mint}; color: {t.midnight}; border: none; "
             f"border-radius: {t.radius_button}px; padding: 8px 16px; font-weight: bold;",
         ),
         ("#PrimaryButton:disabled", f"background-color: {t.hover}; color: {t.muted};"),
-        ("QPushButton:disabled, #NavButton:disabled", f"color: {t.muted};"),
+        ("QPushButton:disabled", f"color: {t.disabled}; border-style: dashed;"),
+        ("#NavButton:disabled", f"color: {t.disabled};"),
         # Фокус явный: рамка cyan (DESIGN-SYSTEM). Id-селекторы идут отдельно,
         # потому что их border из базового правила перебил бы общий селектор.
         ("QPushButton:focus, #NavButton:focus, #PrimaryButton:focus", f"border: 2px solid {t.cyan};"),
