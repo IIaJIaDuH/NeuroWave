@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from neurowave.config import Settings
-from neurowave.errors import NeuroWaveError
+from neurowave.errors import ConfigError, NeuroWaveError
 
 #: Ключи настроек, которые можно менять со страницы.
 EDITABLE: frozenset[str] = frozenset(
@@ -59,26 +59,53 @@ def validate_change(settings: Settings, key: str, value: Any) -> tuple[bool, str
     Отрицательные квота и срок отклоняются явно: ``from_dict`` молча
     приводит их к нулю, а пользователь должен увидеть ошибку.
     """
+    name = label(key)
     if key not in EDITABLE:
         if key in Settings.__dataclass_fields__:
-            return False, f"Настройку «{key}» нельзя изменить на этой странице."
-        return False, f"Неизвестная настройка «{key}»."
+            return False, f"Настройку «{name}» нельзя изменить на этой странице."
+        return False, f"Неизвестная настройка «{name}»."
 
     data = settings.to_dict()
     data[key] = value
     try:
         candidate = Settings.from_dict(data)
-    except NeuroWaveError as exc:
-        return False, str(exc)
-    except (TypeError, ValueError):
-        return False, f"Некорректное значение настройки «{key}»."
+    except (NeuroWaveError, TypeError, ValueError):
+        # Текст ядра называет внутренний ключ; пользователю — подпись поля.
+        return False, f"Некорректное значение: «{name}»."
 
     # from_dict принимает отрицательные числа, а свойства кеша молча считают их нулём.
     if key == "cache_quota_gb" and candidate.cache_quota_gb < 0:
-        return False, "Некорректное значение настройки «cache_quota_gb»: квота не может быть отрицательной."
+        return False, f"Некорректное значение: «{name}» не может быть отрицательной."
     if key == "cache_ttl_days" and candidate.cache_ttl_days < 0:
-        return False, "Некорректное значение настройки «cache_ttl_days»: срок не может быть отрицательным."
+        return False, f"Некорректное значение: «{name}» не может быть отрицательным."
     return True, ""
+
+
+#: Подписи полей для сообщений: внутренние ключи пользователю не показываем.
+LABELS = {
+    "reduced_motion": "Меньше анимации",
+    "autoplay_wave_feedback": "Отзывы волне",
+    "local_music_dir": "Папка локальной музыки",
+    "cache_quota_gb": "Квота кеша",
+    "cache_ttl_days": "Срок хранения кеша",
+}
+
+
+def label(key: str) -> str:
+    """Подпись настройки для пользователя; без подписи — «эта настройка»."""
+    return LABELS.get(key, "эта настройка")
+
+
+def save_error_text(exc: BaseException, home: str | None = None) -> str:
+    """Безопасный текст ошибки записи настроек для страницы.
+
+    Тексты ``ConfigError`` пишет само ядро (без путей и содержимого файла);
+    о любом другом исключении (``OSError`` с путём, неожиданный сбой) говорим
+    только общей фразой: его текст не показывается.
+    """
+    if isinstance(exc, ConfigError):
+        return sanitize(str(exc), home)
+    return "Не удалось записать файл настроек."
 
 
 def doctor_rows(checks: Iterable[Any], home: str | None = None) -> list[DiagRow]:

@@ -13,14 +13,14 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Protocol, TypeVar
+from typing import Any, Callable, Iterable, Mapping, Protocol, TypeVar
 
 from .audio.backend import AudioBackend
 from .audio.dsp_controller import DspController, DspStatus
 from .audio.devices import AudioOutput
 from .audio.dsp_profiles import AudioProfile, resolve_profile
 from .audio.profile_store import ProfileRegistry
-from .config import SAFE_VOLUME, Settings
+from .config import SAFE_VOLUME, Settings, checked_update
 from .domain import Quality, StreamInfo, Track
 from .events import (
     CacheHit,
@@ -336,6 +336,18 @@ class PlayerService:
         else:
             raise PlayerError(f"Пауза недоступна в состоянии {self.state.status.value}")
         return self.state.status
+
+    @serialized
+    def update_settings(self, changes: Mapping[str, Any]) -> Settings:
+        """Применить изменённые настройки страницы «Настройки».
+
+        Только ключи ``UPDATABLE_SETTINGS``; всё проверяется на копии, и при
+        любой ошибке (``ConfigError``) не применяется ничего.
+        """
+        candidate = checked_update(self.settings, changes)
+        for key in changes:
+            setattr(self.settings, key, getattr(candidate, key))
+        return self.settings
 
     @serialized
     def set_volume(self, volume: int) -> int:

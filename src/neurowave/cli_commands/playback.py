@@ -172,7 +172,8 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
     mpris = _start_mpris(player) if getattr(args, "mpris", False) else None
     try:
         try:
-            return run_window(player, catalog)
+            # Окно пишет настройки сразу после подтверждённого изменения (строго: битый файл не трогает).
+            return run_window(player, catalog, save_settings=lambda: ctx.save_settings(strict=True))
         except UiUnavailable as exc:
             print(f"Окно недоступно: {exc}", file=sys.stderr)
             return 1

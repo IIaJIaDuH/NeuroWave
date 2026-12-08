@@ -10,6 +10,7 @@ import pytest
 from neurowave.cli_commands.doctor import DoctorCheck
 from neurowave.config import Settings
 from neurowave.ui.data.settings_model import (
+    label,
     EDITABLE,
     DiagRow,
     diagnostic_report,
@@ -85,7 +86,8 @@ def test_invalid_values_rejected_with_russian_message(key: str, value: object) -
     ok, message = validate_change(_settings(), key, value)
     assert ok is False
     assert message
-    assert key in message
+    assert label(key) in message
+    assert key not in message  # внутренний ключ пользователю не показываем
     # Без трассировки: сообщение — одна строка текста, не traceback.
     assert "Traceback" not in message
     assert "\n" not in message
@@ -96,20 +98,20 @@ def test_negative_range_rejected(key: str) -> None:
     value: object = -1 if key == "cache_ttl_days" else -0.5
     ok, message = validate_change(_settings(), key, value)
     assert ok is False
-    assert key in message
+    assert key not in message
 
 
 def test_unknown_key_rejected() -> None:
     ok, message = validate_change(_settings(), "no_such_setting", 1)
     assert ok is False
-    assert "no_such_setting" in message
+    assert "no_such_setting" not in message
 
 
 @pytest.mark.parametrize("key", ["volume", "provider", "audio_backend", "boost_verified", "ai_enabled"])
 def test_known_but_not_editable_key_rejected(key: str) -> None:
     ok, message = validate_change(_settings(), key, 1)
     assert ok is False
-    assert key in message
+    assert key not in message
 
 
 def test_validate_does_not_mutate_settings() -> None:

@@ -250,6 +250,39 @@ class Settings:
         return settings
 
 
+#: Поля, которые окно меняет через ``PlayerService.update_settings``. Список
+#: намеренно свой: ядро не импортирует ``ui``; тест следит за совпадением с
+#: ``ui.data.settings_model.EDITABLE``.
+UPDATABLE_SETTINGS: frozenset[str] = frozenset(
+    {"reduced_motion", "autoplay_wave_feedback", "local_music_dir", "cache_quota_gb", "cache_ttl_days"}
+)
+
+
+def checked_update(settings: Settings, changes: Mapping[str, Any]) -> Settings:
+    """Проверить набор изменений на копии и вернуть копию с ними; ``settings`` не меняется.
+
+    Бросает :class:`ConfigError` с русским текстом: неизвестный или нередактируемый
+    ключ, значение, которое не принимает ``Settings.from_dict``, отрицательные
+    квота и срок кеша (``from_dict`` молча приводит их к нулю).
+    """
+    for key in changes:
+        if key not in UPDATABLE_SETTINGS:
+            raise ConfigError(f"Настройку «{key}» нельзя изменить.")
+    data = settings.to_dict()
+    data.update(changes)
+    try:
+        candidate = Settings.from_dict(data)
+    except ConfigError:
+        raise
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ConfigError("Некорректное значение настройки.") from exc
+    if candidate.cache_quota_gb < 0:
+        raise _bad_setting("cache_quota_gb", candidate.cache_quota_gb, "неотрицательное число гигабайт")
+    if candidate.cache_ttl_days < 0:
+        raise _bad_setting("cache_ttl_days", candidate.cache_ttl_days, "неотрицательное число дней")
+    return candidate
+
+
 class ConfigStore:
     """Чтение и запись ``config.json`` без частично записанных файлов."""
 
@@ -278,7 +311,9 @@ class ConfigStore:
         self._paths.ensure()
         atomic_write_json(self._paths.settings_file, settings.to_dict())
 
-    def save_changes(self, settings: Settings, baseline: Mapping[str, Any]) -> dict[str, Any]:
+    def save_changes(
+        self, settings: Settings, baseline: Mapping[str, Any], *, strict: bool = False
+    ) -> dict[str, Any]:
         """Записать только поля, изменённые относительно ``baseline``.
 
         Долгая сессия держит снимок настроек с момента старта. Если записать
@@ -286,6 +321,10 @@ class ConfigStore:
         (``neurowave sound --profile``, ``output --set``) или руками в файле,
         молча откатится. Поэтому файл перечитывается, поверх кладутся только
         собственные изменения сессии. Возвращает новый ``baseline``.
+
+        ``strict`` (запись из окна): файл, который есть, но не читается или не
+        объект JSON, не заменяется молча — :class:`ConfigError`, файл не тронут.
+        Без ``strict`` (CLI) битый файл по-прежнему заменяется целиком.
         """
         current = settings.to_dict()
         changed = {key: value for key, value in current.items() if baseline.get(key) != value}
@@ -293,12 +332,22 @@ class ConfigStore:
             return current
         on_disk: dict[str, Any] = {}
         file = self._paths.settings_file
+        unreadable = False
         try:
             raw = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
             if isinstance(raw, dict):
                 on_disk = raw
+            else:
+                unreadable = True
         except (OSError, json.JSONDecodeError):
-            on_disk = {}  # битый файл заменяем целиком: читать из него нечего
+            unreadable = True
+        if unreadable and strict:
+            # Текст исключения и путь не включаем: в них бывает содержимое файла и имя пользователя.
+            raise ConfigError(
+                "Файл настроек повреждён и не будет перезаписан: исправьте или удалите config.json. "
+                "Изменение действует до выхода из программы."
+            )
+        # Без strict битый файл заменяем целиком: читать из него нечего.
         try:
             merged = Settings.from_dict({**on_disk, **changed})
         except (ConfigError, TypeError, ValueError, OverflowError):

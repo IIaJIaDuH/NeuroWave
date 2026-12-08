@@ -70,9 +70,10 @@ class Context:
     def __exit__(self, exc_type, exc, tb) -> None:
         self.close()
 
-    def save_settings(self) -> None:
+    def save_settings(self, *, strict: bool = False) -> None:
+        """Записать изменения сессии; ``strict`` — окно, не заменяет нечитаемый файл молча."""
         self.settings_baseline = ConfigStore(self.paths).save_changes(
-            self.settings, self.settings_baseline
+            self.settings, self.settings_baseline, strict=strict
         )
 
     @property

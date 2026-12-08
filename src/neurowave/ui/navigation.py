@@ -30,7 +30,7 @@ SECTIONS: tuple[Section, ...] = (
     Section("soundlab", "Sound Lab", "tools", "♬", True),
     Section("usb", "USB Mixtape", "tools", "⏏", False, "UI-06"),
     Section("franky", "DJ Franky", "tools", "☺", False, "UI-08"),
-    Section("settings", "Настройки", "tools", "⚙", False, "UI-09"),
+    Section("settings", "Настройки", "tools", "⚙", True),
 )
 
 def stage_text(item: Section) -> str:

@@ -11,7 +11,7 @@ All stages proposed; stabilization-first, no runtime until gates passed. P0/P1 h
 | UI-06 | USB wizard | no-clobber, dry-run, unplug/ENOSPC |
 | UI-07 | isolated PCM/FFT + Franky motion | real signal, perf and latency |
 | UI-08 | rules/persona, local taste, optional LLM/TTS | off by default, privacy, cooldown |
-| UI-09 | polish/accessibility/packaging | real Mint smoke, licenses, regression |
+| UI-09 | polish/accessibility/packaging | real Mint smoke, licenses, regression — settings/diagnostics page **done in code** ([UI-09a](../plans/UI-09a-settings.md)); the rest NOT STARTED |
 
 ## Definition of Done per PR
 - [ ] scope and exact base/head SHA documented; no unrelated changes.

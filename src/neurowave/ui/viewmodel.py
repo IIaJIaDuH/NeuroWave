@@ -16,10 +16,11 @@ import queue
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from ..audio.dsp_profiles import AudioProfile, DspMode
 from ..dispatcher import Command, CommandDispatcher
+from ..config import Settings
 from ..domain import Track
 from ..errors import NeuroWaveError
 from ..events import PlayerEvent, parse_event
@@ -130,9 +131,12 @@ _COMMAND_ERROR_TITLES = {
     "remove-at": "не удалось удалить трек из очереди",
     "move": "не удалось переставить трек в очереди",
     "clear-upcoming": "не удалось очистить очередь",
+    "settings": "не удалось сохранить настройку",
 }
-#: Команды Sound Lab: их успех окно показывает только по `command_done` с id.
-_TRACKED_DONE = frozenset({"profile", "apply-profile", "preview-profile", "save-profile", "delete-profile", "mode"})
+#: Команды Sound Lab и настроек: их успех окно показывает только по `command_done` с id.
+_TRACKED_DONE = frozenset(
+    {"profile", "apply-profile", "preview-profile", "save-profile", "delete-profile", "mode", "settings"}
+)
 _DEFAULT_COMMAND_ERROR = "не удалось выполнить команду"
 _ERROR_TEXT_LIMIT = 300
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -544,6 +548,15 @@ class PlayerViewModel:
 
     def delete_profile(self, profile_id: str) -> int:
         return self._cmd("delete-profile", lambda: self.player.delete_profile(profile_id))
+
+    def settings_snapshot(self) -> Settings:
+        """Копия настроек для страницы: изменения идут только через :meth:`update_settings`."""
+        return Settings.from_dict(self.player.settings.to_dict())
+
+    def update_settings(self, changes: Mapping[str, Any]) -> int:
+        """Изменить настройки страницы; успех подтверждает `command_done` с этим id."""
+        items = dict(changes)
+        return self._cmd("settings", lambda: self.player.update_settings(items))
 
     def set_mode(self, mode: str) -> int:
         return self._cmd("mode", lambda: self.player.set_dsp_mode(mode))

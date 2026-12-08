@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import logging
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -97,6 +98,13 @@ def event_label(name: str) -> str:
     return EVENT_LABELS.get(name, name)
 
 
+def _run_doctor(provider: str) -> Sequence[Any]:
+    """Проверки окружения (блокирующие: сеть, keyring). Зовётся только из загрузчика."""
+    from neurowave.cli_commands.doctor import collect_doctor
+
+    return collect_doctor(provider)
+
+
 class UiUnavailable(RuntimeError):
     """Qt недоступен: нет PySide6 или графической сессии."""
 
@@ -122,6 +130,9 @@ def _build_window(
     on_exit: Callable[[], None] | None = None,
     idle_tick_ms: int = NOWPLAYING_TICK_MS,
     clock: Callable[[], int] | None = None,
+    save_settings: Callable[[], None] | None = None,
+    doctor: Callable[[str], Sequence[Any]] | None = None,
+    pick_directory: Callable[[str], str] | None = None,
 ) -> Any:
     """Собрать окно. ``prefs`` — сохранённое состояние окна.
 
@@ -136,6 +147,11 @@ def _build_window(
     ``on_exit`` вызывается, когда закрытие окна означает выход из программы.
     ``idle_tick_ms`` и ``clock`` — интервал и часы скрытия управления в
     полноэкранном «Сейчас играет» (в тестах подменяются).
+    ``save_settings`` пишет настройки на диск (зовётся в потоке загрузчика после
+    подтверждённого изменения); без него страница не обещает запись. ``doctor``
+    собирает проверки окружения (по умолчанию ``collect_doctor``, только в
+    загрузчике), ``pick_directory`` — диалог выбора папки (по умолчанию
+    ``QFileDialog``).
     """
     from .data.like_controller import LikeController
     from .data.likes import LikeBook
@@ -172,6 +188,7 @@ def _build_window(
     from .pages.playlists import PlaylistsPage
     from .pages.queue import QueuePage
     from .pages.search import SearchPage
+    from .pages.settings import SettingsPage
     from .pages.soundlab import soundlab_page
     from .soundlab import _ask_confirm as ask_confirm
     from .mini import MiniPlayer
@@ -279,17 +296,20 @@ def _build_window(
         for page in music.values():
             page.update_state(snap)
         soundlab.update_state(snap)
+        settings_page.update_state(snap)
         events = vm.drain()
         normal = ""
         cleared = False
         fresh_errors: list[str] = []
         for event in events:
             if event.name == "command_done":
-                # Подтверждение команд Sound Lab: ждёт его страница, а не строка статуса.
-                soundlab.handle_event(event.name, event.payload)
+                # Подтверждение команд Sound Lab и настроек: ждёт его страница, а не строка статуса.
+                if not settings_page.handle_event(event.name, event.payload):
+                    soundlab.handle_event(event.name, event.payload)
                 continue
             if event.name == "command_error":
-                soundlab.handle_event(event.name, event.payload)
+                if not settings_page.handle_event(event.name, event.payload):
+                    soundlab.handle_event(event.name, event.payload)
                 # Ошибка команды из рабочего потока: показывается до
                 # подтверждённого успеха или более новой ошибки и не
                 # стирается фоновыми событиями.
@@ -388,6 +408,8 @@ def _build_window(
         current["section"] = item.id
         pages.setCurrentIndex(page_index[item.id])
         queue_page.active = item.id == "queue"
+        if item.id == "settings":
+            settings_page.on_show()
         page = music.get(item.id)
         if page is not None:
             page.on_show()
@@ -401,6 +423,8 @@ def _build_window(
         for result in page_loader.drain():
             if likes.handles(result.key):
                 likes.apply(result)
+            if settings_page.handles(result.key):
+                settings_page.apply(result)
             for page in music.values():
                 if page.handles(result.key):
                     page.apply(result)
@@ -423,6 +447,35 @@ def _build_window(
 
     close_option = CloseToTrayOption(prefs, tray_icon is not None, set_close_to_tray)
 
+    save_lock = threading.Lock()
+
+    def save_job() -> None:
+        # Загрузчик с несколькими потоками: записи настроек не пересекаются.
+        if save_settings is not None:
+            with save_lock:
+                save_settings()
+
+    def choose_directory(start: str) -> str:
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QFileDialog
+
+        return str(
+            QFileDialog.getExistingDirectory(window, "Папка локальной музыки", start or str(Path.home()))
+        )
+
+    settings_page = SettingsPage(
+        vm,
+        guarded,
+        page_loader,
+        catalog,
+        close_option=close_option,
+        save_settings=save_job if save_settings is not None else None,
+        doctor=doctor if doctor is not None else _run_doctor,
+        pick_directory=pick_directory if pick_directory is not None else choose_directory,
+        on_open_soundlab=lambda: sidebar.select("soundlab"),
+    )
+
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
     for item in SECTIONS:
@@ -433,8 +486,7 @@ def _build_window(
         elif item.id == "nowplaying":
             widget = nowplaying.widget
         elif item.id == "settings":
-            # Настройки появятся в UI-09; флажок трея уже работает и живёт здесь.
-            widget = placeholder_page(item, extra=close_option)
+            widget = settings_page.widget
         else:
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
@@ -664,6 +716,7 @@ def _build_window(
     window._loader = page_loader  # type: ignore[attr-defined]
     window._music_pages = music  # type: ignore[attr-defined]
     window._soundlab = soundlab  # type: ignore[attr-defined]
+    window._settings = settings_page  # type: ignore[attr-defined]
     window._drain_pages = drain_pages  # type: ignore[attr-defined]
     window._sidebar = sidebar  # type: ignore[attr-defined]
     window._pages = pages  # type: ignore[attr-defined]
@@ -685,8 +738,16 @@ def _build_window(
     return window
 
 
-def run_window(player: Any, catalog: CatalogGateway | None = None) -> int:
-    """Показать окно и блокироваться до закрытия."""
+def run_window(
+    player: Any,
+    catalog: CatalogGateway | None = None,
+    save_settings: Callable[[], None] | None = None,
+) -> int:
+    """Показать окно и блокироваться до закрытия.
+
+    ``save_settings`` — запись настроек на диск после подтверждённого изменения
+    на странице «Настройки» (вызывается в потоке загрузчика).
+    """
     import signal
 
     available, reason = is_available()
@@ -708,7 +769,7 @@ def run_window(player: Any, catalog: CatalogGateway | None = None) -> int:
     # Окно с треем прячется, а не закрывается, поэтому «последнее окно закрыто»
     # больше не повод выйти: программу завершает closeEvent через on_exit.
     app.setQuitOnLastWindowClosed(False)
-    window = _build_window(viewmodel, prefs, catalog=catalog, on_exit=app.quit)
+    window = _build_window(viewmodel, prefs, catalog=catalog, on_exit=app.quit, save_settings=save_settings)
     window.show()
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.

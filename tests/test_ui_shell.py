@@ -138,7 +138,7 @@ def test_navigation_between_sections(env) -> None:
     assert "ТВОЯ ВОЛНА. ТВОЙ БИТ." in _visible_page_text(window)
     window._topbar.settings_button.click()
     assert "Настройки" in _visible_page_text(window)
-    assert "UI-09" in _visible_page_text(window)
+    assert "UI-09" not in _visible_page_text(window)  # UI-09a: настоящая страница, не заглушка
     assert window._nav_buttons["settings"].isChecked()
 
 
@@ -151,7 +151,7 @@ def test_topbar_search_is_enabled_and_has_no_stage_stub(env) -> None:
     assert "UI-02" not in search.toolTip()
 
 
-@pytest.mark.parametrize(("saved", "expected"), [("soundlab", 9), ("nonsense", 0), ("settings", 0)])
+@pytest.mark.parametrize(("saved", "expected"), [("soundlab", 9), ("nonsense", 0), ("settings", 12)])
 def test_section_is_restored(env, saved: str, expected: int) -> None:
     build, *_ = env
     window = build(UiPreferences(section=saved))
