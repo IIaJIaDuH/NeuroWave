@@ -7,15 +7,34 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import sys
 from dataclasses import dataclass
 from typing import Any, Callable, cast
 
 from ..dispatcher import CommandDispatcher
+from ..errors import AuthError, CapabilityMissing, SubscriptionRequired
+
+log = logging.getLogger(__name__)
 
 TITLE = "NeuroWave"
 UPDATE_INTERVAL_MS = 1000
+
+
+def _failure_text(exc: BaseException) -> str:
+    """Короткий русский текст ошибки команды: без текста самого исключения (D-05).
+
+    Исключение может нести токен или URL с авторизацией, поэтому в уведомление
+    попадает только фиксированная фраза по типу ошибки.
+    """
+    if isinstance(exc, AuthError):
+        return "нужно войти в аккаунт"
+    if isinstance(exc, SubscriptionRequired):
+        return "нужна подписка"
+    if isinstance(exc, CapabilityMissing):
+        return "не поддерживается сервисом"
+    return "не выполнено"
 
 
 class TrayUnavailable(RuntimeError):
@@ -63,7 +82,9 @@ class TrayController:
             try:
                 return action()
             except Exception as exc:  # ошибка действия не должна ронять трей
-                self._errors.put(f"{name}: {exc}")
+                # В очередь — только фиксированный текст, в журнал — только тип.
+                log.warning("команда трея %s не выполнена: %s", name, type(exc).__name__)
+                self._errors.put(f"{name}: {_failure_text(exc)}")
                 raise
 
         return run
@@ -132,6 +153,10 @@ def _make_icon() -> Any:
         painter.drawLine(x, 32 - height // 2, x, 32 + height // 2)
     painter.end()
     return QIcon(pixmap)
+
+
+#: Публичное имя для окна: значок рисуется кодом и общий для трея окна и отдельного режима.
+make_icon = _make_icon
 
 
 def run_tray(player: Any, on_quit: Any = None, dispatcher: CommandDispatcher | None = None) -> int:

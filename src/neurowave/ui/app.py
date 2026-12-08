@@ -13,7 +13,8 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, cast
 
 from .navigation import HOME, SECTIONS, section
 from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 TITLE = "NeuroWave"
 REFRESH_MS = 200
 DRAIN_MS = 50
+NOWPLAYING_TICK_MS = 250
 MIN_WIDTH = 900
 MIN_HEIGHT = 600
 COLLAPSE_BELOW = 1100
@@ -116,6 +118,10 @@ def _build_window(
     catalog: CatalogGateway | None = None,
     loader: Loader | None = None,
     confirm_unlike: Callable[[Track], bool] | None = None,
+    tray_factory: Callable[[], Any] | None = None,
+    on_exit: Callable[[], None] | None = None,
+    idle_tick_ms: int = NOWPLAYING_TICK_MS,
+    clock: Callable[[], int] | None = None,
 ) -> Any:
     """Собрать окно. ``prefs`` — сохранённое состояние окна.
 
@@ -125,10 +131,16 @@ def _build_window(
     не передан, окно создаёт свой и закрывает его вместе с собой, а переданный
     остаётся на совести вызывающего. ``confirm_unlike`` — диалог «Убрать из
     избранного?»; по умолчанию ``QMessageBox.question``, в тестах подменяется.
+    ``tray_factory`` возвращает значок трея или ``None`` (трея нет); по
+    умолчанию значок создаётся, только если системный трей доступен.
+    ``on_exit`` вызывается, когда закрытие окна означает выход из программы.
+    ``idle_tick_ms`` и ``clock`` — интервал и часы скрытия управления в
+    полноэкранном «Сейчас играет» (в тестах подменяются).
     """
     from .data.like_controller import LikeController
     from .data.likes import LikeBook
     from .data.loader import Loader as _Loader
+    from .data.shell_policy import close_action
 
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
@@ -141,10 +153,13 @@ def _build_window(
         QMainWindow,
         QMessageBox,
         QStackedWidget,
+        QSystemTrayIcon,
         QVBoxLayout,
         QWidget,
     )
 
+    from ..integrations.tray import make_icon
+    from .components.app_tray import AppTray, CloseToTrayOption
     from .components.player_bar import PlayerBar
     from .components.sidebar import Sidebar
     from .components.topbar import Topbar
@@ -152,12 +167,14 @@ def _build_window(
     from .pages.favorites import FavoritesPage
     from .pages.home import HomePage
     from .pages.library import LibraryPage
+    from .pages.nowplaying import NowPlayingPage
     from .pages.placeholder import placeholder_page
     from .pages.playlists import PlaylistsPage
     from .pages.queue import QueuePage
     from .pages.search import SearchPage
     from .pages.soundlab import soundlab_page
     from .soundlab import _ask_confirm as ask_confirm
+    from .mini import MiniPlayer
     from .pages.wave import WavePage
 
     owns_loader = loader is None
@@ -169,21 +186,73 @@ def _build_window(
         for geometry in (screen.availableGeometry() for screen in QGuiApplication.screens())
     ]
     prefs = clamp_geometry(prefs, screens, (MIN_WIDTH, MIN_HEIGHT))
+    live_prefs: UiPreferences = prefs  # без Optional: для методов вложенного класса
     current: dict[str, str] = {"section": HOME}
     errors: dict[str, Any] = {"error": "", "normal": "Готово"}
     saved = {"done": False}
+    quitting = {"on": False}
+    exited = {"done": False}
+    fullscreen: dict[str, Any] = {"on": False, "maximized": False}
+    window_tray: dict[str, Any] = {"tray": None}
+    mini_ref: dict[str, Any] = {"mini": None}
 
     class Shell(QMainWindow):
         def resizeEvent(self, event: Any) -> None:
             super().resizeEvent(event)
             apply_sidebar_width(event.size().width())
 
+        def keyPressEvent(self, event: Any) -> None:
+            key = event.key()
+            if key == Qt.Key.Key_Escape and fullscreen["on"]:
+                exit_fullscreen()
+            elif key == Qt.Key.Key_F11:
+                exit_fullscreen() if fullscreen["on"] else enter_fullscreen()
+            else:
+                nowplaying.poke()
+                super().keyPressEvent(event)
+
         def closeEvent(self, event: Any) -> None:
-            if persist:
-                save_window_state()
-            if owns_loader:
-                page_loader.close()
-            super().closeEvent(event)
+            tray_here = window_tray["tray"] is not None
+            if close_action(live_prefs.close_to_tray, tray_here, quitting["on"]) == "hide":
+                # Окно прячется, процесс, плеер и Loader продолжают работать.
+                event.ignore()
+                if fullscreen["on"]:
+                    exit_fullscreen()
+                self.hide()
+                tray = window_tray["tray"]
+                if tray is not None:
+                    tray.notify_hidden()
+                return
+            # Каждый шаг уборки отдельно: при выключенном quitOnLastWindowClosed
+            # сбой одного шага не должен оставить процесс без окна и выхода.
+            def quietly(step: Callable[[], Any]) -> None:
+                try:
+                    step()
+                except Exception as exc:
+                    # Текст исключения не пишем: в нём бывают токены.
+                    log.warning("шаг закрытия окна не выполнен: %s", type(exc).__name__)
+
+            try:
+                if fullscreen["on"]:
+                    quietly(exit_fullscreen)
+                mini = mini_ref["mini"]
+                if mini is not None:
+                    quietly(mini.close_silently)
+                quietly(nowplaying.shutdown)
+                for ticker in (timer, drain_timer, output_timer):
+                    quietly(ticker.stop)
+                if persist:
+                    quietly(save_window_state)
+                if owns_loader:
+                    quietly(page_loader.close)
+                tray = window_tray["tray"]
+                if tray is not None:
+                    quietly(tray.close)
+                super().closeEvent(event)
+            finally:
+                if on_exit is not None and not exited["done"]:
+                    exited["done"] = True
+                    on_exit()
 
     window = Shell()
     window.setWindowTitle(TITLE)
@@ -199,13 +268,21 @@ def _build_window(
         # Снимок читается один раз за кадр и раздаётся компонентам.
         snap = vm.snapshot()
         player_bar.update_state(snap)
+        nowplaying.update_state(snap)
         topbar.update_state(snap)
+        mini = mini_ref["mini"]
+        if mini is not None:
+            mini.update_state(snap)
+        tray = window_tray["tray"]
+        if tray is not None:
+            tray.update_state(snap)
         for page in music.values():
             page.update_state(snap)
         soundlab.update_state(snap)
         events = vm.drain()
         normal = ""
         cleared = False
+        fresh_errors: list[str] = []
         for event in events:
             if event.name == "command_done":
                 # Подтверждение команд Sound Lab: ждёт его страница, а не строка статуса.
@@ -217,6 +294,7 @@ def _build_window(
                 # подтверждённого успеха или более новой ошибки и не
                 # стирается фоновыми событиями.
                 errors["error"] = str(event.payload.get("message") or "не удалось выполнить команду")
+                fresh_errors.append(str(errors["error"]))
                 continue
             if event.name == "command_ok":
                 # View-model присылает успех только тогда, когда он снимает
@@ -227,12 +305,28 @@ def _build_window(
             track = event.payload.get("track")
             normal = event_label(event.name) + (f" · {track.label}" if track else "")
         if errors["error"]:
-            player_bar.show_status(f"Ошибка: {errors['error']}", error=True)
+            set_status(f"Ошибка: {errors['error']}", error=True)
         elif normal:
             errors["normal"] = normal
-            player_bar.show_status(normal)
+            set_status(normal)
         elif cleared:
-            player_bar.show_status(str(errors["normal"]))
+            set_status(str(errors["normal"]))
+        sync_error_views(str(errors["error"]), fresh_errors)
+
+    def set_status(text: str, *, error: bool = False) -> None:
+        # Строка статуса окна и страница «Сейчас играет» (в полном экране плеер-бара нет).
+        player_bar.show_status(text, error=error)
+        nowplaying.show_status(text, error=error)
+
+    def sync_error_views(text: str, fresh: list[str]) -> None:
+        # Мини-плеер: короткий значок с подсказкой; трей: уведомление, когда окно скрыто (D-05).
+        mini = mini_ref["mini"]
+        if mini is not None:
+            mini.set_error(text)
+        tray = window_tray["tray"]
+        if tray is not None:
+            for message in fresh:
+                tray.notify_error(message)
 
     def guarded(action: str, fn: Any) -> None:
         # Ошибка не снимается при постановке команды: успехом считается
@@ -268,6 +362,15 @@ def _build_window(
     library = LibraryPage(vm, guarded, catalog, page_loader, likes=likes)
     favorites = FavoritesPage(vm, guarded, catalog, page_loader, likes=likes)
     queue_page = QueuePage(vm, guarded)
+    nowplaying = NowPlayingPage(
+        vm,
+        guarded,
+        likes,
+        prefs,
+        on_fullscreen=lambda on: enter_fullscreen() if on else exit_fullscreen(),
+        tick_ms=idle_tick_ms,
+        clock=clock,
+    )
     soundlab = soundlab_page(vm, confirm=lambda text: ask_confirm(window, text))
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
     music: dict[str, MusicPage] = {
@@ -302,6 +405,24 @@ def _build_window(
                 if page.handles(result.key):
                     page.apply(result)
 
+    # Трей окна: есть только если системный трей доступен (или его дал tray_factory).
+    tray_icon: Any
+    if tray_factory is not None:
+        tray_icon = tray_factory()
+    elif QSystemTrayIcon.isSystemTrayAvailable():
+        tray_icon = QSystemTrayIcon(make_icon())
+    else:
+        tray_icon = None
+
+    def set_close_to_tray(value: bool) -> None:
+        prefs.close_to_tray = value
+        close_option.set_checked(value)
+        tray = window_tray["tray"]
+        if tray is not None:
+            tray.set_close_to_tray(value)
+
+    close_option = CloseToTrayOption(prefs, tray_icon is not None, set_close_to_tray)
+
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
     for item in SECTIONS:
@@ -309,10 +430,15 @@ def _build_window(
             widget = music[item.id].widget
         elif item.id == "soundlab":
             widget = soundlab.widget
+        elif item.id == "nowplaying":
+            widget = nowplaying.widget
+        elif item.id == "settings":
+            # Настройки появятся в UI-09; флажок трея уже работает и живёт здесь.
+            widget = placeholder_page(item, extra=close_option)
         else:
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
-    player_bar = PlayerBar(vm, guarded, likes=likes)
+    player_bar = PlayerBar(vm, guarded, likes=likes, on_mini=lambda: open_mini())
     topbar = Topbar(lambda: sidebar.select("settings"), on_search=lambda text: topbar_search(text))
     search.on_query_changed = lambda text: mirror_to_topbar(text)
 
@@ -352,16 +478,19 @@ def _build_window(
         if saved["done"]:
             return
         saved["done"] = True
+        if fullscreen["on"]:
+            exit_fullscreen()  # иначе в файл попадёт размер полного экрана
         maximized = window.isMaximized()
         geometry = window.normalGeometry() if maximized else window.geometry()
-        state = UiPreferences(
+        # replace(): трей, мини-плеер и режим «Сейчас играет» хранятся в тех же prefs.
+        state = replace(
+            prefs,
             width=geometry.width(),
             height=geometry.height(),
             x=geometry.x(),
             y=geometry.y(),
             maximized=maximized,
             section=current["section"],
-            sidebar_collapsed=prefs.sidebar_collapsed,
         )
         try:
             save_preferences(state)
@@ -378,6 +507,7 @@ def _build_window(
         player_bar.play_button,
         player_bar.next_button,
         player_bar.stop_button,
+        player_bar.mini_button,
         player_bar.seek,
         player_bar.volume,
         player_bar.pure,
@@ -420,6 +550,82 @@ def _build_window(
         sidebar.select("search")
         search.focus()
 
+    # --- полный экран «Сейчас играет» ---------------------------------------------
+    def enter_fullscreen() -> None:
+        if fullscreen["on"]:
+            return
+        sidebar.select("nowplaying")
+        fullscreen["on"] = True
+        fullscreen["maximized"] = window.isMaximized()
+        for part in (sidebar, topbar, player_bar):
+            part.hide()
+        nowplaying.set_fullscreen(True)
+        window.showFullScreen()
+        window.setFocus()
+
+    def exit_fullscreen() -> None:
+        if not fullscreen["on"]:
+            return
+        fullscreen["on"] = False
+        for part in (sidebar, topbar, player_bar):
+            part.show()
+        nowplaying.set_fullscreen(False)
+        if fullscreen["maximized"]:
+            window.showMaximized()
+        else:
+            window.showNormal()
+
+    # --- мини-плеер и возврат главного окна ------------------------------------------
+    def restore_main(close_mini: bool = True) -> None:
+        mini = mini_ref["mini"]
+        if close_mini and mini is not None and mini.isVisible():
+            mini.close_silently()
+        window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def open_mini() -> None:
+        exit_fullscreen()
+        mini = mini_ref["mini"]
+        if mini is None:
+            mini = MiniPlayer(
+                vm,
+                guarded,
+                likes,
+                prefs,
+                on_restore=lambda: restore_main(close_mini=False),
+                stylesheet=window.styleSheet(),
+            )
+            mini_ref["mini"] = mini
+        mini.update_state(vm.snapshot())
+        mini.set_error(str(errors["error"]))
+        mini.open()
+        if window_tray["tray"] is not None:
+            window.hide()  # музыка играет, окно вернётся из трея или кнопкой мини-плеера
+        else:
+            window.showMinimized()
+
+    def request_quit() -> None:
+        # «Выход» идёт обычным закрытием окна: сохранение, Loader, aboutToQuit.
+        quitting["on"] = True
+        window.close()
+
+    if tray_icon is not None:
+        window_tray["tray"] = AppTray(
+            vm,
+            likes,
+            on_show=restore_main,
+            on_mini=open_mini,
+            on_quit=request_quit,
+            prefs=prefs,
+            icon=tray_icon,
+            guarded=guarded,
+            window_visible=window.isVisible,
+            on_close_to_tray=set_close_to_tray,
+            stylesheet=window.styleSheet(),
+        )
+
     space = QShortcut(QKeySequence(Qt.Key.Key_Space), window)
     space.setContext(Qt.ShortcutContext.WindowShortcut)
     space.activated.connect(toggle_from_keyboard)
@@ -443,7 +649,7 @@ def _build_window(
         # Ошибка лайка видна в строке статуса; текст уже безопасный (state_from_error).
         text = likes.last_error
         if text and text != shown_error["text"]:
-            player_bar.show_status(text, error=True)
+            set_status(text, error=True)
         shown_error["text"] = text
 
     likes.on_change(show_like_error)
@@ -466,6 +672,16 @@ def _build_window(
     window._player_bar = player_bar  # type: ignore[attr-defined]
     window._save_state = save_window_state if persist else (lambda: None)  # type: ignore[attr-defined]
     window._toggle_from_keyboard = toggle_from_keyboard  # type: ignore[attr-defined]
+    window._prefs = prefs  # type: ignore[attr-defined]
+    window._tray = window_tray["tray"]  # type: ignore[attr-defined]
+    window._nowplaying = nowplaying  # type: ignore[attr-defined]
+    window._close_option = close_option  # type: ignore[attr-defined]
+    window._open_mini = open_mini  # type: ignore[attr-defined]
+    window._mini_player = lambda: mini_ref["mini"]  # type: ignore[attr-defined]
+    window._request_quit = request_quit  # type: ignore[attr-defined]
+    window._enter_fullscreen = enter_fullscreen  # type: ignore[attr-defined]
+    window._exit_fullscreen = exit_fullscreen  # type: ignore[attr-defined]
+    window._is_fullscreen = lambda: bool(fullscreen["on"])  # type: ignore[attr-defined]
     return window
 
 
@@ -480,7 +696,7 @@ def run_window(player: Any, catalog: CatalogGateway | None = None) -> int:
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
-    app = QApplication.instance() or QApplication(sys.argv)
+    app = cast(QApplication, QApplication.instance() or QApplication(sys.argv))
     app.setApplicationName(TITLE)
     viewmodel = PlayerViewModel(player)
     viewmodel.start_polling()
@@ -489,7 +705,10 @@ def run_window(player: Any, catalog: CatalogGateway | None = None) -> int:
     except Exception:
         log.warning("не удалось прочитать состояние окна", exc_info=True)
         prefs = UiPreferences()
-    window = _build_window(viewmodel, prefs, catalog=catalog)
+    # Окно с треем прячется, а не закрывается, поэтому «последнее окно закрыто»
+    # больше не повод выйти: программу завершает closeEvent через on_exit.
+    app.setQuitOnLastWindowClosed(False)
+    window = _build_window(viewmodel, prefs, catalog=catalog, on_exit=app.quit)
     window.show()
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.

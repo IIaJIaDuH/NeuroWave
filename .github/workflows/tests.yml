@@ -109,6 +109,7 @@ jobs:
           tests/test_ui_theme.py
           tests/test_ui_preferences.py
           tests/test_ui_soundlab_page.py
+          tests/test_ui_tray_mini_nowplaying.py
 
   # Слой mpv проверяется настоящим mpv, а не двойником: звук уходит в
   # --ao=null, поэтому звуковая карта не нужна.

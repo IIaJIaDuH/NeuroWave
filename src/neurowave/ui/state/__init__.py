@@ -1,6 +1,7 @@
 """Состояние окна: размер, позиция, раздел. Без Qt."""
 
 from .preferences import (
+    NOWPLAYING_MODES,
     UiPreferences,
     clamp_geometry,
     default_path,
@@ -9,6 +10,7 @@ from .preferences import (
 )
 
 __all__ = [
+    "NOWPLAYING_MODES",
     "UiPreferences",
     "clamp_geometry",
     "default_path",

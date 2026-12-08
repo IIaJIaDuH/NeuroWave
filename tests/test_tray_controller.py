@@ -97,13 +97,13 @@ def test_command_error_is_drained_once_with_action_prefix() -> None:
         controller.toggle_pause()
         assert player.done.wait(WAIT)
         assert controller._dispatcher.wait_idle(WAIT)
-        assert controller.drain_errors() == ["Пауза: mpv молчит"]
+        assert controller.drain_errors() == ["Пауза: не выполнено"]
         assert controller.drain_errors() == []
         player.done.clear()
         controller.next_track()
         assert player.done.wait(WAIT)
         assert controller._dispatcher.wait_idle(WAIT)
-        assert controller.drain_errors() == ["Следующий: mpv молчит"]
+        assert controller.drain_errors() == ["Следующий: не выполнено"]
     finally:
         controller.shutdown()
 

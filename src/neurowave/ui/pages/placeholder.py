@@ -10,7 +10,8 @@ from ..theme import DEEP_SPACE
 from .scroll import scrollable
 
 
-def placeholder_page(item: Section) -> QScrollArea:
+def placeholder_page(item: Section, extra: QWidget | None = None) -> QScrollArea:
+    """Заглушка раздела; ``extra`` — уже работающая настройка, которой пока негде жить."""
     body = QWidget()
     layout = QVBoxLayout(body)
     layout.setContentsMargins(24, 24, 24, 24)
@@ -23,5 +24,7 @@ def placeholder_page(item: Section) -> QScrollArea:
     note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
     layout.addWidget(title)
     layout.addWidget(note)
+    if extra is not None:
+        layout.addWidget(extra)
     layout.addStretch(1)
     return scrollable(body)

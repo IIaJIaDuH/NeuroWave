@@ -1,0 +1,226 @@
+"""Раздел «Сейчас играет» (UI-05): режим Minimal и полный экран.
+
+Крупные название и исполнитель, транспорт и прогресс (общие с плеер-баром,
+``components/transport.py``). В полном экране рамка окна скрыта, а элементы
+управления прячутся через ``IdleHider`` и возвращаются по движению мыши или
+клавише. Часы и интервал таймера задаёт вызывающий код, поэтому тесты
+не ждут секунд. Команды идут только через методы ``PlayerViewModel``.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from ..components.elided import ElidedLabel
+from ..components.transport import Guarded, LikeButton, ProgressControl, TransportRow
+from ..data.like_controller import LikeController
+from ..data.shell_policy import IdleHider
+from ..state import NOWPLAYING_MODES, UiPreferences
+from ..theme import DEEP_SPACE
+from ..viewmodel import PlayerViewModel, UiState
+
+IDLE_MS = 3000
+TICK_MS = 250
+ENTER_TEXT = "⛶ Полный экран"
+EXIT_TEXT = "Выйти из полноэкранного режима (Esc)"
+#: Режим → (подпись, причина недоступности); у доступного режима причины нет.
+MODES: dict[str, tuple[str, str]] = {
+    "minimal": ("Minimal", ""),
+    "album": ("Album Focus", "Появится вместе с обложками треков"),
+    "spectrum": ("Spectrum", "Появится на этапе UI-07"),
+    "franky": ("Franky", "Появится на этапе UI-08"),
+}
+_ACTIVITY = (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress)
+
+
+def _monotonic_ms() -> int:
+    return int(time.monotonic() * 1000)
+
+
+class NowPlayingPage(QWidget):
+    """Страница раздела; сама же и её виджет (``widget`` — для единообразия со страницами)."""
+
+    def __init__(
+        self,
+        vm: PlayerViewModel,
+        guarded: Guarded,
+        likes: LikeController | None,
+        prefs: UiPreferences,
+        on_fullscreen: Callable[[bool], None] | None = None,
+        idle_ms: int = IDLE_MS,
+        tick_ms: int = TICK_MS,
+        clock: Callable[[], int] | None = None,
+    ) -> None:
+        super().__init__()
+        self._vm = vm
+        self._prefs = prefs
+        self._on_fullscreen = on_fullscreen
+        self._clock = clock if clock is not None else _monotonic_ms
+        self._hider = IdleHider(idle_ms)
+        self._fullscreen = False
+        self.setObjectName("NowPlaying")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(32, 24, 32, 24)
+        root.setSpacing(16)
+
+        # --- шапка: режимы и кнопка полного экрана -------------------------
+        self.header = QWidget()
+        self.header.setObjectName("Transparent")
+        header = QHBoxLayout(self.header)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(8)
+        self.mode_buttons: dict[str, QPushButton] = {}
+        # Включён может быть только готовый режим; остальное в файле — Minimal.
+        saved = prefs.nowplaying_mode if prefs.nowplaying_mode in NOWPLAYING_MODES else "minimal"
+        active = saved if not MODES[saved][1] else "minimal"
+        for mode, (label, reason) in MODES.items():
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setAccessibleName(label)
+            ready = not reason
+            button.setEnabled(ready)
+            button.setToolTip(reason or "Крупные название и исполнитель")
+            button.setChecked(mode == active)
+            self.mode_buttons[mode] = button
+            header.addWidget(button)
+        self.mode_buttons["minimal"].toggled.connect(lambda _checked: self._set_mode("minimal"))
+        header.addStretch(1)
+        self.fullscreen_button = QPushButton(ENTER_TEXT)
+        self.fullscreen_button.setAccessibleName("Полный экран")
+        self.fullscreen_button.setToolTip("Полный экран (F11)")
+        self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
+        header.addWidget(self.fullscreen_button)
+        root.addWidget(self.header)
+        self.mode_note = QLabel(
+            "Album Focus — нужны обложки · Spectrum — этап UI-07 · Franky — этап UI-08"
+        )
+        self.mode_note.setObjectName("Muted")
+        root.addWidget(self.mode_note)
+
+        # --- центр: название и исполнитель ------------------------------------
+        root.addStretch(1)
+        self.title = ElidedLabel("NeuroWave")
+        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title + 12}px; font-weight: 600;")
+        self.subtitle = ElidedLabel("")
+        self.subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.subtitle.setObjectName("Muted")
+        self.subtitle.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px;")
+        root.addWidget(self.title)
+        root.addWidget(self.subtitle)
+        self.status = ElidedLabel("")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setObjectName("Muted")
+        root.addWidget(self.status)
+        root.addStretch(1)
+
+        # --- управление: прячется в полном экране -------------------------------------
+        self.controls = QWidget()
+        self.controls.setObjectName("Transparent")
+        controls = QVBoxLayout(self.controls)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(12)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        self.like_button = LikeButton(likes, size=40)
+        self.transport = TransportRow(vm, guarded, size=44)
+        self.prev_button = self.transport.prev_button
+        self.play_button = self.transport.play_button
+        self.next_button = self.transport.next_button
+        buttons.addStretch(1)
+        buttons.addWidget(self.like_button)
+        buttons.addWidget(self.transport)
+        buttons.addStretch(1)
+        controls.addLayout(buttons)
+        # Большой ползунок: шаг мельче, чем у плеер-бара (0…10000 вместо 0…1000).
+        self.progress = ProgressControl(vm, guarded, resolution=10_000)
+        controls.addWidget(self.progress)
+        root.addWidget(self.controls)
+
+        # --- скрытие управления по бездействию -------------------------------------------
+        self._timer = QTimer(self)
+        self._timer.setInterval(tick_ms)
+        self._timer.timeout.connect(self.tick)
+        for widget in (self, *self.findChildren(QWidget)):
+            widget.setMouseTracking(True)
+            widget.installEventFilter(self)
+
+    @property
+    def widget(self) -> QWidget:
+        return self
+
+    # --- данные -----------------------------------------------------------------------
+    def update_state(self, snap: UiState) -> None:
+        self.like_button.set_track(snap.track)
+        self.title.set_full_text(snap.title)
+        self.subtitle.set_full_text(snap.subtitle or ("Источник: " + snap.quality if snap.quality else ""))
+        self.transport.update_state(snap)
+        self.progress.update_state(snap)
+
+    def show_status(self, text: str, *, error: bool = False) -> None:
+        """Строка статуса видна и в полном экране: ошибки не прячутся вместе с управлением."""
+        self.status.set_full_text(text)
+        self.status.setObjectName("StatusError" if error else "Muted")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+
+    def _set_mode(self, mode: str) -> None:
+        if self.mode_buttons[mode].isChecked():
+            self._prefs.nowplaying_mode = mode
+        else:
+            self.mode_buttons[mode].setChecked(True)  # единственный доступный режим не снимается
+
+    # --- полный экран ------------------------------------------------------------------
+    def _toggle_fullscreen(self) -> None:
+        if self._on_fullscreen is not None:
+            self._on_fullscreen(not self._fullscreen)
+
+    def set_fullscreen(self, on: bool) -> None:
+        """Вызывает окно после входа/выхода; страница лишь прячет и возвращает управление."""
+        self._fullscreen = on
+        self.fullscreen_button.setText(EXIT_TEXT if on else ENTER_TEXT)
+        if on:
+            self._hider.poke(self._clock())
+            self._timer.start()
+        else:
+            self._timer.stop()
+        self._show_controls(True)
+
+    def _show_controls(self, visible: bool) -> None:
+        self.controls.setVisible(visible)
+        self.header.setVisible(visible)
+        self.mode_note.setVisible(visible)
+        if visible:
+            self.unsetCursor()
+        else:
+            self.setCursor(Qt.CursorShape.BlankCursor)
+
+    def tick(self) -> None:
+        """Раз в ``tick_ms`` в полном экране: спрятать управление, если давно не трогали."""
+        if not self._fullscreen:
+            self._show_controls(True)
+            return
+        self._show_controls(self._hider.visible(self._clock()))
+
+    def poke(self) -> None:
+        """Движение мыши или клавиша: вернуть управление и отсчитывать паузу заново."""
+        if self._fullscreen:
+            self._hider.poke(self._clock())
+            self._show_controls(True)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() in _ACTIVITY:
+            self.poke()
+        return False
+
+    def shutdown(self) -> None:
+        self._timer.stop()
+
+
+__all__: list[Any] = ["MODES", "NowPlayingPage"]

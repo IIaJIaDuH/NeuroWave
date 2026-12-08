@@ -7,7 +7,7 @@ All stages proposed; stabilization-first, no runtime until gates passed. P0/P1 h
 | UI-02 | home, wave, search, library, queue, playlists | provider capability, loading/error tests — **done in code** ([plan](../plans/UI-02-music-screens.md)); favorites/likes with service confirmation done in UI-02c ([plan](../plans/UI-02c-favorites.md)); real Mint/X11 smoke NOT RUN |
 | UI-03 | Sound Lab polish | real DSP state, A/B, rollback — **done in code** ([plan](../plans/UI-03-soundlab.md)); measured FFT in UI-07; real Mint/X11 smoke NOT RUN |
 | UI-04 | brand assets, static Franky, icon/tray | canonical checksum, small icon tests |
-| UI-05 | Now Playing, mini, tray/MPRIS | one PlayerService, window tests |
+| UI-05 | Now Playing, mini, tray/MPRIS | one PlayerService, window tests — **done in code** ([plan](../plans/UI-05-nowplaying-mini-tray.md)); MPRIS default in app is owner's call; real tray/Mint smoke NOT RUN |
 | UI-06 | USB wizard | no-clobber, dry-run, unplug/ENOSPC |
 | UI-07 | isolated PCM/FFT + Franky motion | real signal, perf and latency |
 | UI-08 | rules/persona, local taste, optional LLM/TTS | off by default, privacy, cooldown |
