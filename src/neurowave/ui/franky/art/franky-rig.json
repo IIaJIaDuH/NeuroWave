@@ -1,0 +1,308 @@
+{
+  "version": 1,
+  "stage": {
+    "width": 1414,
+    "height": 1334
+  },
+  "neckPivot": {
+    "x": 707,
+    "y": 880
+  },
+  "sprites": [
+    {
+      "id": "torso",
+      "src": "sprites/torso.webp",
+      "x": 80,
+      "y": 770,
+      "width": 1254,
+      "height": 975,
+      "z": 0,
+      "parent": "stage"
+    },
+    {
+      "id": "headphone-band",
+      "src": "sprites/headphone-band.webp",
+      "x": 332,
+      "y": 200,
+      "width": 750,
+      "height": 300,
+      "z": 1,
+      "parent": "head"
+    },
+    {
+      "id": "head-base",
+      "src": "sprites/head-base.webp",
+      "x": 503,
+      "y": 254,
+      "width": 407,
+      "height": 660,
+      "z": 2,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-smile",
+      "src": "sprites/mouth-smile.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-grin",
+      "src": "sprites/mouth-grin.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-smirk",
+      "src": "sprites/mouth-smirk.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-laugh",
+      "src": "sprites/mouth-laugh.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-pucker",
+      "src": "sprites/mouth-pucker.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-grimace",
+      "src": "sprites/mouth-grimace.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-talk",
+      "src": "sprites/mouth-talk.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "mouth-surprised",
+      "src": "sprites/mouth-surprised.webp",
+      "x": 602,
+      "y": 628,
+      "width": 210,
+      "height": 102,
+      "z": 3,
+      "parent": "head"
+    },
+    {
+      "id": "hair",
+      "src": "sprites/hair.webp",
+      "x": 390,
+      "y": 80,
+      "width": 635,
+      "height": 541,
+      "z": 5,
+      "parent": "head"
+    },
+    {
+      "id": "visor",
+      "src": "sprites/visor.webp",
+      "x": 494,
+      "y": 481,
+      "width": 430,
+      "height": 108,
+      "z": 6,
+      "parent": "head"
+    },
+    {
+      "id": "eyes-neutral",
+      "src": "sprites/eyes-neutral.webp",
+      "x": 553,
+      "y": 497,
+      "width": 310,
+      "height": 53,
+      "z": 7,
+      "parent": "head"
+    },
+    {
+      "id": "eyes-angry",
+      "src": "sprites/eyes-angry.webp",
+      "x": 553,
+      "y": 497,
+      "width": 310,
+      "height": 53,
+      "z": 7,
+      "parent": "head"
+    },
+    {
+      "id": "eyes-closed",
+      "src": "sprites/eyes-closed.webp",
+      "x": 553,
+      "y": 497,
+      "width": 310,
+      "height": 53,
+      "z": 7,
+      "parent": "head"
+    },
+    {
+      "id": "eyes-wink-left",
+      "src": "sprites/eyes-wink-left.webp",
+      "x": 553,
+      "y": 497,
+      "width": 310,
+      "height": 53,
+      "z": 7,
+      "parent": "head"
+    },
+    {
+      "id": "eyes-wink-right",
+      "src": "sprites/eyes-wink-right.webp",
+      "x": 553,
+      "y": 497,
+      "width": 310,
+      "height": 53,
+      "z": 7,
+      "parent": "head"
+    },
+    {
+      "id": "eyes-wide",
+      "src": "sprites/eyes-wide.webp",
+      "x": 553,
+      "y": 497,
+      "width": 310,
+      "height": 53,
+      "z": 7,
+      "parent": "head"
+    },
+    {
+      "id": "headphone-left",
+      "src": "sprites/headphone-left.webp",
+      "x": 308,
+      "y": 434,
+      "width": 230,
+      "height": 330,
+      "z": 8,
+      "parent": "head"
+    },
+    {
+      "id": "headphone-right",
+      "src": "sprites/headphone-right.webp",
+      "x": 876,
+      "y": 434,
+      "width": 230,
+      "height": 330,
+      "z": 9,
+      "parent": "head"
+    },
+    {
+      "id": "light-ear-left",
+      "src": "sprites/light-ear-left.webp",
+      "x": 312,
+      "y": 517,
+      "width": 122,
+      "height": 210,
+      "z": 10,
+      "parent": "head"
+    },
+    {
+      "id": "light-ear-right",
+      "src": "sprites/light-ear-right.webp",
+      "x": 980,
+      "y": 517,
+      "width": 123,
+      "height": 210,
+      "z": 10,
+      "parent": "head"
+    },
+    {
+      "id": "light-visor-left",
+      "src": "sprites/light-visor-left.webp",
+      "x": 518,
+      "y": 508,
+      "width": 127,
+      "height": 73,
+      "z": 10,
+      "parent": "head"
+    },
+    {
+      "id": "light-visor-right",
+      "src": "sprites/light-visor-right.webp",
+      "x": 771,
+      "y": 508,
+      "width": 127,
+      "height": 73,
+      "z": 10,
+      "parent": "head"
+    },
+    {
+      "id": "light-equalizer",
+      "src": "sprites/light-equalizer.webp",
+      "x": 612,
+      "y": 1151,
+      "width": 199,
+      "height": 149,
+      "z": 10,
+      "parent": "stage"
+    }
+  ],
+  "expressions": {
+    "eyes": {
+      "neutral": "eyes-neutral",
+      "angry": "eyes-angry",
+      "closed": "eyes-closed",
+      "wink-left": "eyes-wink-left",
+      "wink-right": "eyes-wink-right",
+      "wide": "eyes-wide"
+    },
+    "mouth": {
+      "smile": "mouth-smile",
+      "grin": "mouth-grin",
+      "smirk": "mouth-smirk",
+      "laugh": "mouth-laugh",
+      "pucker": "mouth-pucker",
+      "grimace": "mouth-grimace",
+      "talk": "mouth-talk",
+      "surprised": "mouth-surprised"
+    }
+  },
+  "lights": [
+    "light-ear-left",
+    "light-ear-right",
+    "light-visor-left",
+    "light-visor-right",
+    "light-equalizer"
+  ],
+  "effects": [
+    "sprites/fx-waveform.webp",
+    "sprites/fx-ear-left.webp",
+    "sprites/fx-equalizer.webp",
+    "sprites/fx-ear-right.webp",
+    "sprites/fx-sparks.webp",
+    "sprites/fx-rings.webp"
+  ]
+}
