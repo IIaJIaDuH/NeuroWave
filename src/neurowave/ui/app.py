@@ -15,6 +15,7 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .navigation import HOME, SECTIONS, section
@@ -26,6 +27,7 @@ from .viewmodel import PlayerViewModel
 if TYPE_CHECKING:
     from neurowave.domain import Track
 
+    from .components.cover import Fetcher
     from .data.catalog import CatalogGateway
     from .data.loader import Loader
 
@@ -133,6 +135,8 @@ def _build_window(
     save_settings: Callable[[], None] | None = None,
     doctor: Callable[[str], Sequence[Any]] | None = None,
     pick_directory: Callable[[str], str] | None = None,
+    cover_dir: Path | None = None,
+    cover_fetcher: Fetcher | None = None,
 ) -> Any:
     """Собрать окно. ``prefs`` — сохранённое состояние окна.
 
@@ -151,8 +155,12 @@ def _build_window(
     подтверждённого изменения); без него страница не обещает запись. ``doctor``
     собирает проверки окружения (по умолчанию ``collect_doctor``, только в
     загрузчике), ``pick_directory`` — диалог выбора папки (по умолчанию
-    ``QFileDialog``).
+    ``QFileDialog``). ``cover_dir`` — каталог дискового кеша обложек
+    (``cache_dir/covers``): по нему и по ``catalog`` (хосты и корень локальной
+    библиотеки) создаётся ``CoverFetcher``; без каталога или без ``catalog``
+    показываются только заглушки. ``cover_fetcher`` подменяет загрузчик (тесты).
     """
+    from .data.covers import CoverFetcher, CoverStore
     from .data.like_controller import LikeController
     from .data.likes import LikeBook
     from .data.loader import Loader as _Loader
@@ -176,6 +184,8 @@ def _build_window(
 
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
+    from .components.cover import CoverService
+    from .components.track_table import TrackTable
     from .components.player_bar import PlayerBar
     from .components.sidebar import Sidebar
     from .components.topbar import Topbar
@@ -196,6 +206,9 @@ def _build_window(
 
     owns_loader = loader is None
     page_loader: Loader = loader if loader is not None else _Loader()
+    if cover_fetcher is None and catalog is not None and cover_dir is not None:
+        cover_fetcher = CoverFetcher(CoverStore(cover_dir), catalog.cover_hosts(), catalog.local_root())
+    covers = CoverService(page_loader, cover_fetcher)
     persist = prefs is not None
     prefs = prefs if prefs is not None else UiPreferences()
     screens = [
@@ -390,6 +403,7 @@ def _build_window(
         on_fullscreen=lambda on: enter_fullscreen() if on else exit_fullscreen(),
         tick_ms=idle_tick_ms,
         clock=clock,
+        covers=covers,
     )
     soundlab = soundlab_page(vm, confirm=lambda text: ask_confirm(window, text))
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
@@ -421,6 +435,9 @@ def _build_window(
     def drain_pages() -> None:
         # Результаты фоновых загрузок приходят сюда из очереди загрузчика, не из потоков.
         for result in page_loader.drain():
+            if covers.handles(result.key):
+                covers.apply(result)
+                continue
             if likes.handles(result.key):
                 likes.apply(result)
             if settings_page.handles(result.key):
@@ -490,7 +507,7 @@ def _build_window(
         else:
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
-    player_bar = PlayerBar(vm, guarded, likes=likes, on_mini=lambda: open_mini())
+    player_bar = PlayerBar(vm, guarded, likes=likes, on_mini=lambda: open_mini(), covers=covers)
     topbar = Topbar(lambda: sidebar.select("settings"), on_search=lambda text: topbar_search(text))
     search.on_query_changed = lambda text: mirror_to_topbar(text)
 
@@ -517,6 +534,8 @@ def _build_window(
     outer.addLayout(body, 1)
     outer.addWidget(player_bar)
     window.setCentralWidget(central)
+    for table in window.findChildren(TrackTable):
+        table.set_covers(covers)  # обложки только в видимых строках
 
     def apply_sidebar_width(width: int) -> None:
         if prefs.sidebar_collapsed is not None:
@@ -648,6 +667,7 @@ def _build_window(
                 prefs,
                 on_restore=lambda: restore_main(close_mini=False),
                 stylesheet=window.styleSheet(),
+                covers=covers,
             )
             mini_ref["mini"] = mini
         mini.update_state(vm.snapshot())
@@ -714,6 +734,7 @@ def _build_window(
     window._catalog = catalog  # type: ignore[attr-defined]
     window._likes = likes  # type: ignore[attr-defined]
     window._loader = page_loader  # type: ignore[attr-defined]
+    window._covers = covers  # type: ignore[attr-defined]
     window._music_pages = music  # type: ignore[attr-defined]
     window._soundlab = soundlab  # type: ignore[attr-defined]
     window._settings = settings_page  # type: ignore[attr-defined]
@@ -742,13 +763,16 @@ def run_window(
     player: Any,
     catalog: CatalogGateway | None = None,
     save_settings: Callable[[], None] | None = None,
+    cover_dir: Path | None = None,
 ) -> int:
     """Показать окно и блокироваться до закрытия.
 
     ``save_settings`` — запись настроек на диск после подтверждённого изменения
-    на странице «Настройки» (вызывается в потоке загрузчика).
+    на странице «Настройки» (вызывается в потоке загрузчика). ``cover_dir`` —
+    каталог кеша обложек; по умолчанию ``Paths.resolve().cache_dir / "covers"``.
     """
     import signal
+    from neurowave.config import Paths
 
     available, reason = is_available()
     if not available:
@@ -769,7 +793,14 @@ def run_window(
     # Окно с треем прячется, а не закрывается, поэтому «последнее окно закрыто»
     # больше не повод выйти: программу завершает closeEvent через on_exit.
     app.setQuitOnLastWindowClosed(False)
-    window = _build_window(viewmodel, prefs, catalog=catalog, on_exit=app.quit, save_settings=save_settings)
+    window = _build_window(
+        viewmodel,
+        prefs,
+        catalog=catalog,
+        on_exit=app.quit,
+        save_settings=save_settings,
+        cover_dir=cover_dir if cover_dir is not None else Paths.resolve().cache_dir / "covers",
+    )
     window.show()
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.

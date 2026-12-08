@@ -49,6 +49,7 @@ CODECS = {
     ".aif": "pcm",
     ".wma": "wma",
 }
+COVER_NAMES = ("cover.jpg", "cover.png", "folder.jpg", "front.jpg")
 SCAN_LIMIT_DEFAULT = 5000
 WAVE_LIMIT = 50
 
@@ -136,6 +137,7 @@ class LocalMusicAdapter:
         self._rng = rng or random.Random()
         self._tracks: list[Track] | None = None
         self._bitrates: dict[str, int] = {}
+        self._covers: dict[Path, str | None] = {}
 
     # --- каталог ------------------------------------------------------
     @property
@@ -175,6 +177,7 @@ class LocalMusicAdapter:
         """Забыть просканированное (файлы могли измениться)."""
         self._tracks = None
         self._bitrates.clear()
+        self._covers.clear()
 
     def _make_track(self, path: Path) -> Track:
         relative = path.relative_to(self._root).as_posix()
@@ -191,7 +194,32 @@ class LocalMusicAdapter:
             duration_ms=tags.get("duration_ms"),
             available=True,
             provider=self.provider,
+            cover_url=self._cover_for(path.parent),
         )
+
+    def _cover_for(self, directory: Path) -> str | None:
+        """Обложка каталога из памяти адаптера: каталог просматривается один раз."""
+        if directory not in self._covers:
+            self._covers[directory] = self._find_cover(directory)
+        return self._covers[directory]
+
+    def _find_cover(self, directory: Path) -> str | None:
+        """``file://``-адрес картинки обложки в каталоге; только внутри корня."""
+        try:
+            by_lower = {entry.name.lower(): entry for entry in directory.iterdir()}
+        except OSError:
+            return None
+        for name in COVER_NAMES:
+            entry = by_lower.get(name)
+            if entry is None:
+                continue
+            try:
+                resolved = entry.resolve()
+                if self._inside_root(resolved) and resolved.is_file():
+                    return resolved.as_uri()
+            except (OSError, RuntimeError, ValueError):
+                continue
+        return None
 
     # --- контракт провайдера -----------------------------------------
     def search(self, text: str, limit: int = 20, kind: str = "all") -> SearchResults:

@@ -10,18 +10,22 @@ from PySide6.QtCore import (
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
+    QSize,
     QSortFilterProxyModel,
     Qt,
+    QTimer,
 )
-from PySide6.QtGui import QBrush, QColor, QKeyEvent
+from PySide6.QtGui import QBrush, QColor, QKeyEvent, QPixmap, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QTableView
 
 from neurowave.domain import Track
 
+from ..data.covers import cover_url_for
 from ..data.like_controller import LIKE_TITLE, UNLIKE_TITLE, LikeController
 from ..data.likes import LikeStatus, LikeView
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel
+from .cover import COVER_SIZE_SMALL, CoverService, placeholder_pixmap, render_cover
 
 Guarded = Callable[[str, Callable[[], Any]], None]
 
@@ -38,6 +42,10 @@ ARTIST_HINT = "Страница исполнителя появится позж
 ALBUM_HINT = "Страница альбома появится позже"
 UNAVAILABLE_HINT = "Трек недоступен у сервиса"
 SORT_ROLE = Qt.ItemDataRole.UserRole
+COVER_SIDE = 32  # обложка в ячейке названия: строка (36 px) от неё не растёт
+COVER_RADIUS = 4
+COVER_DEBOUNCE_MS = 40  # при быстрой прокрутке запросы идут не на каждый кадр
+ICON_CACHE_LIMIT = 600
 
 
 def status_text(view: LikeView) -> str:
@@ -75,6 +83,62 @@ class TrackTableModel(QAbstractTableModel):
         self._tracks: tuple[Track, ...] = ()
         self._likes = likes
         self._with_status = with_status
+        self._covers: CoverService | None = None
+        self._icons: dict[str, QPixmap] = {}
+        self._cover_rows: dict[str, tuple[int, int]] = {}  # адрес → (первая, последняя) строка
+
+    def set_covers(self, covers: CoverService | None) -> None:
+        """Подключить сервис обложек: ячейки названия получают заглушку, затем картинку."""
+        if self._covers is not None:
+            self._covers.ready.disconnect(self.on_cover_ready)
+        self._covers = covers
+        self._icons.clear()
+        if covers is not None:
+            covers.ready.connect(self.on_cover_ready)
+        self._index_covers()
+        count = len(self._tracks)
+        if count:
+            self.dataChanged.emit(
+                self.index(0, COL_TITLE), self.index(count - 1, COL_TITLE), [Qt.ItemDataRole.DecorationRole]
+            )
+
+    def _index_covers(self) -> None:
+        rows: dict[str, tuple[int, int]] = {}
+        if self._covers is not None:
+            for row, track in enumerate(self._tracks):
+                url = cover_url_for(track.cover_url, COVER_SIZE_SMALL)
+                if url is not None:
+                    first, _last = rows.get(url, (row, row))
+                    rows[url] = (first, row)
+        self._cover_rows = rows
+
+    def on_cover_ready(self, url: str) -> None:
+        """Загрузка адреса закончилась: перерисовать только ячейки с этой обложкой."""
+        span = self._cover_rows.get(url)
+        self._icons.pop(url, None)
+        if span is not None:
+            self.dataChanged.emit(
+                self.index(span[0], COL_TITLE), self.index(span[1], COL_TITLE), [Qt.ItemDataRole.DecorationRole]
+            )
+
+    def _cover_icon(self, track: Track) -> QPixmap | None:
+        covers = self._covers
+        if covers is None:
+            return None
+        url = cover_url_for(track.cover_url, COVER_SIZE_SMALL)
+        if url is None:
+            return placeholder_pixmap(COVER_SIDE, COVER_RADIUS)
+        icon = self._icons.get(url)
+        if icon is not None:
+            return icon
+        source = covers.peek(url)
+        if source is None:
+            return placeholder_pixmap(COVER_SIDE, COVER_RADIUS)
+        if len(self._icons) >= ICON_CACHE_LIMIT:
+            self._icons.clear()
+        icon = render_cover(source, COVER_SIDE, COVER_RADIUS)
+        self._icons[url] = icon
+        return icon
 
     def refresh_likes(self) -> None:
         """Лайки изменились: перерисовать ♥, статус и цвет без смены строк."""
@@ -88,6 +152,7 @@ class TrackTableModel(QAbstractTableModel):
     def set_tracks(self, tracks: Sequence[Track]) -> None:
         self.beginResetModel()
         self._tracks = tuple(tracks)
+        self._index_covers()
         self.endResetModel()
 
     def tracks(self) -> tuple[Track, ...]:
@@ -123,6 +188,8 @@ class TrackTableModel(QAbstractTableModel):
         column = index.column()
         if role == Qt.ItemDataRole.DisplayRole:
             return self._text(track, column, index.row())
+        if role == Qt.ItemDataRole.DecorationRole:
+            return self._cover_icon(track) if column == COL_TITLE else None
         if role == Qt.ItemDataRole.ToolTipRole:
             text = self._text(track, column, index.row())
             view = self._view(track)
@@ -188,6 +255,8 @@ class TrackTable(QTableView):
         show_status: bool = False,
     ) -> None:
         super().__init__(parent)
+        # Обложки запрашиваются для видимых строк; пока сервис не подключён, их нет.
+        self._covers: CoverService | None = None
         self._vm = vm
         self._guarded = guarded
         self._likes = likes
@@ -227,9 +296,64 @@ class TrackTable(QTableView):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
         self.doubleClicked.connect(lambda index: self.play_row(index.row()))
+        self._cover_timer = QTimer(self)
+        self._cover_timer.setSingleShot(True)
+        self._cover_timer.setInterval(COVER_DEBOUNCE_MS)
+        self._cover_timer.timeout.connect(self.request_visible_covers)
+        self.verticalScrollBar().valueChanged.connect(self._schedule_covers)
+        for signal in (
+            self._proxy.modelReset,
+            self._proxy.layoutChanged,
+            self._proxy.rowsInserted,
+            self._proxy.rowsRemoved,
+        ):
+            signal.connect(self._schedule_covers)
         if likes is not None:
             # Отписка при удалении виджета: лямбда не держит ссылку на сам виджет.
             self.destroyed.connect(likes.on_change(self._model.refresh_likes))
+
+    # --- обложки --------------------------------------------------------
+    @property
+    def has_covers(self) -> bool:
+        return self._covers is not None
+
+    def set_covers(self, covers: CoverService | None) -> None:
+        self._covers = covers
+        self._model.set_covers(covers)
+        self.setIconSize(QSize(COVER_SIDE, COVER_SIDE))
+        self._schedule_covers()
+
+    def _schedule_covers(self, *_args: Any) -> None:
+        if self._covers is not None:
+            self._cover_timer.start()
+
+    def request_visible_covers(self) -> None:
+        """Запросить обложки строк, видимых сейчас; остальные (до 5000) не трогаются.
+
+        Повторный запрос уже загружаемого или загруженного адреса сервис
+        отбрасывает, поэтому прокрутка туда-сюда дублей не создаёт.
+        """
+        covers = self._covers
+        count = self._proxy.rowCount()
+        if covers is None or count == 0:
+            return
+        top = max(self.rowAt(0), 0)
+        bottom = self.rowAt(self.viewport().height() - 1)
+        bottom = count - 1 if bottom < 0 else min(bottom, count - 1)
+        tracks = self._model.tracks()
+        for row in range(top, bottom + 1):
+            source = self._proxy.mapToSource(self._proxy.index(row, 0)).row()
+            url = cover_url_for(tracks[source].cover_url, COVER_SIZE_SMALL)
+            if url is not None:
+                covers.request(url)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._schedule_covers()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._schedule_covers()
 
     # --- данные ---------------------------------------------------------
     def set_tracks(self, tracks: Sequence[Track]) -> None:

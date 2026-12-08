@@ -23,6 +23,7 @@ YANDEX_INFO = ProviderInfo(
     implemented=True,
     subscription="Плюс",
     health_host="api.music.yandex.net",
+    cover_hosts=frozenset({"avatars.yandex.net"}),
     logout_message="Токен удалён. Персональные данные больше не запрашиваются.",
     summary="«Моя волна», поиск, библиотека и playlists; поток играет mpv",
     notes=(

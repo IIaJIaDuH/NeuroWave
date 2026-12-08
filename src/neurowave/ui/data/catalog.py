@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from neurowave.domain import NamedRef, SearchResults, Track
@@ -49,6 +50,21 @@ class CatalogGateway:
             if info is not None:
                 return str(info.title)
         return _DEFAULT_TITLE
+
+    def cover_hosts(self) -> frozenset[str]:
+        """Хосты обложек провайдера по умолчанию (без ввода-вывода); без роутера — пусто."""
+        router = self._router
+        if router is None:
+            return frozenset()
+        info = router.info(router.default)
+        return frozenset(info.cover_hosts) if info is not None else frozenset()
+
+    def local_root(self) -> Path | None:
+        """Корень локальной библиотеки, если адаптер — локальные файлы (без ввода-вывода)."""
+        root = getattr(self._adapter, "root", None)
+        if getattr(self._adapter, "provider", None) == "local" and isinstance(root, Path):
+            return root
+        return None
 
     def supports(self, capability: Capability) -> bool:
         """Заявлена ли возможность провайдером и есть ли методы у адаптера."""

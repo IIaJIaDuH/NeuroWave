@@ -1,6 +1,8 @@
 """Раздел «Сейчас играет» (UI-05): режим Minimal и полный экран.
 
-Крупные название и исполнитель, транспорт и прогресс (общие с плеер-баром,
+Режимы Minimal (крупные название и исполнитель) и Album Focus (обложка 400×400
+и приглушённый фон по среднему цвету картинки; без обложки — заглушка и текст
+«нет обложки»). Транспорт и прогресс (общие с плеер-баром,
 ``components/transport.py``). В полном экране рамка окна скрыта, а элементы
 управления прячутся через ``IdleHider`` и возвращаются по движению мыши или
 клавише. Часы и интервал таймера задаёт вызывающий код, поэтому тесты
@@ -14,8 +16,10 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QResizeEvent
+from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from ..components.cover import COVER_SIZE_LARGE, CoverService, CoverView
 from ..components.elided import ElidedLabel
 from ..components.transport import Guarded, LikeButton, ProgressControl, TransportRow
 from ..data.like_controller import LikeController
@@ -31,10 +35,19 @@ EXIT_TEXT = "Выйти из полноэкранного режима (Esc)"
 #: Режим → (подпись, причина недоступности); у доступного режима причины нет.
 MODES: dict[str, tuple[str, str]] = {
     "minimal": ("Minimal", ""),
-    "album": ("Album Focus", "Появится вместе с обложками треков"),
+    "album": ("Album Focus", ""),
     "spectrum": ("Spectrum", "Появится на этапе UI-07"),
     "franky": ("Franky", "Появится на этапе UI-08"),
 }
+MODE_TIPS = {
+    "minimal": "Крупные название и исполнитель",
+    "album": "Крупная обложка трека",
+}
+NO_COVER_TEXT = "нет обложки"
+ALBUM_SIDE = 400
+ALBUM_MIN_SIDE = 160
+ALBUM_OVERHEAD = 380  # всё остальное по высоте: шапка, подписи, управление, отступы
+BACKDROP_MIX = 0.22  # доля цвета обложки в фоне: фон остаётся тёмным
 _ACTIVITY = (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress)
 
 
@@ -55,6 +68,7 @@ class NowPlayingPage(QWidget):
         idle_ms: int = IDLE_MS,
         tick_ms: int = TICK_MS,
         clock: Callable[[], int] | None = None,
+        covers: CoverService | None = None,
     ) -> None:
         super().__init__()
         self._vm = vm
@@ -62,8 +76,12 @@ class NowPlayingPage(QWidget):
         self._on_fullscreen = on_fullscreen
         self._clock = clock if clock is not None else _monotonic_ms
         self._hider = IdleHider(idle_ms)
+        self._track: Any = None
         self._fullscreen = False
+        self._album_on = False
+        self.backdrop_color: QColor | None = None
         self.setObjectName("NowPlaying")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(32, 24, 32, 24)
@@ -76,6 +94,8 @@ class NowPlayingPage(QWidget):
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(8)
         self.mode_buttons: dict[str, QPushButton] = {}
+        group = QButtonGroup(self)
+        group.setExclusive(True)
         # Включён может быть только готовый режим; остальное в файле — Minimal.
         saved = prefs.nowplaying_mode if prefs.nowplaying_mode in NOWPLAYING_MODES else "minimal"
         active = saved if not MODES[saved][1] else "minimal"
@@ -85,11 +105,13 @@ class NowPlayingPage(QWidget):
             button.setAccessibleName(label)
             ready = not reason
             button.setEnabled(ready)
-            button.setToolTip(reason or "Крупные название и исполнитель")
+            button.setToolTip(reason or MODE_TIPS.get(mode, label))
             button.setChecked(mode == active)
             self.mode_buttons[mode] = button
+            group.addButton(button)
             header.addWidget(button)
-        self.mode_buttons["minimal"].toggled.connect(lambda _checked: self._set_mode("minimal"))
+        for mode in ("minimal", "album"):
+            self.mode_buttons[mode].toggled.connect(lambda checked, name=mode: self._on_mode_toggled(name, checked))
         header.addStretch(1)
         self.fullscreen_button = QPushButton(ENTER_TEXT)
         self.fullscreen_button.setAccessibleName("Полный экран")
@@ -97,14 +119,21 @@ class NowPlayingPage(QWidget):
         self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
         header.addWidget(self.fullscreen_button)
         root.addWidget(self.header)
-        self.mode_note = QLabel(
-            "Album Focus — нужны обложки · Spectrum — этап UI-07 · Franky — этап UI-08"
-        )
+        self.mode_note = QLabel("Spectrum — этап UI-07 · Franky — этап UI-08")
         self.mode_note.setObjectName("Muted")
         root.addWidget(self.mode_note)
 
-        # --- центр: название и исполнитель ------------------------------------
+        # --- центр: обложка (Album Focus), название и исполнитель ----------------
         root.addStretch(1)
+        self.album_cover = CoverView(ALBUM_SIDE, request_size=COVER_SIZE_LARGE, service=covers, radius=12)
+        self.album_cover.setAccessibleName("Обложка текущего трека")
+        self.album_cover.setStyleSheet("font-size: 96px;")
+        self.album_cover.changed.connect(self._sync_album)
+        root.addWidget(self.album_cover, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.no_cover_note = QLabel(NO_COVER_TEXT)
+        self.no_cover_note.setObjectName("Muted")
+        self.no_cover_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.no_cover_note)
         self.title = ElidedLabel("NeuroWave")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title + 12}px; font-weight: 600;")
@@ -150,6 +179,7 @@ class NowPlayingPage(QWidget):
         for widget in (self, *self.findChildren(QWidget)):
             widget.setMouseTracking(True)
             widget.installEventFilter(self)
+        self._apply_mode(active)
 
     @property
     def widget(self) -> QWidget:
@@ -157,6 +187,9 @@ class NowPlayingPage(QWidget):
 
     # --- данные -----------------------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
+        self._track = snap.track
+        if self._album_on:
+            self.album_cover.show_track(snap.track)
         self.like_button.set_track(snap.track)
         self.title.set_full_text(snap.title)
         self.subtitle.set_full_text(snap.subtitle or ("Источник: " + snap.quality if snap.quality else ""))
@@ -170,11 +203,53 @@ class NowPlayingPage(QWidget):
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
 
-    def _set_mode(self, mode: str) -> None:
-        if self.mode_buttons[mode].isChecked():
+    def _on_mode_toggled(self, mode: str, checked: bool) -> None:
+        if checked:
             self._prefs.nowplaying_mode = mode
-        else:
-            self.mode_buttons[mode].setChecked(True)  # единственный доступный режим не снимается
+            self._apply_mode(mode)
+
+    def _apply_mode(self, mode: str) -> None:
+        """Показать Minimal или Album Focus; обложка 400×400 запрашивается только в Album."""
+        self._album_on = mode == "album"
+        self.album_cover.setVisible(self._album_on)
+        if self._album_on:
+            self.album_cover.show_track(self._track)
+            self._fit_album()
+        self._sync_album()
+
+    def _sync_album(self) -> None:
+        """Текст «нет обложки» и приглушённый фон по состоянию обложки."""
+        state = self.album_cover.state
+        missing = self._album_on and state in ("empty", "failed")
+        self.no_cover_note.setVisible(missing)
+        color = self.album_cover.average_color() if self._album_on else None
+        self._set_backdrop(color)
+
+    def _set_backdrop(self, color: QColor | None) -> None:
+        if color is None:
+            if self.backdrop_color is not None:
+                self.backdrop_color = None
+                self.setStyleSheet("")
+            return
+        base = QColor(DEEP_SPACE.midnight)
+        mixed = QColor(
+            round(base.red() * (1 - BACKDROP_MIX) + color.red() * BACKDROP_MIX),
+            round(base.green() * (1 - BACKDROP_MIX) + color.green() * BACKDROP_MIX),
+            round(base.blue() * (1 - BACKDROP_MIX) + color.blue() * BACKDROP_MIX),
+        )
+        if self.backdrop_color is None or self.backdrop_color.rgb() != mixed.rgb():
+            self.backdrop_color = mixed
+            self.setStyleSheet(f"#NowPlaying {{ background-color: {mixed.name()}; }}")
+
+    def _fit_album(self) -> None:
+        """Обложка до 400×400, но не выше, чем позволяет окно (минимум 160)."""
+        side = max(ALBUM_MIN_SIDE, min(ALBUM_SIDE, self.height() - ALBUM_OVERHEAD))
+        self.album_cover.set_side(side)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self._album_on:
+            self._fit_album()
 
     # --- полный экран ------------------------------------------------------------------
     def _toggle_fullscreen(self) -> None:

@@ -773,13 +773,15 @@ def test_nowplaying_mode_switches_are_visible_and_disabled_with_reason(make) -> 
     page = make().window._nowplaying
     assert set(page.mode_buttons) == {"minimal", "album", "spectrum", "franky"}
     assert page.mode_buttons["minimal"].isChecked() and page.mode_buttons["minimal"].isEnabled()
-    for mode in ("album", "spectrum", "franky"):
+    # UI-02d: Album Focus включён (обложки появились), Spectrum и Franky ждут своих этапов.
+    assert page.mode_buttons["album"].isEnabled()
+    assert "обложк" in page.mode_buttons["album"].toolTip()
+    for mode in ("spectrum", "franky"):
         button = page.mode_buttons[mode]
         assert button.isEnabled() is False
         assert "появ" in button.toolTip().lower()
     assert "UI-07" in page.mode_buttons["spectrum"].toolTip()
     assert "UI-08" in page.mode_buttons["franky"].toolTip()
-    assert "обложк" in page.mode_buttons["album"].toolTip()
     assert page.mode_note.text()
 
 

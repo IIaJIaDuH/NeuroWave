@@ -1,6 +1,6 @@
 """Мини-плеер 420×160 (UI-05).
 
-Отдельное окно ``Qt.Tool``: обложка-заглушка, название и исполнитель (обрезка с
+Отдельное окно ``Qt.Tool``: обложка (заглушка, пока её нет), название и исполнитель (обрезка с
 подсказкой), «назад / играть / вперёд», ♥ и прогресс. Прогресс, перемотка и ♥
 общие с плеер-баром (``components/transport.py``). Команды идут только через
 методы ``PlayerViewModel``; положение и «поверх окон» хранятся в ``UiPreferences``.
@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMoveEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from .components.cover import CoverService, CoverView
 from .components.elided import ElidedLabel
 from .components.transport import Guarded, LikeButton, ProgressControl, TransportRow
 from .data.like_controller import LikeController
@@ -38,6 +39,7 @@ class MiniPlayer(QWidget):
         prefs: UiPreferences,
         on_restore: Callable[[], None],
         stylesheet: str = "",
+        covers: CoverService | None = None,
     ) -> None:
         super().__init__(None, self._flags(prefs.mini_pinned))
         self._vm = vm
@@ -57,11 +59,7 @@ class MiniPlayer(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.cover = QLabel("♪")
-        self.cover.setObjectName("Cover")
-        self.cover.setFixedSize(56, 56)
-        self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cover.setAccessibleName("Обложка (появится позже)")
+        self.cover = CoverView(56, service=covers)
         texts = QVBoxLayout()
         texts.setSpacing(2)
         self.title = ElidedLabel("NeuroWave")
@@ -123,6 +121,7 @@ class MiniPlayer(QWidget):
     # --- отрисовка -----------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
         self.like_button.set_track(snap.track)
+        self.cover.show_track(snap.track)
         self.title.set_full_text(snap.title)
         self.subtitle.set_full_text(snap.subtitle or ("Источник: " + snap.quality if snap.quality else ""))
         self.transport.update_state(snap)

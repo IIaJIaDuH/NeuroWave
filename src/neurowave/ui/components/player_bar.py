@@ -26,6 +26,7 @@ from ...audio.dsp_profiles import BUILTIN_PROFILES
 from ..data.like_controller import LikeController
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
+from .cover import CoverService, CoverView
 from .elided import ElidedLabel
 from .transport import LikeButton, ProgressControl
 
@@ -44,6 +45,7 @@ class PlayerBar(QWidget):
         guarded: Guarded,
         likes: LikeController | None = None,
         on_mini: Callable[[], None] | None = None,
+        covers: CoverService | None = None,
     ) -> None:
         super().__init__()
         self.setObjectName("PlayerBar")
@@ -60,18 +62,14 @@ class PlayerBar(QWidget):
         root.setContentsMargins(16, 8, 16, 8)
         root.setSpacing(16)
 
-        # --- слева: обложка-заглушка, название, исполнитель ---------------
+        # --- слева: обложка (заглушка, пока её нет), название, исполнитель ---
         left = QWidget()
         left.setObjectName("Transparent")
         left.setFixedWidth(240)
         left_row = QHBoxLayout(left)
         left_row.setContentsMargins(0, 0, 0, 0)
         left_row.setSpacing(12)
-        self.cover = QLabel("♪")
-        self.cover.setObjectName("Cover")
-        self.cover.setFixedSize(56, 56)
-        self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.cover.setAccessibleName("Обложка (появится в UI-02)")
+        self.cover = CoverView(56, service=covers)
         texts = QVBoxLayout()
         texts.setSpacing(2)
         self.title = ElidedLabel("NeuroWave")
@@ -206,6 +204,7 @@ class PlayerBar(QWidget):
     def update_state(self, snap: UiState) -> None:
         state = self._state
         self.like_button.set_track(snap.track)
+        self.cover.show_track(snap.track)
         self.progress.update_state(snap)
         self.title.set_full_text(snap.title)
         self.subtitle.set_full_text(snap.subtitle or ("Источник: " + snap.quality if snap.quality else ""))

@@ -77,6 +77,8 @@ class ProviderInfo:
     health_host: str | None = None
     #: Что сказать после `logout`. Пусто — общий текст.
     logout_message: str = ""
+    #: Хосты, с которых окно может скачивать обложки (только https). Пусто — нельзя.
+    cover_hosts: frozenset[str] = frozenset()
 
     def as_dict(self) -> dict[str, object]:
         return {

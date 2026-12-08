@@ -700,7 +700,31 @@ class YandexMusicAdapter:
             available=_as_bool(getattr(item, "available", None)),
             liked=liked,
             provider="yandex",
+            cover_url=cls._cover_url(item, raw_albums),
         )
+
+    @staticmethod
+    def _cover_url(item: Any, raw_albums: Any) -> str | None:
+        """``https://…/%%`` из ``cover_uri`` трека или первого альбома.
+
+        Размер вместо ``%%`` подставляет загрузчик обложек. Нестроковое или
+        пустое значение — ``None`` (заглушка).
+        """
+        candidates = [getattr(item, "cover_uri", None)]
+        if not isinstance(raw_albums, str):
+            for entry in _sequence(raw_albums):
+                candidates.append(getattr(entry, "cover_uri", None))
+                break
+        for raw in candidates:
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            uri = raw.strip()
+            for prefix in ("https://", "//"):
+                if uri.startswith(prefix):
+                    uri = uri[len(prefix) :]
+                    break
+            return "https://" + uri
+        return None
 
     # --- повторы -------------------------------------------------------
     def _call(
