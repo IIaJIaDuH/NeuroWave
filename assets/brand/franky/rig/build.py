@@ -23,6 +23,10 @@ EFFECTS = {
 }
 
 PADDING = 80
+TORSO_Y = 642
+HEAD_Y = 174
+HEAD_HEIGHT = 660
+NECK_EXTENSION = 76
 
 
 def _trim(image: Image.Image) -> Image.Image:
@@ -69,6 +73,38 @@ def _neon(crop: Image.Image) -> Image.Image:
     return glow
 
 
+def _extend_neck(image: Image.Image) -> Image.Image:
+    # Extend only the lower throat so the original edge stays below the shirt
+    # opening throughout head rotation. The face, bolts and stitches keep their fit.
+    stretch_from = 566
+    extension = image.crop((0, stretch_from, image.width, image.height))
+    extension = extension.resize((image.width, extension.height + NECK_EXTENSION), Image.Resampling.BICUBIC)
+    result = Image.new("RGBA", (image.width, image.height + NECK_EXTENSION))
+    result.paste(image.crop((0, 0, image.width, stretch_from)))
+    result.paste(extension, (0, stretch_from))
+    return result
+
+
+def _front_collar(torso: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    # Trace the inside rim of the fitted shirt opening in torso sprite pixels.
+    # It must stay in front of the rotating neck and behind both headphone cups.
+    rim = (
+        (410, 126), (445, 141), (466, 155), (471, 174), (480, 190), (495, 203),
+        (515, 215), (536, 224), (558, 230), (582, 234), (605, 236), (629, 237),
+        (653, 236), (675, 233), (698, 228), (720, 220), (741, 210), (760, 198),
+        (775, 184), (783, 169), (784, 155), (804, 141), (844, 126),
+    )
+    left, top, right, bottom = 410, 124, 845, 290
+    image = torso.crop((left, top, right, bottom))
+    polygon = (*rim, (right, bottom), (left, bottom))
+    scale = 4
+    mask = Image.new("L", (image.width * scale, image.height * scale))
+    ImageDraw.Draw(mask).polygon([((x - left) * scale, (y - top) * scale) for x, y in polygon], fill=255)
+    mask = mask.resize(image.size, Image.Resampling.LANCZOS)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
+    return image, (left, TORSO_Y + top, image.width, image.height)
+
+
 def build(source: Path, output: Path) -> None:
     sprite_dir = output / "sprites"
     sprite_dir.mkdir(parents=True, exist_ok=True)
@@ -79,9 +115,9 @@ def build(source: Path, output: Path) -> None:
         with Image.open(source / f"{name}.png") as item:
             return item.convert("RGBA")
 
-    def save(sprite_id: str, image: Image.Image) -> str:
+    def save(sprite_id: str, image: Image.Image, *, lossless: bool = False) -> str:
         filename = f"sprites/{sprite_id}.webp"
-        image.save(output / filename, "WEBP", quality=90, method=3)
+        image.save(output / filename, "WEBP", quality=90, method=3, lossless=lossless)
         return filename
 
     def register(
@@ -92,6 +128,7 @@ def build(source: Path, output: Path) -> None:
         parent: str = "head",
         *,
         trim: bool = True,
+        lossless: bool = False,
     ) -> None:
         x, y, width, height = placement
         if trim:
@@ -99,14 +136,18 @@ def build(source: Path, output: Path) -> None:
         image = image.resize((width, height), Image.Resampling.LANCZOS)
         fitted[sprite_id] = (image, x, y)
         layers.append({
-            "id": sprite_id, "src": save(sprite_id, image), "x": x + PADDING, "y": y + PADDING,
+            "id": sprite_id, "src": save(sprite_id, image, lossless=lossless), "x": x + PADDING, "y": y + PADDING,
             "width": width, "height": height, "z": depth, "parent": parent,
         })
 
     headphones = load("headphones-components")
-    register("torso", load("torso"), (0, 690, 1254, 975), 0, "stage")
+    register("torso", load("torso"), (0, TORSO_Y, 1254, 975), 0, "stage")
+    with Image.open(sprite_dir / "torso.webp") as torso:
+        collar, placement = _front_collar(torso.convert("RGBA"))
+    register("collar-front", collar, placement, 4, "stage", trim=False, lossless=True)
     register("headphone-band", headphones.crop((0, 0, 1448, 500)), (252, 120, 750, 300), 1)
-    register("head-base", load("head-base"), (423, 174, 407, 660), 2)
+    head = _trim(load("head-base")).resize((407, HEAD_HEIGHT), Image.Resampling.LANCZOS)
+    register("head-base", _extend_neck(head), (423, HEAD_Y, 407, HEAD_HEIGHT + NECK_EXTENSION), 2, trim=False)
     mouths = load("mouth-sheet")
     for index, name in enumerate(MOUTHS):
         register(f"mouth-{name}", _mouth_patch(mouths, index), (522, 548, 210, 102), 3)
@@ -128,7 +169,7 @@ def build(source: Path, output: Path) -> None:
         ("ear-right", "headphone-right", (900, 437, 123, 210), "head"),
         ("visor-left", "visor", (438, 428, 127, 73), "head"),
         ("visor-right", "visor", (691, 428, 127, 73), "head"),
-        ("equalizer", "torso", (532, 1071, 199, 149), "stage"),
+        ("equalizer", "torso", (532, TORSO_Y + 381, 199, 149), "stage"),
     ):
         image, source_x, source_y = fitted[source_id]
         x, y, width, height = placement

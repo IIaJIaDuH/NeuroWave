@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 import pytest
 
@@ -71,3 +72,34 @@ def test_visor_and_equalizer_change_brightness_when_lit(app) -> None:
                     high = bright.pixelColor(x, y)
                     changed += high.lightness() - low.lightness() > 8
             assert changed >= 12, sprite.id
+
+
+@pytest.mark.parametrize(("angle", "drop"), [(0, 0), (-4, 0), (4, 0), (-4, 9), (4, 9)])
+def test_neck_reaches_inside_shirt_opening(app, angle: float, drop: float) -> None:
+    rig = _load_rig()
+    collar = next(sprite for sprite in rig.sprites if sprite.id == "collar-front")
+    assert not collar.on_head
+    pose = Pose("neutral", "smile", angle, drop, 0.32)
+
+    def render(include_collar: bool) -> QImage:
+        scene = rig if include_collar else replace(rig, sprites=tuple(sprite for sprite in rig.sprites if sprite is not collar))
+        image = QImage(rig.stage.size().toSize(), QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        scene.paint(painter, QRectF(image.rect()), pose)
+        painter.end()
+        return image
+
+    def skin(image: QImage, x: int, y: int) -> bool:
+        pixel = image.pixelColor(x, y)
+        return pixel.green() > max(pixel.red(), pixel.blue()) + 25
+
+    visible, behind_collar = render(True), render(False)
+    bounds = collar.rect.toAlignedRect()
+    center = int(rig.pivot.x())
+    for x in range(center - 75, center + 76, 25):
+        edge = next(y for y in range(collar.image.height()) if collar.image.pixelColor(x - bounds.x(), y).alpha() > 245)
+        rim_y = bounds.top() + edge
+        assert skin(visible, x, rim_y - 4)
+        assert skin(behind_collar, x, rim_y + 8)
+        assert not skin(visible, x, rim_y + 8)
