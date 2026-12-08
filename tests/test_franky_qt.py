@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
+from time import monotonic
 
 import pytest
 
@@ -14,6 +15,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from neurowave.ui.franky.motion import Pose  # noqa: E402
+from neurowave.ui.franky.reactions import ReactionEvent, ReactionKind  # noqa: E402
 from neurowave.ui.franky.widget import FrankyWidget, _load_rig  # noqa: E402
 
 
@@ -43,6 +45,32 @@ def test_widget_accepts_a_queued_frame_and_stops_when_hidden(app) -> None:
         assert widget.grab().size() == widget.size()
         widget.hide()
         assert not widget._timer.isActive()
+    finally:
+        widget.close()
+
+
+def test_widget_applies_a_queued_reaction_when_enabled(app) -> None:
+    class Producer(QObject):
+        event = Signal(object)
+
+    producer = Producer()
+    widget = FrankyWidget()
+    try:
+        producer.event.connect(widget.react, Qt.ConnectionType.QueuedConnection)
+        widget.show()
+        widget.set_generation(4)
+        widget.set_playing(True)
+        producer.event.emit(ReactionEvent(ReactionKind.LIKED, 4, monotonic()))
+        app.processEvents()
+        assert widget.pose.eyes == "neutral"
+        widget.set_automatic_reactions(True)
+        producer.event.emit(ReactionEvent(ReactionKind.LIKED, 4, monotonic()))
+        app.processEvents()
+        assert widget.pose.eyes == "wink-left"
+        widget.set_generation(5)
+        producer.event.emit(ReactionEvent(ReactionKind.PLAYBACK_FAILED, 4, monotonic()))
+        app.processEvents()
+        assert widget.pose.eyes == "neutral"
     finally:
         widget.close()
 

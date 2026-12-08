@@ -13,6 +13,7 @@ from PySide6.QtGui import QHideEvent, QImage, QPainter, QPaintEvent, QShowEvent
 from PySide6.QtWidgets import QWidget
 
 from .motion import FrankyMotion, Pose
+from .reactions import AnalysisFrame, FrankyReactions, ReactionEvent
 
 _ART = Path(__file__).with_name("art")
 
@@ -93,12 +94,19 @@ def _load_rig() -> _Rig:
 class FrankyWidget(QWidget):
     """Render Franky in a Qt layout and accept read-only analysis frames."""
 
-    def __init__(self, parent: QWidget | None = None, *, reduced_motion: bool = False) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        reduced_motion: bool = False,
+        automatic_reactions: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.setAccessibleName("DJ Franky")
         self._rig = _load_rig()
         now = monotonic()
         self._motion = FrankyMotion(now, reduced_motion=reduced_motion)
+        self._reactions = FrankyReactions(self._motion, enabled=automatic_reactions)
         self._pose = self._motion.step(now)
 
         self._timer = QTimer(self)
@@ -113,7 +121,34 @@ class FrankyWidget(QWidget):
 
     @Slot(bool)
     def set_playing(self, playing: bool) -> None:
-        self._motion.set_playing(playing)
+        self._reactions.set_playing(monotonic(), playing)
+        self._advance()
+
+    @Slot(int)
+    def set_generation(self, generation: int) -> None:
+        """Reset the visual context on track change, seek or stop."""
+        if self._reactions.set_generation(generation):
+            self._advance()
+
+    @Slot(bool)
+    def set_automatic_reactions(self, enabled: bool) -> None:
+        self._reactions.set_enabled(enabled)
+        self._advance()
+
+    @Slot(object)
+    def react(self, event: ReactionEvent) -> str | None:
+        """Process a player or UI event on the Qt thread."""
+        if not self.isVisible():
+            return None
+        cue = self._reactions.react(monotonic(), event)
+        if cue is not None:
+            self._advance()
+        return cue
+
+    @Slot(object)
+    def feed_analysis(self, frame: AnalysisFrame) -> None:
+        if self.isVisible():
+            self._reactions.feed_analysis(monotonic(), frame)
 
     @Slot(float, float)
     @Slot(float, float, bool)
@@ -125,6 +160,9 @@ class FrankyWidget(QWidget):
     @Slot(bool)
     def set_reduced_motion(self, enabled: bool) -> None:
         self._motion.reduced_motion = enabled
+        if enabled:
+            self._motion.clear_audio()
+            self._reactions.suspend()
         self._advance()
 
     @Slot(str)
@@ -156,6 +194,7 @@ class FrankyWidget(QWidget):
     def hideEvent(self, event: QHideEvent) -> None:
         self._timer.stop()
         self._motion.clear_audio()
+        self._reactions.suspend()
         super().hideEvent(event)
 
     def paintEvent(self, event: QPaintEvent) -> None:
