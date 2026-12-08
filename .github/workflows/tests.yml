@@ -102,6 +102,7 @@ jobs:
           tests/test_ui_unknown_duration.py
           tests/test_ui_command_errors.py
           tests/test_ui_shell.py
+          tests/test_ui_wiring.py
           tests/test_ui_theme.py
           tests/test_ui_preferences.py
 

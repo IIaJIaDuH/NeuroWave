@@ -16,13 +16,14 @@ import queue
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from ..audio.dsp_profiles import DspMode
 from ..dispatcher import Command, CommandDispatcher
 from ..domain import Track
 from ..errors import NeuroWaveError
 from ..events import PlayerEvent, parse_event
+from ..player import QueueView
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ class UiState:
     last_event: str = ""
     dsp_confirmed: bool = False
     dsp_reason: str = ""
+    wave_active: bool = False
 
     @property
     def progress(self) -> float:
@@ -110,6 +112,13 @@ _COMMAND_ERROR_TITLES = {
     "previous": "не удалось переключить трек",
     "stop": "не удалось остановить воспроизведение",
     "wave": "не удалось запустить волну",
+    "play-tracks": "не удалось начать воспроизведение",
+    "play-at": "не удалось включить трек из очереди",
+    "enqueue": "не удалось добавить треки в очередь",
+    "play-next": "не удалось поставить трек следующим",
+    "remove-at": "не удалось удалить трек из очереди",
+    "move": "не удалось переставить трек в очереди",
+    "clear-upcoming": "не удалось очистить очередь",
 }
 _DEFAULT_COMMAND_ERROR = "не удалось выполнить команду"
 _ERROR_TEXT_LIMIT = 300
@@ -389,7 +398,13 @@ class PlayerViewModel:
             last_event=self._last_event,
             dsp_confirmed=bool(getattr(dsp_status, "confirmed", False)),
             dsp_reason=getattr(dsp_status, "reason", None) or "",
+            wave_active=bool(getattr(player, "wave_active", False)),
         )
+
+    def queue_view(self) -> QueueView:
+        """Снимок очереди из памяти плеера: без IO, можно звать из GUI-потока."""
+        view: QueueView = self.player.queue_snapshot()
+        return view
 
     _last_event: str = ""
 
@@ -413,6 +428,29 @@ class PlayerViewModel:
 
     def start_wave(self) -> None:
         self._nav("wave", self.player.start_wave)
+
+    def play_tracks(self, tracks: Iterable[Track], start: int = 0) -> None:
+        items = tuple(tracks)
+        self._nav("play-tracks", lambda: self.player.play_tracks(items, start))
+
+    def play_at(self, position: int, key: str) -> None:
+        self._nav("play-at", lambda: self.player.play_at(position, key))
+
+    def enqueue(self, tracks: Iterable[Track]) -> None:
+        items = tuple(tracks)
+        self._cmd("enqueue", lambda: self.player.enqueue(items))
+
+    def play_next(self, track: Track) -> None:
+        self._cmd("play-next", lambda: self.player.play_next(track))
+
+    def remove_at(self, position: int, key: str) -> None:
+        self._cmd("remove-at", lambda: self.player.remove_at(position, key))
+
+    def move(self, from_position: int, to_position: int, key: str) -> None:
+        self._cmd("move", lambda: self.player.move(from_position, to_position, key))
+
+    def clear_upcoming(self) -> None:
+        self._cmd("clear-upcoming", self.player.clear_upcoming)
 
     def toggle(self) -> None:
         self._cmd("toggle", self.player.toggle_pause)

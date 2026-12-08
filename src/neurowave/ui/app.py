@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .navigation import HOME, SECTIONS, section
 from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
 from .theme import DEEP_SPACE, build_stylesheet
 from .timefmt import mmss as _mmss  # noqa: F401  (реэкспорт для тестов)
 from .viewmodel import PlayerViewModel
+
+if TYPE_CHECKING:
+    from .data.catalog import CatalogGateway
+    from .data.loader import Loader
 
 log = logging.getLogger(__name__)
 
@@ -85,11 +89,22 @@ def is_available() -> tuple[bool, str]:
     return True, ""
 
 
-def _build_window(vm: PlayerViewModel, prefs: UiPreferences | None = None) -> Any:
+def _build_window(
+    vm: PlayerViewModel,
+    prefs: UiPreferences | None = None,
+    catalog: CatalogGateway | None = None,
+    loader: Loader | None = None,
+) -> Any:
     """Собрать окно. ``prefs`` — сохранённое состояние окна.
 
     Без ``prefs`` окно ничего не пишет на диск при закрытии (тесты, встраивание).
+    ``catalog`` — шлюз к провайдеру для музыкальных страниц; без него они
+    показывают «не поддерживается». ``loader`` — фоновый загрузчик: если он
+    не передан, окно создаёт свой и закрывает его вместе с собой, а переданный
+    остаётся на совести вызывающего.
     """
+    from .data.loader import Loader as _Loader
+
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
     from PySide6.QtWidgets import (
@@ -111,6 +126,8 @@ def _build_window(vm: PlayerViewModel, prefs: UiPreferences | None = None) -> An
     from .pages.placeholder import placeholder_page
     from .pages.soundlab import soundlab_page
 
+    owns_loader = loader is None
+    page_loader: Loader = loader if loader is not None else _Loader()
     persist = prefs is not None
     prefs = prefs if prefs is not None else UiPreferences()
     screens = [
@@ -130,6 +147,8 @@ def _build_window(vm: PlayerViewModel, prefs: UiPreferences | None = None) -> An
         def closeEvent(self, event: Any) -> None:
             if persist:
                 save_window_state()
+            if owns_loader:
+                page_loader.close()
             super().closeEvent(event)
 
     window = Shell()
@@ -326,6 +345,8 @@ def _build_window(vm: PlayerViewModel, prefs: UiPreferences | None = None) -> An
     window._refresh = refresh  # type: ignore[attr-defined]
     window._status = player_bar.status  # type: ignore[attr-defined]
     window._viewmodel = vm  # type: ignore[attr-defined]
+    window._catalog = catalog  # type: ignore[attr-defined]
+    window._loader = page_loader  # type: ignore[attr-defined]
     window._sidebar = sidebar  # type: ignore[attr-defined]
     window._pages = pages  # type: ignore[attr-defined]
     window._nav_buttons = sidebar.buttons  # type: ignore[attr-defined]
@@ -336,7 +357,7 @@ def _build_window(vm: PlayerViewModel, prefs: UiPreferences | None = None) -> An
     return window
 
 
-def run_window(player: Any) -> int:
+def run_window(player: Any, catalog: CatalogGateway | None = None) -> int:
     """Показать окно и блокироваться до закрытия."""
     import signal
 
@@ -356,7 +377,7 @@ def run_window(player: Any) -> int:
     except Exception:
         log.warning("не удалось прочитать состояние окна", exc_info=True)
         prefs = UiPreferences()
-    window = _build_window(viewmodel, prefs)
+    window = _build_window(viewmodel, prefs, catalog=catalog)
     window.show()
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.

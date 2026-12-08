@@ -10,6 +10,7 @@ import pytest
 from neurowave.errors import (
     ApiError,
     AuthError,
+    CapabilityMissing,
     NetworkError,
     NeuroWaveError,
     SubscriptionRequired,
@@ -134,3 +135,10 @@ def test_secret_in_exception_is_not_in_any_field() -> None:
 def test_action_is_used_verbatim_in_error_message() -> None:
     state = state_from_error(ApiError("x"), "загрузить плейлисты")
     assert state.message == "Не удалось загрузить плейлисты"
+
+
+def test_capability_missing_is_unsupported_with_own_message() -> None:
+    state = state_from_error(CapabilityMissing("Сервис не отдаёт медиатеку"), "загрузить медиатеку")
+    assert state.status is PageStatus.UNSUPPORTED
+    assert state.message == "Сервис не отдаёт медиатеку"
+    assert state.retryable is False

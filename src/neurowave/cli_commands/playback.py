@@ -160,6 +160,7 @@ def _stop_quietly(service) -> None:
 
 def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
     from ..ui.app import UiUnavailable, is_available, run_window
+    from ..ui.data.catalog import CatalogGateway
 
     available, reason = is_available()
     if not available:
@@ -167,10 +168,11 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
         return 1
 
     player = _build_player(args, ctx)
+    catalog = CatalogGateway(adapter=ctx.adapter, router=ctx.router, store=ctx.db)
     mpris = _start_mpris(player) if getattr(args, "mpris", False) else None
     try:
         try:
-            return run_window(player)
+            return run_window(player, catalog)
         except UiUnavailable as exc:
             print(f"Окно недоступно: {exc}", file=sys.stderr)
             return 1

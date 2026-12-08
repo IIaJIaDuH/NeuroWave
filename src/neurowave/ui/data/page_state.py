@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Generic, Iterable, TypeVar
 
-from neurowave.errors import AuthError, NetworkError, SubscriptionRequired
+from neurowave.errors import AuthError, CapabilityMissing, NetworkError, SubscriptionRequired
 
 T = TypeVar("T")
 
@@ -86,6 +86,13 @@ def state_from_error(exc: BaseException, action: str) -> PageState[Any]:
         return PageState(
             status=PageStatus.UNSUPPORTED,
             message="Нужна подписка сервиса",
+            retryable=False,
+        )
+    if isinstance(exc, CapabilityMissing):
+        # Текст пишет шлюз каталога (русская фраза без данных сервиса).
+        return PageState(
+            status=PageStatus.UNSUPPORTED,
+            message=str(exc) or "Сервис не поддерживает эту возможность",
             retryable=False,
         )
     # ApiError, прочие NeuroWaveError и любые неожиданные исключения — обычная ошибка с повтором.
