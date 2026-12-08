@@ -104,6 +104,8 @@ jobs:
           tests/test_ui_shell.py
           tests/test_ui_wiring.py
           tests/test_ui_music_pages.py
+          tests/test_ui_likes_model.py
+          tests/test_ui_favorites.py
           tests/test_ui_theme.py
           tests/test_ui_preferences.py
 

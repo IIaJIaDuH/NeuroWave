@@ -9,6 +9,7 @@ from neurowave.domain import Track
 from ..components.page_status import StatefulArea
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
+from ..data.like_controller import SECTION_LIBRARY, LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
 from ..theme import DEEP_SPACE
@@ -28,7 +29,9 @@ class LibraryPage:
         guarded: Guarded,
         catalog: CatalogGateway | None = None,
         loader: Loader | None = None,
+        likes: LikeController | None = None,
     ) -> None:
+        self._likes = likes
         self._catalog = catalog
         self._loader = loader
         self._generation = 0
@@ -57,7 +60,7 @@ class LibraryPage:
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(8)
-        self.table = TrackTable(vm, guarded, sortable=True)
+        self.table = TrackTable(vm, guarded, sortable=True, likes=likes)
         self.no_match = QLabel(NO_MATCH)
         self.no_match.setObjectName("Muted")
         self.no_match.setVisible(False)
@@ -78,13 +81,16 @@ class LibraryPage:
         if catalog is None or loader is None:
             self.area.show_state(PageState.unsupported(NO_CATALOG))
             return
+        if self._likes is not None:
+            self._likes.clear_stale(SECTION_LIBRARY)
         self.area.show_state(PageState.loading())
         self._generation = loader.request(
             LIBRARY_KEY, lambda: catalog.liked(LIBRARY_LIMIT), "загрузить медиатеку", EMPTY_MESSAGE
         )
 
     def on_show(self) -> None:
-        if not self._requested:
+        stale = self._likes is not None and self._likes.is_stale(SECTION_LIBRARY)
+        if not self._requested or stale:
             self._requested = True
             self.reload()
 
@@ -95,6 +101,8 @@ class LibraryPage:
         if result.key != LIBRARY_KEY or result.generation != self._generation:
             return
         state: PageState[Track] = result.state
+        if self._likes is not None and state.status is PageStatus.READY:
+            self._likes.seed_liked_list(state.items)
         self.table.set_tracks(state.items)
         self.area.show_state(state)
         self._sync_no_match()

@@ -11,6 +11,7 @@ from ..components.page_status import StatefulArea
 from ..components.ref_list import RefList
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
+from ..data.like_controller import LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
 from ..theme import DEEP_SPACE
@@ -32,6 +33,7 @@ class PlaylistsPage:
         guarded: Guarded,
         catalog: CatalogGateway | None = None,
         loader: Loader | None = None,
+        likes: LikeController | None = None,
     ) -> None:
         self._vm = vm
         self._guarded = guarded
@@ -86,7 +88,7 @@ class PlaylistsPage:
         head.addWidget(self.title, 1)
         head.addWidget(self.play_all)
         right_layout.addLayout(head)
-        self.table = TrackTable(vm, guarded)
+        self.table = TrackTable(vm, guarded, likes=likes)
         self.tracks_area = StatefulArea(self.table, on_retry=self.retry_tracks)
         right_layout.addWidget(self.tracks_area, 1)
         outer.addWidget(right, 1)

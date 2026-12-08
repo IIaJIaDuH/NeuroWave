@@ -22,7 +22,7 @@ SECTIONS: tuple[Section, ...] = (
     Section("wave", "Моя волна", "music", "≈", True),
     Section("search", "Поиск", "music", "⌕", True),
     Section("library", "Медиатека", "music", "▤", True),
-    Section("favorites", "Избранное", "music", "♥", False, "UI-02c"),
+    Section("favorites", "Избранное", "music", "♥", True),
     Section("playlists", "Плейлисты", "music", "☰", True),
     Section("queue", "Очередь", "music", "≡", True),
     Section("podcasts", "Подкасты", "music", "◉", False, "после беты"),

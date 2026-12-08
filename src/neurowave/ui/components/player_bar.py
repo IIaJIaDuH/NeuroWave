@@ -23,6 +23,9 @@ from PySide6.QtWidgets import (
 )
 
 from ...audio.dsp_profiles import BUILTIN_PROFILES
+from ...domain import Track
+from ..data.like_controller import LIKE_TITLE, PENDING_TEXT, UNLIKE_TITLE, LikeController
+from ..data.likes import LikeStatus
 from ..theme import DEEP_SPACE
 from ..timefmt import mmss
 from ..viewmodel import PlayerViewModel, UiState
@@ -37,8 +40,10 @@ Guarded = Callable[[str, Callable[[], Any]], None]
 class PlayerBar(QWidget):
     HEIGHT = 96
 
-    def __init__(self, vm: PlayerViewModel, guarded: Guarded) -> None:
+    def __init__(self, vm: PlayerViewModel, guarded: Guarded, likes: LikeController | None = None) -> None:
         super().__init__()
+        self._likes = likes
+        self._track: Track | None = None
         self.setObjectName("PlayerBar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setMinimumHeight(self.HEIGHT)
@@ -78,8 +83,16 @@ class PlayerBar(QWidget):
         texts.addWidget(self.title)
         texts.addWidget(self.subtitle)
         texts.addStretch(1)
+        self.like_button = QPushButton("♡")
+        self.like_button.setObjectName("IconButton")
+        self.like_button.setFixedSize(32, 32)
+        self.like_button.setAccessibleName(LIKE_TITLE)
+        self.like_button.setToolTip(LIKE_TITLE)
+        self.like_button.setEnabled(False)
+        self.like_button.clicked.connect(self._on_like)
         left_row.addWidget(self.cover)
         left_row.addLayout(texts, 1)
+        left_row.addWidget(self.like_button)
         root.addWidget(left)
 
         # --- центр: транспорт, перемотка, время ---------------------------
@@ -176,6 +189,9 @@ class PlayerBar(QWidget):
         root.addWidget(right)
 
         self._connect()
+        if likes is not None:
+            # Подписка снимается при удалении виджета; лямбда сам виджет не держит.
+            self.destroyed.connect(likes.on_change(self._render_like))
 
     # --- связки с view-model ----------------------------------------------
     def _connect(self) -> None:
@@ -197,6 +213,35 @@ class PlayerBar(QWidget):
             lambda index: guarded("Выход", lambda: vm.set_output(self.output.itemData(index)))
         )
 
+    def _on_like(self) -> None:
+        track, likes = self._track, self._likes
+        if track is not None and likes is not None:
+            likes.toggle(track)
+
+    def _render_like(self) -> None:
+        """♥ только для подтверждённого сервисом лайка; пока ответа нет, вид прежний."""
+        button = self.like_button
+        track, likes = self._track, self._likes
+        if track is None or likes is None:
+            button.setText("♡")
+            button.setEnabled(False)
+            button.setAccessibleName(LIKE_TITLE)
+            button.setToolTip("Нет текущего трека" if likes is not None else LIKE_TITLE)
+            return
+        view = likes.view(track)
+        allowed, reason = likes.can_like(track)
+        name = UNLIKE_TITLE if likes.next_op(track) == "unlike" else LIKE_TITLE
+        button.setText("♥" if view.liked is True else "♡")
+        button.setAccessibleName(name)
+        button.setEnabled(allowed)
+        if view.status is LikeStatus.PENDING:
+            tip = PENDING_TEXT
+        elif view.status is LikeStatus.FAILED:
+            tip = f"{view.message.rstrip('.')}. Нажмите, чтобы повторить."
+        else:
+            tip = name if allowed else reason
+        button.setToolTip(tip)
+
     def _seek_released(self) -> None:
         self._state["dragging"] = False
         # Длительность неизвестна или нулевая: перемотка недоступна, и
@@ -211,6 +256,10 @@ class PlayerBar(QWidget):
     # --- отрисовка ----------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
         state = self._state
+        self._track = snap.track
+        if snap.track is not None and self._likes is not None:
+            self._likes.seed((snap.track,))
+        self._render_like()
         seekable = snap.duration_known and snap.duration_ms > 0
         state["seekable"] = seekable
         state["length"] = snap.duration_ms if seekable else 0

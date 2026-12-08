@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from .navigation import HOME, SECTIONS, section
@@ -21,6 +22,8 @@ from .timefmt import mmss as _mmss  # noqa: F401  (реэкспорт для т�
 from .viewmodel import PlayerViewModel
 
 if TYPE_CHECKING:
+    from neurowave.domain import Track
+
     from .data.catalog import CatalogGateway
     from .data.loader import Loader
 
@@ -112,6 +115,7 @@ def _build_window(
     prefs: UiPreferences | None = None,
     catalog: CatalogGateway | None = None,
     loader: Loader | None = None,
+    confirm_unlike: Callable[[Track], bool] | None = None,
 ) -> Any:
     """Собрать окно. ``prefs`` — сохранённое состояние окна.
 
@@ -119,8 +123,11 @@ def _build_window(
     ``catalog`` — шлюз к провайдеру для музыкальных страниц; без него они
     показывают «не поддерживается». ``loader`` — фоновый загрузчик: если он
     не передан, окно создаёт свой и закрывает его вместе с собой, а переданный
-    остаётся на совести вызывающего.
+    остаётся на совести вызывающего. ``confirm_unlike`` — диалог «Убрать из
+    избранного?»; по умолчанию ``QMessageBox.question``, в тестах подменяется.
     """
+    from .data.like_controller import LikeController
+    from .data.likes import LikeBook
     from .data.loader import Loader as _Loader
 
     from PySide6.QtCore import Qt, QTimer
@@ -132,6 +139,7 @@ def _build_window(
         QHBoxLayout,
         QLineEdit,
         QMainWindow,
+        QMessageBox,
         QStackedWidget,
         QVBoxLayout,
         QWidget,
@@ -141,6 +149,7 @@ def _build_window(
     from .components.sidebar import Sidebar
     from .components.topbar import Topbar
     from .pages.common import MusicPage
+    from .pages.favorites import FavoritesPage
     from .pages.home import HomePage
     from .pages.library import LibraryPage
     from .pages.placeholder import placeholder_page
@@ -236,13 +245,27 @@ def _build_window(
         open_soundlab(vm)
         refresh()
 
+    def ask_unlike(track: Track) -> bool:
+        answer = QMessageBox.question(
+            window,
+            "Убрать из избранного",
+            f"Убрать «{track.title}» из избранного?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return bool(answer == QMessageBox.StandardButton.Yes)
+
+    likes: LikeController = LikeController(
+        LikeBook(), catalog, page_loader, confirm_unlike if confirm_unlike is not None else ask_unlike
+    )
     pages = QStackedWidget()
     page_index: dict[str, int] = {}
-    home = HomePage(vm, guarded, catalog, page_loader)
+    home = HomePage(vm, guarded, catalog, page_loader, likes=likes)
     wave = WavePage(vm, guarded, catalog, page_loader)
-    playlists = PlaylistsPage(vm, guarded, catalog, page_loader)
-    search = SearchPage(vm, guarded, catalog, page_loader, open_playlist=lambda ref: open_playlist(ref))
-    library = LibraryPage(vm, guarded, catalog, page_loader)
+    playlists = PlaylistsPage(vm, guarded, catalog, page_loader, likes=likes)
+    search = SearchPage(vm, guarded, catalog, page_loader, open_playlist=lambda ref: open_playlist(ref), likes=likes)
+    library = LibraryPage(vm, guarded, catalog, page_loader, likes=likes)
+    favorites = FavoritesPage(vm, guarded, catalog, page_loader, likes=likes)
     queue_page = QueuePage(vm, guarded)
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
     music: dict[str, MusicPage] = {
@@ -250,6 +273,7 @@ def _build_window(
         "wave": wave,
         "search": search,
         "library": library,
+        "favorites": favorites,
         "playlists": playlists,
         "queue": queue_page,
     }
@@ -270,6 +294,8 @@ def _build_window(
     def drain_pages() -> None:
         # Результаты фоновых загрузок приходят сюда из очереди загрузчика, не из потоков.
         for result in page_loader.drain():
+            if likes.handles(result.key):
+                likes.apply(result)
             for page in music.values():
                 if page.handles(result.key):
                     page.apply(result)
@@ -284,7 +310,7 @@ def _build_window(
         else:
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
-    player_bar = PlayerBar(vm, guarded)
+    player_bar = PlayerBar(vm, guarded, likes=likes)
     topbar = Topbar(lambda: sidebar.select("settings"), on_search=lambda text: topbar_search(text))
     search.on_query_changed = lambda text: mirror_to_topbar(text)
 
@@ -345,6 +371,7 @@ def _build_window(
     chain: list[QWidget] = [sidebar.buttons[item.id] for item in SECTIONS]
     chain += [home.wave_button]
     chain += [
+        player_bar.like_button,
         player_bar.prev_button,
         player_bar.play_button,
         player_bar.next_button,
@@ -408,12 +435,24 @@ def _build_window(
     output_timer.timeout.connect(load_outputs)
     output_timer.start(5000)
     load_outputs()
+    shown_error = {"text": ""}
+
+    def show_like_error() -> None:
+        # Ошибка лайка видна в строке статуса; текст уже безопасный (state_from_error).
+        text = likes.last_error
+        if text and text != shown_error["text"]:
+            player_bar.show_status(text, error=True)
+        shown_error["text"] = text
+
+    likes.on_change(show_like_error)
+    likes.start()
     refresh()
     # Для тестов: один кадр обновления без запуска таймера.
     window._refresh = refresh  # type: ignore[attr-defined]
     window._status = player_bar.status  # type: ignore[attr-defined]
     window._viewmodel = vm  # type: ignore[attr-defined]
     window._catalog = catalog  # type: ignore[attr-defined]
+    window._likes = likes  # type: ignore[attr-defined]
     window._loader = page_loader  # type: ignore[attr-defined]
     window._music_pages = music  # type: ignore[attr-defined]
     window._drain_pages = drain_pages  # type: ignore[attr-defined]

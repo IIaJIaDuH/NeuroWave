@@ -15,6 +15,7 @@ from ..components.ref_list import RefList
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
 from ..data.debounce import Debouncer
+from ..data.like_controller import LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
 from ..viewmodel import PlayerViewModel, UiState
@@ -45,6 +46,7 @@ class SearchPage:
         loader: Loader | None = None,
         open_playlist: Callable[[NamedRef], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        likes: LikeController | None = None,
     ) -> None:
         self._catalog = catalog
         self._loader = loader
@@ -66,7 +68,7 @@ class SearchPage:
         layout.addWidget(self.field)
 
         self.tabs = QTabWidget()
-        self.tracks = TrackTable(vm, guarded)
+        self.tracks = TrackTable(vm, guarded, likes=likes)
         self.artists = RefList(hint=ARTIST_HINT, accessible_name="Исполнители")
         self.albums = RefList(hint=ALBUM_HINT, accessible_name="Альбомы")
         self.playlists = RefList(on_activate=self._on_playlist, hint=PLAYLIST_HINT, accessible_name="Плейлисты")

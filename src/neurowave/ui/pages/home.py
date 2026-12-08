@@ -10,6 +10,7 @@ from neurowave.domain import Track
 from ..components.page_status import StatefulArea
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
+from ..data.like_controller import LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
 from ..theme import DEEP_SPACE
@@ -31,6 +32,7 @@ class HomePage:
         guarded: Guarded,
         catalog: CatalogGateway | None = None,
         loader: Loader | None = None,
+        likes: LikeController | None = None,
     ) -> None:
         self._catalog = catalog
         self._loader = loader
@@ -72,7 +74,7 @@ class HomePage:
         heading = QLabel("Недавно слушали")
         heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 4}px; font-weight: 600;")
         outer.addWidget(heading)
-        self.recent = TrackTable(vm, guarded)
+        self.recent = TrackTable(vm, guarded, likes=likes)
         self.recent_area = StatefulArea(self.recent, on_retry=self.reload)
         if catalog is None or loader is None:
             self.recent_area.show_state(PageState.unsupported(NO_CATALOG))

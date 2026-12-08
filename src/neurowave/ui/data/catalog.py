@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from neurowave.domain import NamedRef, SearchResults, Track
@@ -18,6 +19,15 @@ from neurowave.providers.router import ProviderRouter
 from neurowave.storage.db import Database
 
 _DEFAULT_TITLE = "Сервис"
+
+
+@dataclass(frozen=True)
+class LikeAbility:
+    """Что умеет сервис по лайкам: есть ли медиатека, чей это провайдер, почему нет."""
+
+    library: bool
+    provider: str | None
+    reason: str = ""
 
 
 class CatalogGateway:
@@ -82,3 +92,32 @@ class CatalogGateway:
     def playlist_tracks(self, playlist: NamedRef, limit: int = 500) -> list[Track]:
         self._require(Capability.PLAYLISTS, f"«{self.provider_title()}» не отдаёт плейлисты")
         return list(self._adapter.playlist_tracks(playlist.id, limit=limit))
+
+    # --- лайки (UI-02c) -------------------------------------------------
+    def like_ability(self) -> LikeAbility:
+        """Возможности лайков без ввода-вывода (роутер и протоколы в памяти).
+
+        Страницы всё равно зовут его через загрузчик: единое правило «шлюз
+        только из лямбды ``loader.request``».
+        """
+        router = self._router
+        provider = router.default if router is not None else None
+        library = self.supports(Capability.LIBRARY)
+        reason = "" if library else f"«{self.provider_title()}» не поддерживает избранное"
+        return LikeAbility(library=library, provider=provider, reason=reason)
+
+    def _require_like(self, track: Track) -> None:
+        self._require(Capability.LIBRARY, f"«{self.provider_title()}» не поддерживает избранное")
+        router = self._router
+        if router is not None and track.provider and track.provider != router.default:
+            raise CapabilityMissing(f"Лайк доступен только для треков сервиса «{self.provider_title()}»")
+
+    def like(self, track: Track) -> bool:
+        """Поставить лайк: одна попытка адаптера, ответ сервиса без изменений."""
+        self._require_like(track)
+        return bool(self._adapter.like(track.id))
+
+    def unlike(self, track: Track) -> bool:
+        """Убрать лайк: одна попытка адаптера, ответ сервиса без изменений."""
+        self._require_like(track)
+        return bool(self._adapter.unlike(track.id))

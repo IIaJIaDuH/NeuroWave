@@ -18,6 +18,8 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QTableView
 
 from neurowave.domain import Track
 
+from ..data.like_controller import LIKE_TITLE, UNLIKE_TITLE, LikeController
+from ..data.likes import LikeStatus, LikeView
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel
 
@@ -25,13 +27,30 @@ Guarded = Callable[[str, Callable[[], Any]], None]
 
 COLUMNS: tuple[str, ...] = ("№", "Название", "Исполнитель", "Альбом", "Длительность", "Источник")
 COL_NUMBER, COL_TITLE, COL_ARTIST, COL_ALBUM, COL_DURATION, COL_SOURCE = range(6)
+COL_STATUS = 6
+STATUS_HEADER = "Статус"
 NO_SOURCE = "—"
-LIKE_HINT = "Лайки с подтверждением появятся в UI-02c"
+HEART = "♥"
+RETRY_PREFIX = "Повторить: "
+LIKE_HINT = "Лайки недоступны в этом режиме"
 PLAYLIST_HINT = "Добавление в плейлист появится в UI-02c"
 ARTIST_HINT = "Страница исполнителя появится позже"
 ALBUM_HINT = "Страница альбома появится позже"
 UNAVAILABLE_HINT = "Трек недоступен у сервиса"
 SORT_ROLE = Qt.ItemDataRole.UserRole
+
+
+def status_text(view: LikeView) -> str:
+    """Подпись колонки «Статус»: только подтверждённое сервисом или идущая операция."""
+    if view.status is LikeStatus.PENDING:
+        return "отправляем…"
+    if view.status is LikeStatus.FAILED:
+        return "ошибка"
+    if view.status is LikeStatus.LIKED:
+        return "подтверждено"
+    if view.status is LikeStatus.NOT_LIKED:
+        return "убран"
+    return NO_SOURCE
 
 
 def _cell_text(track: Track, column: int, row: int) -> str:
@@ -51,9 +70,20 @@ def _cell_text(track: Track, column: int, row: int) -> str:
 class TrackTableModel(QAbstractTableModel):
     """Модель по неизменяемому набору треков; строки создаются по требованию."""
 
-    def __init__(self, parent: Any = None) -> None:
+    def __init__(self, parent: Any = None, likes: LikeController | None = None, with_status: bool = False) -> None:
         super().__init__(parent)
         self._tracks: tuple[Track, ...] = ()
+        self._likes = likes
+        self._with_status = with_status
+
+    def refresh_likes(self) -> None:
+        """Лайки изменились: перерисовать ♥, статус и цвет без смены строк."""
+        count = len(self._tracks)
+        if count:
+            self.dataChanged.emit(self.index(0, 0), self.index(count - 1, self.columnCount() - 1))
+
+    def _view(self, track: Track) -> LikeView | None:
+        return self._likes.view(track) if self._likes is not None else None
 
     def set_tracks(self, tracks: Sequence[Track]) -> None:
         self.beginResetModel()
@@ -67,12 +97,24 @@ class TrackTableModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(self._tracks)
 
     def columnCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
-        return 0 if parent.isValid() else len(COLUMNS)
+        if parent.isValid():
+            return 0
+        return len(COLUMNS) + (1 if self._with_status else 0)
 
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return COLUMNS[section]
+            return STATUS_HEADER if section == COL_STATUS else COLUMNS[section]
         return None
+
+    def _text(self, track: Track, column: int, row: int) -> str:
+        view = self._view(track)
+        if column == COL_STATUS:
+            return status_text(view) if view is not None else NO_SOURCE
+        text = _cell_text(track, column, row)
+        # ♥ — только по подтверждённому сервисом значению; пока лайк в пути, вид прежний.
+        if column == COL_TITLE and view is not None and view.liked is True:
+            return f"{HEART} {text}"
+        return text
 
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid() or not 0 <= index.row() < len(self._tracks):
@@ -80,18 +122,26 @@ class TrackTableModel(QAbstractTableModel):
         track = self._tracks[index.row()]
         column = index.column()
         if role == Qt.ItemDataRole.DisplayRole:
-            return _cell_text(track, column, index.row())
+            return self._text(track, column, index.row())
         if role == Qt.ItemDataRole.ToolTipRole:
-            text = _cell_text(track, column, index.row())
+            text = self._text(track, column, index.row())
+            view = self._view(track)
+            if view is not None and view.status is LikeStatus.FAILED and view.message:
+                text = f"{text}\n{view.message}"
             return text if track.available else f"{text}\n{UNAVAILABLE_HINT}"
         if role == SORT_ROLE:
             if column == COL_NUMBER:
                 return index.row()
             if column == COL_DURATION:
                 return track.duration_ms if track.duration_ms is not None else -1
+            if column == COL_STATUS:
+                return self._text(track, column, index.row()).casefold()
             return _cell_text(track, column, index.row()).casefold()
-        if role == Qt.ItemDataRole.ForegroundRole and not track.available:
-            return QBrush(QColor(DEEP_SPACE.muted))
+        if role == Qt.ItemDataRole.ForegroundRole:
+            view = self._view(track)
+            removed = view is not None and view.status is LikeStatus.NOT_LIKED
+            if not track.available or removed:
+                return QBrush(QColor(DEEP_SPACE.muted))
         if role == Qt.ItemDataRole.TextAlignmentRole and column in (COL_NUMBER, COL_DURATION):
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return None
@@ -128,11 +178,20 @@ class _FilterProxy(QSortFilterProxyModel):
 
 
 class TrackTable(QTableView):
-    def __init__(self, vm: PlayerViewModel, guarded: Guarded, sortable: bool = False, parent: Any = None) -> None:
+    def __init__(
+        self,
+        vm: PlayerViewModel,
+        guarded: Guarded,
+        sortable: bool = False,
+        parent: Any = None,
+        likes: LikeController | None = None,
+        show_status: bool = False,
+    ) -> None:
         super().__init__(parent)
         self._vm = vm
         self._guarded = guarded
-        self._model = TrackTableModel(self)
+        self._likes = likes
+        self._model = TrackTableModel(self, likes, with_status=show_status)
         self._proxy = _FilterProxy(self)
         self._proxy.setSourceModel(self._model)
         self.setModel(self._proxy)
@@ -156,6 +215,9 @@ class TrackTable(QTableView):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
             self.setColumnWidth(column, width)
         header.setSectionResizeMode(COL_TITLE, QHeaderView.ResizeMode.Stretch)
+        if show_status:
+            header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeMode.Interactive)
+            self.setColumnWidth(COL_STATUS, 130)
         header.setSectionsClickable(sortable)
         self.setSortingEnabled(sortable)
         if sortable:
@@ -165,9 +227,14 @@ class TrackTable(QTableView):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
         self.doubleClicked.connect(lambda index: self.play_row(index.row()))
+        if likes is not None:
+            # Отписка при удалении виджета: лямбда не держит ссылку на сам виджет.
+            self.destroyed.connect(likes.on_change(self._model.refresh_likes))
 
     # --- данные ---------------------------------------------------------
     def set_tracks(self, tracks: Sequence[Track]) -> None:
+        if self._likes is not None:
+            self._likes.seed(tuple(tracks))
         self._model.set_tracks(tracks)
 
     def set_filter(self, text: str) -> None:
@@ -208,8 +275,8 @@ class TrackTable(QTableView):
         menu.addAction("Играть следующим").triggered.connect(lambda: self._play_next(track))
         menu.addAction("В конец очереди").triggered.connect(lambda: self._enqueue(track))
         menu.addSeparator()
+        self._add_like_action(menu, track)
         for title, hint in (
-            ("Лайк", LIKE_HINT),
             ("В плейлист", PLAYLIST_HINT),
             ("Исполнитель", ARTIST_HINT),
             ("Альбом", ALBUM_HINT),
@@ -218,6 +285,31 @@ class TrackTable(QTableView):
             action.setEnabled(False)
             action.setToolTip(hint)
         return menu
+
+    def _add_like_action(self, menu: QMenu, track: Track) -> None:
+        likes = self._likes
+        if likes is None:
+            action = menu.addAction("Лайк")
+            action.setEnabled(False)
+            action.setToolTip(LIKE_HINT)
+            return
+        view = likes.view(track)
+        title = UNLIKE_TITLE if likes.next_op(track) == "unlike" else LIKE_TITLE
+        allowed, reason = likes.can_like(track)
+        if view.status is LikeStatus.FAILED:
+            title = RETRY_PREFIX + title
+        action = menu.addAction(title)
+        action.setEnabled(allowed)
+        action.setToolTip(view.message if allowed and view.status is LikeStatus.FAILED else reason)
+        action.triggered.connect(lambda: likes.toggle(track))
+
+    def selected_track(self) -> Track | None:
+        """Трек выбранной строки (после фильтра и сортировки) или ``None``."""
+        rows = self.selectionModel().selectedRows()
+        tracks = self.displayed_tracks()
+        if not rows or not 0 <= rows[0].row() < len(tracks):
+            return None
+        return tracks[rows[0].row()]
 
     def _on_context_menu(self, pos: QPoint) -> None:
         index = self.indexAt(pos)

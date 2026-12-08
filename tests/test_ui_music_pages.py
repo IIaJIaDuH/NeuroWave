@@ -1088,7 +1088,7 @@ def test_sections_ready_and_stages() -> None:
 
     ready = {item.id for item in SECTIONS if item.ready}
     assert {"home", "wave", "search", "library", "playlists", "queue", "soundlab"} <= ready
-    assert section("favorites").stage == "UI-02c"
+    assert section("favorites").ready is True  # UI-02c: страница «Избранное» готова
     assert section("podcasts").stage == "после беты"
     ids = [item.id for item in SECTIONS]
     assert ids.index("queue") == ids.index("playlists") + 1
@@ -1097,9 +1097,9 @@ def test_sections_ready_and_stages() -> None:
 
 def test_placeholder_texts_for_stub_sections(make_window) -> None:
     window = make_window(FakeCatalog())
-    window._nav_buttons["favorites"].click()
+    window._nav_buttons["usb"].click()
     page = window._pages.currentWidget()
-    assert any("UI-02c" in text for text in texts_of(page))
+    assert any("UI-06" in text for text in texts_of(page))
     window._nav_buttons["podcasts"].click()
     page = window._pages.currentWidget()
     assert any("после беты" in text for text in texts_of(page))

@@ -52,6 +52,8 @@ class UiState:
     dsp_confirmed: bool = False
     dsp_reason: str = ""
     wave_active: bool = False
+    # Текущий трек нужен кнопке ♥ плеер-бара. Не участвует в сравнении и to_dict.
+    track: Track | None = field(default=None, compare=False, repr=False)
 
     @property
     def progress(self) -> float:
@@ -399,6 +401,7 @@ class PlayerViewModel:
             dsp_confirmed=bool(getattr(dsp_status, "confirmed", False)),
             dsp_reason=getattr(dsp_status, "reason", None) or "",
             wave_active=bool(getattr(player, "wave_active", False)),
+            track=track,
         )
 
     def queue_view(self) -> QueueView:
