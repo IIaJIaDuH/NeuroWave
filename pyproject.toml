@@ -35,6 +35,9 @@ neurowave = "neurowave.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"neurowave.ui.franky" = ["art/franky-rig.json", "art/sprites/*.webp"]
+
 [tool.ruff]
 target-version = "py310"
 line-length = 120
