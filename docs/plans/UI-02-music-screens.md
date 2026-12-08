@@ -88,7 +88,7 @@ def state_from_error(exc: BaseException, action: str) -> PageState[Any]: ...
 | Ошибка | Состояние | Текст | `retryable` |
 |---|---|---|---|
 | `AuthError` | `AUTH_REQUIRED` | «Нужно войти в сервис: neurowave login» | False |
-| `NetworkError` | `OFFLINE` | «Нет сети — {action} не удалось. Повторите позже.» | True |
+| `NetworkError` | `OFFLINE` | «Нет сети — не удалось {action}. Повторите позже.» (`action` — инфинитив: «загрузить медиатеку») | True |
 | `SubscriptionRequired` | `UNSUPPORTED` | «Нужна подписка сервиса» | False |
 | `ApiError` и прочие `NeuroWaveError` | `ERROR` | «Не удалось {action}» | True |
 | любое другое исключение | `ERROR` | «Не удалось {action}» | True |
