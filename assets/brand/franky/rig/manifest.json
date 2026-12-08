@@ -1,0 +1,85 @@
+{
+  "status": "source-art; not calibrated rig",
+  "files": [
+    {
+      "path": "assets/brand/franky/rig/source/master.png",
+      "sha256": "41e2f0c1850051db4127683bd2ac16be857ddcc1d75c32380cd551a3b0f9ae32",
+      "width": 1254,
+      "height": 1254,
+      "bytes": 2168937,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/torso.png",
+      "sha256": "e8e22b107cdf51fab858cdf2b6851898237e916163f254f9e1c07a0e73cb9d28",
+      "width": 1254,
+      "height": 1254,
+      "bytes": 2054382,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/head-base.png",
+      "sha256": "d6cdb9d727a5ffb774f54e8b98179e7edced1062276d8f6c8f3f2b3b2244587f",
+      "width": 1254,
+      "height": 1254,
+      "bytes": 1543704,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/hair.png",
+      "sha256": "1557169df88429b9075aaef1a226c66f7c29c1b7795c0368ad218a6d2ee27b35",
+      "width": 1254,
+      "height": 1254,
+      "bytes": 1407434,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/visor.png",
+      "sha256": "157d0ed55b71af642cddb010c79468ca51c5002c920761c6b9de837c1e412b2e",
+      "width": 2172,
+      "height": 724,
+      "bytes": 1176178,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/headphones-components.png",
+      "sha256": "dbfa4f3c32a9be9be678ee51c69af4e1354410f9bbb8b243b5f2dd43821d5331",
+      "width": 1448,
+      "height": 1086,
+      "bytes": 1105684,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/eyes-sheet.png",
+      "sha256": "ad77691a13a73603e115fa0343c717640c5570c26fa2c0360228741278130472",
+      "width": 2172,
+      "height": 724,
+      "bytes": 1597896,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/mouth-sheet.png",
+      "sha256": "cc9c7a75815de69b45c482782c24602be469bc7f4c04204a1b734a7997c7c92d",
+      "width": 1448,
+      "height": 1086,
+      "bytes": 1572130,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/fx-sheet.png",
+      "sha256": "9545d96f3de5dd1c2c56ce91462fcb8b1bb0c20dcb262dda9a9c9e9b30d62891",
+      "width": 1448,
+      "height": 1086,
+      "bytes": 2269253,
+      "alpha": true
+    },
+    {
+      "path": "assets/brand/franky/rig/source/rig-guide.png",
+      "sha256": "95b1b80598b4c54e92ba98cfa36e7b700d2378d9b5e4d637db69040f625350ad",
+      "width": 1122,
+      "height": 1402,
+      "bytes": 2487810,
+      "alpha": true
+    }
+  ]
+}
