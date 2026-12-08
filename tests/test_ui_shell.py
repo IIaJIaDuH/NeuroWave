@@ -160,19 +160,17 @@ def test_section_is_restored(env, saved: str, expected: int) -> None:
         assert window._nav_buttons["soundlab"].isChecked()
 
 
-def test_soundlab_page_opens_existing_dialog(env, monkeypatch) -> None:
+def test_soundlab_page_embeds_editor_without_dialog_button(env) -> None:
     from PySide6.QtWidgets import QPushButton
 
-    import neurowave.ui.soundlab as soundlab
+    from neurowave.ui.soundlab import SoundLabEditor
 
-    opened = []
-    monkeypatch.setattr(soundlab, "open_soundlab", lambda vm: opened.append(vm))
-    build, _player, _backend, model = env
+    build, *_ = env
     window = build()
     window._nav_buttons["soundlab"].click()
-    button = next(b for b in window._pages.currentWidget().findChildren(QPushButton) if b.text() == "Открыть Sound Lab")
-    button.click()
-    assert opened == [model]
+    page = window._pages.currentWidget()
+    assert page.findChildren(SoundLabEditor)
+    assert all(b.text() != "Открыть Sound Lab" for b in page.findChildren(QPushButton))
 
 
 # --- клавиатура ---------------------------------------------------------

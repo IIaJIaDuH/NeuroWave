@@ -97,9 +97,7 @@ def test_volume_limit_is_explained_in_window(window) -> None:
 def test_pure_checkbox_reflects_mode(window) -> None:
     window, player, _, model = window
     player.play_tracks([make_track(1)])
-    from PySide6.QtWidgets import QCheckBox
-
-    checkbox = window.findChildren(QCheckBox)[0]
+    checkbox = window._player_bar.pure  # в разделе Sound Lab (UI-03) тоже есть QCheckBox
     assert checkbox.isChecked() is True  # профиль по умолчанию — pure
     checkbox.setChecked(False)
     assert model.dispatcher.wait_idle(3)

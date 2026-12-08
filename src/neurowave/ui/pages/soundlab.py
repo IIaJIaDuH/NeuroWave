@@ -1,33 +1,283 @@
-"""Страница Sound Lab: кнопка открывает прежний диалог (полировка — UI-03)."""
+"""Страница Sound Lab (UI-03): состояние цепи, расчётная АЧХ, A/B, откат, редактор.
+
+Страница не трогает плеер: команды уходят через `PlayerViewModel`, успех
+показывается только после `command_done` с id своей команды (гейт 1).
+A — подтверждённый профиль на момент открытия (или последнего «Применить»),
+B — черновик из редактора. Переключение — предпросмотр: `settings.dsp_profile`
+не меняется (гейт 2).
+"""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
-from PySide6.QtWidgets import QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
+from ...audio.dsp_profiles import AudioProfile, DspError
+from ..components.dsp_status import DspStatusPanel
+from ..components.eq_graph import CAPTION, POINTS, EqGraph
+from ..data.eq_curve import level_match_preamp, log_frequencies
+from ..soundlab import PENDING_TIMEOUT_S, SoundLabEditor, sentence
 from ..theme import DEEP_SPACE
+from ..viewmodel import PlayerViewModel, UiState
 from .scroll import scrollable
 
+SWITCHING = "Переключаем…"
+LEVEL_MATCH_NOTE = (
+    "Подобран по расчётному пику A: это оценка по расчёту, "
+    "а не гарантия отсутствия клиппинга."
+)
+DRAFT_CHANGED_NOTE = "Черновик изменён — нажмите «B», чтобы услышать правки."
 
-def soundlab_page(on_open: Callable[[], None]) -> QScrollArea:
-    body = QWidget()
-    layout = QVBoxLayout(body)
-    layout.setContentsMargins(24, 24, 24, 24)
-    layout.setSpacing(8)
-    title = QLabel("Sound Lab")
-    title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
-    note = QLabel("Эквалайзер и профили звука. Новый вид страницы появится на этапе UI-03.")
-    note.setObjectName("Muted")
-    note.setWordWrap(True)
-    button = QPushButton("Открыть Sound Lab")
-    button.setObjectName("PrimaryButton")
-    button.setMinimumHeight(40)
-    button.setMaximumWidth(240)
-    button.clicked.connect(lambda: on_open())
-    layout.addWidget(title)
-    layout.addWidget(note)
-    layout.addSpacing(8)
-    layout.addWidget(button)
-    layout.addStretch(1)
-    return scrollable(body)
+
+@dataclass
+class _AbPending:
+    kind: str  # "a", "b" или "revert"
+    profile: AudioProfile
+    deadline: float
+
+
+#: Длиннее — обрезка «…» на кнопках A и «Вернуть» (полное имя в подсказке).
+BUTTON_NAME_LIMIT = 24
+
+
+def _short(name: str, limit: int = BUTTON_NAME_LIMIT) -> str:
+    return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
+
+
+class SoundLabPage:
+    """Раздел окна; `widget` — прокручиваемая обёртка для QStackedWidget."""
+
+    def __init__(self, vm: PlayerViewModel, confirm: Callable[[str], bool] | None = None) -> None:
+        self._vm = vm
+        self._pending: dict[int, _AbPending] = {}
+        self._view = "A"
+        self._seen_profile: str | None = None
+        self._a: AudioProfile = vm.baseline_profile()
+        self._freqs = log_frequencies(POINTS)
+
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
+        title = QLabel("Sound Lab")
+        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        layout.addWidget(title)
+
+        self.panel = DspStatusPanel()
+        layout.addWidget(self.panel)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(16)
+        layout.addLayout(columns, 1)
+
+        left = QVBoxLayout()
+        left.setSpacing(8)
+        columns.addLayout(left, 4)
+        self.caption = QLabel(CAPTION)
+        self.caption.setObjectName("Muted")
+        self.graph = EqGraph()
+        left.addWidget(self.caption)
+        left.addWidget(self.graph, 1)
+
+        ab = QHBoxLayout()
+        self.a_button = QPushButton()
+        self.b_button = QPushButton("B: черновик")
+        for button in (self.a_button, self.b_button):
+            button.setCheckable(True)
+            button.setMinimumHeight(36)
+            ab.addWidget(button)
+        ab.addStretch(1)
+        left.addLayout(ab)
+        # «Вернуть» — во втором ряду: длинное имя профиля в одном ряду с A/B
+        # распирало колонку графика и выдавливало редактор за край.
+        match = QHBoxLayout()
+        self.revert_button = QPushButton()
+        self.revert_button.setMinimumHeight(36)
+        match.addWidget(self.revert_button)
+        self.match_button = QPushButton("Выровнять уровень B")
+        match.addWidget(self.match_button)
+        match.addStretch(1)
+        left.addLayout(match)
+        self.match_note = QLabel("")
+        self.match_note.setObjectName("Muted")
+        self.match_note.setWordWrap(True)
+        left.addWidget(self.match_note)
+        self.ab_status = QLabel("")
+        self.ab_status.setWordWrap(True)
+        self.ab_status.setObjectName("Muted")
+        left.addWidget(self.ab_status)
+
+        self.editor = SoundLabEditor(vm, confirm=confirm)
+        self.editor.setMinimumWidth(600)
+        columns.addWidget(self.editor, 7)
+
+        self.a_button.clicked.connect(lambda: self.switch("A"))
+        self.b_button.clicked.connect(lambda: self.switch("B"))
+        self.revert_button.clicked.connect(self.revert)
+        self.match_button.clicked.connect(self.match_level)
+        self.editor.draft_changed.connect(self._on_draft_changed)
+        self.editor.profile_applied.connect(self._on_applied)
+
+        self.widget: QScrollArea = scrollable(body)
+        self._refresh_labels()
+        self._redraw()
+
+    # --- вид ------------------------------------------------------------
+    @property
+    def view(self) -> str:
+        return self._view
+
+    @property
+    def reference(self) -> AudioProfile:
+        return self._a
+
+    def _show(self, text: str, kind: str = "") -> None:
+        self.ab_status.setText(text)
+        self.ab_status.setObjectName({"error": "StatusError", "warning": "Warning"}.get(kind, "Muted"))
+        style = self.ab_status.style()
+        style.unpolish(self.ab_status)
+        style.polish(self.ab_status)
+
+    def _refresh_labels(self) -> None:
+        busy = bool(self._pending)
+        short = _short(self._a.name)
+        self.a_button.setText(f"A: {short}")
+        self.a_button.setToolTip(f"A: {self._a.name}")
+        self.a_button.setChecked(self._view == "A")
+        self.b_button.setChecked(self._view == "B")
+        self.revert_button.setText(f"Вернуть «{short}»")
+        self.revert_button.setToolTip(f"Вернуть «{self._a.name}»")
+        self.revert_button.setEnabled(not busy)
+        self.a_button.setEnabled(not busy)
+        self.b_button.setEnabled(not busy)
+
+    def _redraw(self) -> None:
+        draft = self.editor.curve_profile()
+        self.graph.set_profiles(draft, self._a, "B: черновик", f"A: {self._a.name}")
+
+    def _on_draft_changed(self) -> None:
+        self._redraw()
+        if self._view == "B" and not self._pending:
+            self._show(DRAFT_CHANGED_NOTE)
+
+    def _on_applied(self, profile: AudioProfile) -> None:
+        self._a = profile
+        self._view = "A"
+        self._refresh_labels()
+        self._redraw()
+
+    # --- кадр -----------------------------------------------------------
+    def update_state(self, snap: UiState) -> None:
+        self.panel.update_state(snap)
+        now = time.monotonic()
+        self.editor.expire_pending(now)
+        expired = [key for key, item in self._pending.items() if item.deadline <= now]
+        for key in expired:
+            self._pending.pop(key)
+        if expired:
+            self._show("Результат неизвестен: проверьте состояние цепи выше.", "warning")
+            self._refresh_labels()
+        # Профиль сменили снаружи (плеер-бар): A следует за подтверждённым
+        # сохранённым. Реагируем только на смену id и только на сохранённый
+        # профиль: применённый несохранённый черновик остаётся эталоном A.
+        changed = self._seen_profile is not None and snap.profile_id != self._seen_profile
+        self._seen_profile = snap.profile_id
+        if (
+            changed
+            and self._view == "A"
+            and not self._pending
+            and snap.dsp_confirmed
+            and not snap.dsp_fallback
+            and self._vm.baseline_profile().id == snap.profile_id
+            and snap.profile_id != self._a.id
+        ):
+            self._a = self._vm.baseline_profile()
+            self._refresh_labels()
+            self._redraw()
+
+    # --- A/B ------------------------------------------------------------
+    def switch(self, which: str) -> None:
+        if which == "A":
+            profile = self._a
+            if self._view == "A":
+                self._refresh_labels()
+                return
+        else:
+            try:
+                profile = self.editor.collect()
+            except DspError as exc:
+                self._show(f"Проверьте параметры: {exc}", "error")
+                self._refresh_labels()
+                return
+        command_id = self._vm.preview_profile(profile)
+        self._pending[command_id] = _AbPending(which.lower(), profile, time.monotonic() + PENDING_TIMEOUT_S)
+        self._show(SWITCHING)
+        self._refresh_labels()
+
+    def revert(self) -> None:
+        profile = self._a
+        if self._vm.is_saved_profile(profile):
+            command_id = self._vm.set_profile(profile.id)
+        else:
+            command_id = self._vm.preview_profile(profile)
+        self._pending[command_id] = _AbPending("revert", profile, time.monotonic() + PENDING_TIMEOUT_S)
+        self._show(SWITCHING)
+        self._refresh_labels()
+
+    def match_level(self) -> None:
+        try:
+            draft = self.editor.collect()
+        except DspError as exc:
+            self._show(f"Проверьте параметры: {exc}", "error")
+            return
+        preamp = level_match_preamp(self._a, draft, self._freqs)
+        self.editor.set_preamp(preamp)
+        self.match_note.setText(f"Преамп B: {self.editor.preamp.value():+.1f} дБ. {LEVEL_MATCH_NOTE}")
+
+    # --- события команд ---------------------------------------------------
+    def handle_event(self, name: str, payload: dict[str, Any]) -> None:
+        """Раздать `command_done`/`command_error` по id: свои — странице, прочие — редактору."""
+        command_id = payload.get("command_id")
+        if name not in ("command_done", "command_error") or not isinstance(command_id, int):
+            return
+        pending = self._pending.pop(command_id, None)
+        if pending is None:
+            self.editor.handle_event(name, payload)
+            return
+        if name == "command_error":
+            self._show(sentence(str(payload.get("message") or "не удалось выполнить команду")), "error")
+        else:
+            self._finished(pending, bool(payload.get("fallback", False)))
+        self._refresh_labels()
+
+    def _finished(self, pending: _AbPending, fallback: bool) -> None:
+        if fallback:
+            self._show("Не переключилось: mpv не принял профиль — см. состояние цепи выше.", "warning")
+            return
+        if pending.kind == "b":
+            self._view = "B"
+            self._show(
+                "Слушаете B: черновик (не сохранён). "
+                f"После перезапуска вернётся «{self._vm.baseline_profile().name}»."
+            )
+        elif pending.kind == "a":
+            self._view = "A"
+            self._show(f"Слушаете A: «{self._a.name}»")
+        else:
+            self._view = "A"
+            self._show(f"Возвращено: «{pending.profile.name}»")
+
+
+def soundlab_page(vm: PlayerViewModel, confirm: Callable[[str], bool] | None = None) -> SoundLabPage:
+    return SoundLabPage(vm, confirm=confirm)

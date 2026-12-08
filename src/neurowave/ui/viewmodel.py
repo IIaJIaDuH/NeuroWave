@@ -18,7 +18,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-from ..audio.dsp_profiles import DspMode
+from ..audio.dsp_profiles import AudioProfile, DspMode
 from ..dispatcher import Command, CommandDispatcher
 from ..domain import Track
 from ..errors import NeuroWaveError
@@ -52,6 +52,11 @@ class UiState:
     dsp_confirmed: bool = False
     dsp_reason: str = ""
     wave_active: bool = False
+    # Откат DSP (UI-03): mpv не принял запрошенный профиль, и контроллер
+    # вернул прежний; `dsp_unknown` — вернуть не удалось, цепь неизвестна.
+    dsp_fallback: bool = False
+    dsp_requested: str = ""
+    dsp_unknown: bool = False
     # Текущий трек нужен кнопке ♥ плеер-бара. Не участвует в сравнении и to_dict.
     track: Track | None = field(default=None, compare=False, repr=False)
 
@@ -80,6 +85,9 @@ class UiState:
             "output_name": self.output_name,
             "quality": self.quality,
             "last_event": self.last_event,
+            "dsp_fallback": self.dsp_fallback,
+            "dsp_requested": self.dsp_requested,
+            "dsp_unknown": self.dsp_unknown,
         }
 
 
@@ -104,6 +112,7 @@ _COMMAND_ERROR_TITLES = {
     "output": "не удалось выбрать аудиовыход",
     "seek": "не удалось перемотать трек",
     "profile": "не удалось применить профиль звука",
+    "preview-profile": "не удалось включить предпросмотр профиля звука",
     "apply-profile": "не удалось применить профиль звука",
     "save-profile": "не удалось сохранить профиль звука",
     "delete-profile": "не удалось удалить профиль звука",
@@ -122,6 +131,8 @@ _COMMAND_ERROR_TITLES = {
     "move": "не удалось переставить трек в очереди",
     "clear-upcoming": "не удалось очистить очередь",
 }
+#: Команды Sound Lab: их успех окно показывает только по `command_done` с id.
+_TRACKED_DONE = frozenset({"profile", "apply-profile", "preview-profile", "save-profile", "delete-profile", "mode"})
 _DEFAULT_COMMAND_ERROR = "не удалось выполнить команду"
 _ERROR_TEXT_LIMIT = 300
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -283,6 +294,20 @@ class PlayerViewModel:
         if self._closed:
             return
         seq = _command_seq(command)
+        if command.name in _TRACKED_DONE:
+            # Подтверждение приходит всегда и по id: страница ждёт именно его.
+            result = command.result
+            self._events.put(
+                PendingEvent(
+                    name="command_done",
+                    payload={
+                        "command": command.name,
+                        "command_id": command.id,
+                        "fallback": bool(getattr(result, "fallback", False)),
+                        "confirmed": bool(getattr(result, "confirmed", False)),
+                    },
+                )
+            )
         with self._state_lock:
             if seq and seq < self._last_seq:
                 return  # запоздавший результат уже снятой команды
@@ -400,6 +425,9 @@ class PlayerViewModel:
             last_event=self._last_event,
             dsp_confirmed=bool(getattr(dsp_status, "confirmed", False)),
             dsp_reason=getattr(dsp_status, "reason", None) or "",
+            dsp_fallback=bool(getattr(dsp_status, "fallback", False)),
+            dsp_requested=getattr(dsp_status, "requested", None) or "",
+            dsp_unknown=bool(getattr(dsp_status, "fallback", False)) and profile is None,
             wave_active=bool(getattr(player, "wave_active", False)),
             track=track,
         )
@@ -426,8 +454,9 @@ class PlayerViewModel:
         generation = self.dispatcher.bump_generation()
         self.dispatcher.submit(name, action, generation=generation)
 
-    def _cmd(self, name: str, action: Callable[[], Any]) -> None:
-        self.dispatcher.submit(name, action, generation=self.dispatcher.generation)
+    def _cmd(self, name: str, action: Callable[[], Any]) -> int:
+        """Поставить команду; возвращает её id (`command_done`/`command_error` несут его)."""
+        return int(self.dispatcher.submit(name, action, generation=self.dispatcher.generation).id)
 
     def start_wave(self) -> None:
         self._nav("wave", self.player.start_wave)
@@ -482,21 +511,42 @@ class PlayerViewModel:
         """(id, имя, встроенный) для списка в Sound Lab."""
         return list(self.player.profiles.describe())
 
-    def set_profile(self, profile_id: str) -> None:
-        self._cmd("profile", lambda: self.player.set_dsp_profile(profile_id))
+    def baseline_profile(self) -> AudioProfile:
+        """Профиль «A»: подтверждённый сохранённый, иначе из настроек. Без IO.
 
-    def apply_profile(self, profile: Any) -> None:
-        """Применить собранный профиль (в том числе несохранённый)."""
-        self._cmd("apply-profile", lambda: self.player.set_dsp_profile(profile))
+        Несохранённый предпросмотр базой не считается: после перезапуска
+        вернётся именно сохранённый профиль.
+        """
+        player = self.player
+        status = getattr(player.dsp, "status", None)
+        current = getattr(status, "profile", None)
+        if current is not None and getattr(status, "confirmed", False) and player.profiles.get(current.id) == current:
+            return current
+        return player.profiles.resolve(player.settings.dsp_profile)
 
-    def save_profile(self, profile: Any) -> None:
-        self._cmd("save-profile", lambda: self.player.save_profile(profile))
+    def is_saved_profile(self, profile: AudioProfile) -> bool:
+        """Профиль совпадает со встроенным или сохранённым (в памяти, без IO)."""
+        return bool(self.player.profiles.get(profile.id) == profile)
 
-    def delete_profile(self, profile_id: str) -> None:
-        self._cmd("delete-profile", lambda: self.player.delete_profile(profile_id))
+    def set_profile(self, profile_id: str) -> int:
+        return self._cmd("profile", lambda: self.player.set_dsp_profile(profile_id))
 
-    def set_mode(self, mode: str) -> None:
-        self._cmd("mode", lambda: self.player.set_dsp_mode(mode))
+    def apply_profile(self, profile: Any) -> int:
+        """Применить собранный профиль; несохранённый ядро ставит как предпросмотр."""
+        return self._cmd("apply-profile", lambda: self.player.set_dsp_profile(profile))
+
+    def preview_profile(self, profile: Any) -> int:
+        """Послушать профиль без записи в настройки (A/B)."""
+        return self._cmd("preview-profile", lambda: self.player.preview_dsp_profile(profile))
+
+    def save_profile(self, profile: Any) -> int:
+        return self._cmd("save-profile", lambda: self.player.save_profile(profile))
+
+    def delete_profile(self, profile_id: str) -> int:
+        return self._cmd("delete-profile", lambda: self.player.delete_profile(profile_id))
+
+    def set_mode(self, mode: str) -> int:
+        return self._cmd("mode", lambda: self.player.set_dsp_mode(mode))
 
     def toggle_pure(self) -> None:
         current = getattr(self.player.dsp.status, "mode", None)

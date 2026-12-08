@@ -433,18 +433,32 @@ class PlayerService:
 
     @serialized
     def set_dsp_profile(self, profile: AudioProfile | str) -> DspStatus:
-        """Выбрать профиль звука: применить сейчас или сохранить до старта."""
-        chosen = (
-            profile
-            if isinstance(profile, AudioProfile)
-            else (self.profiles.get(profile) or resolve_profile(profile))
-        )
-        self.settings.dsp_profile = chosen.id
+        """Выбрать профиль звука: применить сейчас или сохранить до старта.
+
+        В настройки попадает только профиль из реестра (или встроенный) —
+        тот же, что в реестре. Несохранённый или изменённый черновик ведёт
+        себя как предпросмотр: иначе после перезапуска `sync()` не найдёт его.
+        """
+        if isinstance(profile, AudioProfile):
+            chosen = profile
+            persist = self.profiles.get(profile.id) == profile
+        else:
+            chosen = self.profiles.get(profile) or resolve_profile(profile)
+            persist = True
+        if persist:
+            self.settings.dsp_profile = chosen.id
         if getattr(self.backend, "is_running", False):
-            return self.dsp.apply(chosen)
+            return self.dsp.apply(chosen, persist=persist)
         # mpv ещё не запущен: не поднимаем процесс ради фильтра, но интерфейс
         # должен видеть выбранный профиль, а не предыдущий.
         return self.dsp.preselect(chosen)
+
+    @serialized
+    def preview_dsp_profile(self, profile: AudioProfile) -> DspStatus:
+        """Послушать профиль, не меняя `settings.dsp_profile` (A/B в Sound Lab)."""
+        if getattr(self.backend, "is_running", False):
+            return self.dsp.apply(profile, persist=False)
+        return self.dsp.preselect(profile)
 
     # --- аудиовыход ---------------------------------------------------
     def outputs(self) -> list[AudioOutput]:

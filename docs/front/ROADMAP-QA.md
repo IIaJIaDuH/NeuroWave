@@ -5,7 +5,7 @@ All stages proposed; stabilization-first, no runtime until gates passed. P0/P1 h
 | UI-00 | approve tokens, layout, mockups, component states, asset rights | owner review |
 | UI-01 | shell, sidebar/topbar, persistent transport, responsive | U-01, D-01/02/04/05/06 preserved — **done in code** ([plan](../plans/UI-01-shell.md)); real Mint/X11 smoke NOT RUN |
 | UI-02 | home, wave, search, library, queue, playlists | provider capability, loading/error tests — **done in code** ([plan](../plans/UI-02-music-screens.md)); favorites/likes with service confirmation done in UI-02c ([plan](../plans/UI-02c-favorites.md)); real Mint/X11 smoke NOT RUN |
-| UI-03 | Sound Lab polish | real DSP state, A/B, rollback |
+| UI-03 | Sound Lab polish | real DSP state, A/B, rollback — **done in code** ([plan](../plans/UI-03-soundlab.md)); measured FFT in UI-07; real Mint/X11 smoke NOT RUN |
 | UI-04 | brand assets, static Franky, icon/tray | canonical checksum, small icon tests |
 | UI-05 | Now Playing, mini, tray/MPRIS | one PlayerService, window tests |
 | UI-06 | USB wizard | no-clobber, dry-run, unplug/ENOSPC |

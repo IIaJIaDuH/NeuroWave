@@ -157,6 +157,7 @@ def _build_window(
     from .pages.queue import QueuePage
     from .pages.search import SearchPage
     from .pages.soundlab import soundlab_page
+    from .soundlab import _ask_confirm as ask_confirm
     from .pages.wave import WavePage
 
     owns_loader = loader is None
@@ -201,11 +202,17 @@ def _build_window(
         topbar.update_state(snap)
         for page in music.values():
             page.update_state(snap)
+        soundlab.update_state(snap)
         events = vm.drain()
         normal = ""
         cleared = False
         for event in events:
+            if event.name == "command_done":
+                # Подтверждение команд Sound Lab: ждёт его страница, а не строка статуса.
+                soundlab.handle_event(event.name, event.payload)
+                continue
             if event.name == "command_error":
+                soundlab.handle_event(event.name, event.payload)
                 # Ошибка команды из рабочего потока: показывается до
                 # подтверждённого успеха или более новой ошибки и не
                 # стирается фоновыми событиями.
@@ -239,12 +246,6 @@ def _build_window(
             vm.report_error(f"не удалось выполнить действие «{action.lower()}»", exc)
             refresh()
 
-    def open_lab() -> None:
-        from .soundlab import open_soundlab
-
-        open_soundlab(vm)
-        refresh()
-
     def ask_unlike(track: Track) -> bool:
         answer = QMessageBox.question(
             window,
@@ -267,6 +268,7 @@ def _build_window(
     library = LibraryPage(vm, guarded, catalog, page_loader, likes=likes)
     favorites = FavoritesPage(vm, guarded, catalog, page_loader, likes=likes)
     queue_page = QueuePage(vm, guarded)
+    soundlab = soundlab_page(vm, confirm=lambda text: ask_confirm(window, text))
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
     music: dict[str, MusicPage] = {
         "home": home,
@@ -306,7 +308,7 @@ def _build_window(
         if item.id in music:
             widget = music[item.id].widget
         elif item.id == "soundlab":
-            widget = soundlab_page(open_lab)
+            widget = soundlab.widget
         else:
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
@@ -455,6 +457,7 @@ def _build_window(
     window._likes = likes  # type: ignore[attr-defined]
     window._loader = page_loader  # type: ignore[attr-defined]
     window._music_pages = music  # type: ignore[attr-defined]
+    window._soundlab = soundlab  # type: ignore[attr-defined]
     window._drain_pages = drain_pages  # type: ignore[attr-defined]
     window._sidebar = sidebar  # type: ignore[attr-defined]
     window._pages = pages  # type: ignore[attr-defined]
