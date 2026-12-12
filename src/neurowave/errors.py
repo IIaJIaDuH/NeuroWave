@@ -24,6 +24,10 @@ class SubscriptionRequired(NeuroWaveError):
     """Функция недоступна без активной подписки сервиса."""
 
 
+class CapabilityMissing(NeuroWaveError):
+    """У провайдера нет нужной возможности; текст безопасен для показа."""
+
+
 class ApiError(NeuroWaveError):
     """Сервис вернул ошибку, которую нельзя исправить локально."""
 

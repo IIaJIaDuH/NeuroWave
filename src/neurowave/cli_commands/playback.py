@@ -16,7 +16,7 @@ from typing import Any
 from .. import __version__
 from ..audio.dsp_profiles import DspMode
 from ..domain import Track
-from ..errors import PlayerError
+from ..errors import ConfigError, PlayerError
 from ..player import PlayerService
 from ..providers import AuthKind, Capability, ProviderNotImplemented, TokenHolder, implements
 from ..queue import Queue
@@ -160,6 +160,7 @@ def _stop_quietly(service) -> None:
 
 def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
     from ..ui.app import UiUnavailable, is_available, run_window
+    from ..ui.data.catalog import CatalogGateway
 
     available, reason = is_available()
     if not available:
@@ -167,10 +168,12 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
         return 1
 
     player = _build_player(args, ctx)
+    catalog = CatalogGateway(adapter=ctx.adapter, router=ctx.router, store=ctx.db)
     mpris = _start_mpris(player) if getattr(args, "mpris", False) else None
     try:
         try:
-            return run_window(player)
+            # Окно пишет настройки сразу после подтверждённого изменения (строго: битый файл не трогает).
+            return run_window(player, catalog, save_settings=lambda: ctx.save_settings(strict=True))
         except UiUnavailable as exc:
             print(f"Окно недоступно: {exc}", file=sys.stderr)
             return 1
@@ -178,7 +181,19 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
         _stop_quietly(mpris)
         player.stop()
         player.close()
+        _save_on_exit(ctx)
+
+
+def _save_on_exit(ctx: Context) -> None:
+    """Запись настроек при выходе: повреждённый файл не заменяется, пользователь предупреждён."""
+    try:
         ctx.save_settings()
+    except ConfigError as exc:
+        log.warning("настройки не записаны при выходе: %s", type(exc).__name__)
+        print(
+            "Настройки не записаны: файл config.json повреждён — исправьте или удалите его.",
+            file=sys.stderr,
+        )
 
 
 def _cmd_tray(args: argparse.Namespace, ctx: Context) -> int:
@@ -203,7 +218,7 @@ def _cmd_tray(args: argparse.Namespace, ctx: Context) -> int:
         _stop_quietly(mpris)
         player.stop()
         player.close()
-        ctx.save_settings()
+        _save_on_exit(ctx)
 
 
 def _play_session(
@@ -223,7 +238,7 @@ def _play_session(
         _stop_quietly(mpris)
         player.stop()
         player.close()
-        ctx.save_settings()
+        _save_on_exit(ctx)
     return 0
 
 

@@ -13,6 +13,7 @@ from typing import Any
 from ..config import ConfigStore, Paths
 from ..providers import AuthKind, all_specs, discover, plugin_errors, planned
 from ..storage import MediaCache, TokenStore
+from ..storage.cache import disk_shortage, shortage_text
 from .context import _resolve_provider_id
 
 log = logging.getLogger(__name__)
@@ -121,4 +122,9 @@ def _cmd_cache(args: argparse.Namespace) -> int:
     print(
         f"Кеш: {stats.megabytes_used} МБ из {stats.megabytes_quota} МБ, файлов: {stats.count}"
     )
+    shortage = disk_shortage(
+        paths.cache_dir / "media", settings.cache_quota_bytes, used_bytes=stats.bytes_used
+    )
+    if shortage is not None:
+        print(f"Внимание: {shortage_text(shortage)}.")
     return 0

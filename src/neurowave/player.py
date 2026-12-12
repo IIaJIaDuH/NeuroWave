@@ -12,14 +12,15 @@ import functools
 import logging
 import threading
 import time
-from typing import Any, Callable, Iterable, Protocol, TypeVar
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable, Mapping, Protocol, TypeVar
 
 from .audio.backend import AudioBackend
 from .audio.dsp_controller import DspController, DspStatus
 from .audio.devices import AudioOutput
 from .audio.dsp_profiles import AudioProfile, resolve_profile
 from .audio.profile_store import ProfileRegistry
-from .config import SAFE_VOLUME, Settings
+from .config import SAFE_VOLUME, Settings, checked_update
 from .domain import Quality, StreamInfo, Track
 from .events import (
     CacheHit,
@@ -71,6 +72,18 @@ def serialized(method: _F) -> _F:
             return method(self, *args, **kwargs)
 
     return wrapper  # type: ignore[return-value]
+
+STALE_QUEUE_MESSAGE = "Очередь изменилась — обновите список"
+
+
+@dataclass(frozen=True)
+class QueueView:
+    """Неизменяемый снимок очереди для интерфейса."""
+
+    items: tuple[Track, ...]
+    position: int
+    wave_active: bool
+
 
 MAX_CONSECUTIVE_FAILURES = 2
 #: Трек, проигравший дольше этого, считается рабочим: его поздний обрыв
@@ -126,6 +139,7 @@ class PlayerService:
         # Автопереход идёт из потока аудиособытий, а команды — из CLI/MPRIS.
         # Старт трека должен выполняться целиком, иначе события перепутаются.
         self._lock = threading.RLock()
+        self._queue_view: QueueView | None = None
         self._current_history_id: int | None = None
         self._current_quality: Quality | None = None
         self._current_from_cache = False
@@ -225,6 +239,89 @@ class PlayerService:
     def play_track(self, track: Track) -> Track | None:
         return self.play_tracks([track])
 
+    # --- операции очереди (UI-02) -------------------------------------
+    @property
+    def wave_active(self) -> bool:
+        return bool(self._wave.active)
+
+    @serialized
+    def enqueue(self, tracks: Iterable[Track]) -> int:
+        """Добавить доступные треки в конец; возвращает, сколько добавлено."""
+        items = [track for track in tracks if track.available]
+        self.queue.extend(items)
+        return len(items)
+
+    @serialized
+    def play_next(self, track: Track) -> int:
+        """Поставить трек сразу после текущего; возвращает его позицию."""
+        if not track.available:
+            raise TrackUnavailable(f"Трек «{track.title}» недоступен")
+        return self.queue.insert_next(track)
+
+    @serialized
+    def remove_at(self, position: int, expected_key: str) -> None:
+        """Удалить трек с позиции; играющий трек удалить нельзя."""
+        self._check_queue_slot(position, expected_key)
+        if position == self.queue.position:
+            raise PlayerError("Нельзя удалить текущий трек: сначала включите другой")
+        self.queue.remove_at(position)
+
+    @serialized
+    def move(self, from_position: int, to_position: int, expected_key: str) -> None:
+        """Переставить трек; ``expected_key`` — ключ трека на ``from_position``."""
+        self._check_queue_slot(from_position, expected_key)
+        if not 0 <= to_position < len(self.queue):
+            raise PlayerError(STALE_QUEUE_MESSAGE)
+        self.queue.move(from_position, to_position)
+
+    @serialized
+    def play_at(self, position: int, expected_key: str) -> Track | None:
+        """Перейти к треку очереди и играть; недоступный трек пропускается (D-04)."""
+        self._check_queue_slot(position, expected_key)
+        if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
+            self.state.transition(PlayerStatus.READY)
+        self._failures = 0  # действие пользователя — новый счёт отказов
+        self._send_feedback("skip")
+        self.queue.jump(position)
+        if self._play_current_or_skip() is not None:
+            return None
+        return self.current_track
+
+    @serialized
+    def clear_upcoming(self) -> int:
+        """Удалить все треки после текущего; возвращает их число."""
+        return self.queue.clear_upcoming()
+
+    def queue_snapshot(self) -> QueueView:
+        """Снимок очереди для GUI: не ждёт замок плеера.
+
+        Окно зовёт его по таймеру из GUI-потока, а команда под замком может
+        ждать сеть (разрешение потока). Если замок занят, отдаём последний
+        согласованный снимок: устаревший вид безопасен, потому что каждая
+        операция над позицией сверяет ``expected_key``.
+        """
+        if not self._lock.acquire(blocking=False):
+            cached = self._queue_view
+            if cached is not None:
+                return cached
+            return QueueView(self.queue.items, self.queue.position, self.wave_active)
+        try:
+            view = QueueView(
+                items=self.queue.items,
+                position=self.queue.position,
+                wave_active=self.wave_active,
+            )
+            self._queue_view = view
+            return view
+        finally:
+            self._lock.release()
+
+    def _check_queue_slot(self, position: int, expected_key: str) -> None:
+        """Отклонить операцию, если на позиции уже другой трек (устаревший снимок)."""
+        items = self.queue.items
+        if not 0 <= position < len(items) or items[position].key != expected_key:
+            raise PlayerError(STALE_QUEUE_MESSAGE)
+
     # --- управление ---------------------------------------------------
     @serialized
     def toggle_pause(self) -> PlayerStatus:
@@ -239,6 +336,18 @@ class PlayerService:
         else:
             raise PlayerError(f"Пауза недоступна в состоянии {self.state.status.value}")
         return self.state.status
+
+    @serialized
+    def update_settings(self, changes: Mapping[str, Any]) -> Settings:
+        """Применить изменённые настройки страницы «Настройки».
+
+        Только ключи ``UPDATABLE_SETTINGS``; всё проверяется на копии, и при
+        любой ошибке (``ConfigError``) не применяется ничего.
+        """
+        candidate = checked_update(self.settings, changes)
+        for key in changes:
+            setattr(self.settings, key, getattr(candidate, key))
+        return self.settings
 
     @serialized
     def set_volume(self, volume: int) -> int:
@@ -336,18 +445,32 @@ class PlayerService:
 
     @serialized
     def set_dsp_profile(self, profile: AudioProfile | str) -> DspStatus:
-        """Выбрать профиль звука: применить сейчас или сохранить до старта."""
-        chosen = (
-            profile
-            if isinstance(profile, AudioProfile)
-            else (self.profiles.get(profile) or resolve_profile(profile))
-        )
-        self.settings.dsp_profile = chosen.id
+        """Выбрать профиль звука: применить сейчас или сохранить до старта.
+
+        В настройки попадает только профиль из реестра (или встроенный) —
+        тот же, что в реестре. Несохранённый или изменённый черновик ведёт
+        себя как предпросмотр: иначе после перезапуска `sync()` не найдёт его.
+        """
+        if isinstance(profile, AudioProfile):
+            chosen = profile
+            persist = self.profiles.get(profile.id) == profile
+        else:
+            chosen = self.profiles.get(profile) or resolve_profile(profile)
+            persist = True
+        if persist:
+            self.settings.dsp_profile = chosen.id
         if getattr(self.backend, "is_running", False):
-            return self.dsp.apply(chosen)
+            return self.dsp.apply(chosen, persist=persist)
         # mpv ещё не запущен: не поднимаем процесс ради фильтра, но интерфейс
         # должен видеть выбранный профиль, а не предыдущий.
         return self.dsp.preselect(chosen)
+
+    @serialized
+    def preview_dsp_profile(self, profile: AudioProfile) -> DspStatus:
+        """Послушать профиль, не меняя `settings.dsp_profile` (A/B в Sound Lab)."""
+        if getattr(self.backend, "is_running", False):
+            return self.dsp.apply(profile, persist=False)
+        return self.dsp.preselect(profile)
 
     # --- аудиовыход ---------------------------------------------------
     def outputs(self) -> list[AudioOutput]:

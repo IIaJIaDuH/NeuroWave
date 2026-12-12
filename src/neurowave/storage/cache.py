@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -47,6 +48,49 @@ class CacheStats:
     @property
     def megabytes_quota(self) -> float:
         return round(self.quota_bytes / 1024**2, 1)
+
+
+@dataclass(frozen=True)
+class DiskShortage:
+    """Свободного места меньше, чем квота кеша."""
+
+    free_bytes: int
+    quota_bytes: int
+
+
+def disk_shortage(directory: Path | str, quota_bytes: int, used_bytes: int = 0) -> DiskShortage | None:
+    """Нехватка места под квоту кеша или ``None``.
+
+    Проверяется диск ближайшего существующего предка ``directory`` (каталога
+    кеша может ещё не быть). ``used_bytes`` — что уже занимает кеш: при
+    вытеснении это место освободится, поэтому нехваткой не считается.
+    ``None`` при квоте 0, достаточном месте или ошибке чтения диска.
+    """
+    if quota_bytes <= 0:
+        return None
+    try:
+        probe = Path(directory)
+        while not probe.exists() and probe.parent != probe:
+            probe = probe.parent
+        free = shutil.disk_usage(probe).free
+    except OSError:
+        return None
+    if free + max(0, used_bytes) >= quota_bytes:
+        return None
+    return DiskShortage(free_bytes=free, quota_bytes=quota_bytes)
+
+
+def shortage_text(shortage: DiskShortage) -> str:
+    """Строка для пользователя: «свободно 3.2 ГБ — меньше квоты кеша 5 ГБ»."""
+    return (
+        f"свободно {_gigabytes(shortage.free_bytes)} ГБ — "
+        f"меньше квоты кеша {_gigabytes(shortage.quota_bytes)} ГБ"
+    )
+
+
+def _gigabytes(value: int) -> str:
+    text = f"{value / 1024**3:.1f}"
+    return text[:-2] if text.endswith(".0") else text
 
 
 @dataclass

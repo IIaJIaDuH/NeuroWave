@@ -1,0 +1,63 @@
+name: Franky audio
+on:
+  push:
+    branches: [front]
+    paths:
+      - 'src/neurowave/franky/**'
+      - 'src/neurowave/ui/franky/**'
+      - 'src/neurowave/ui/components/wave_*.py'
+      - 'tests/test_franky*.py'
+      - 'tests/test_ui_wave_art.py'
+      - 'tools/build_franky.py'
+      - 'tools/check_franky_audio.sh'
+      - '.github/workflows/franky.yml'
+  pull_request:
+    paths:
+      - 'src/neurowave/franky/**'
+      - 'src/neurowave/ui/franky/**'
+      - 'src/neurowave/ui/components/wave_*.py'
+      - 'tests/test_franky*.py'
+      - 'tests/test_ui_wave_art.py'
+      - 'tools/build_franky.py'
+      - 'tools/check_franky_audio.sh'
+      - '.github/workflows/franky.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-stream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    strategy:
+      fail-fast: false
+      matrix:
+        audio: [pulse, pipewire, pipewire-pulse]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq
+          audio_packages=(pipewire-bin wireplumber dbus-daemon)
+          case '${{ matrix.audio }}' in
+            pulse) audio_packages=(pulseaudio) ;;
+            pipewire-pulse) audio_packages+=(pipewire-pulse) ;;
+          esac
+          sudo apt-get install -y --no-install-recommends mpv pulseaudio-utils libegl1 libxkbcommon0 "${audio_packages[@]}"
+          pip install -e '.[franky,local,mpris]' pytest
+      - name: Build the native portrait renderer
+        run: python3 tools/build_franky.py
+      - name: Read only the selected player on a private output
+        run: bash tools/check_franky_audio.sh ${{ matrix.audio }}
+      - name: Run the full test suite
+        if: matrix.audio == 'pulse'
+        env:
+          NEUROWAVE_KEYRING: 'off'
+        run: |
+          pip install -e '.[dev,franky,local,mpris]'
+          ruff check src tests packaging tools
+          python -m mypy
+          python3 -m pytest -rs
