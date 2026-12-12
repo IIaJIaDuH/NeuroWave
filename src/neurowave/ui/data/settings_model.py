@@ -13,7 +13,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from neurowave.config import Settings
+from neurowave.config import MAX_CACHE_QUOTA_GB, MAX_CACHE_TTL_DAYS, Settings
 from neurowave.errors import ConfigError, NeuroWaveError
 
 #: Ключи настроек, которые можно менять со страницы.
@@ -64,6 +64,17 @@ def validate_change(settings: Settings, key: str, value: Any) -> tuple[bool, str
         if key in Settings.__dataclass_fields__:
             return False, f"Настройку «{name}» нельзя изменить на этой странице."
         return False, f"Неизвестная настройка «{name}»."
+
+    # Верхняя граница — до from_dict: он приводит большие значения к границе
+    # молча, а пользователь должен увидеть, что его значение не принято.
+    upper = {
+        "cache_quota_gb": (MAX_CACHE_QUOTA_GB, "гигабайт"),
+        "cache_ttl_days": (MAX_CACHE_TTL_DAYS, "дней"),
+    }
+    if key in upper and isinstance(value, (int, float)) and not isinstance(value, bool):
+        limit, unit = upper[key]
+        if value > limit:
+            return False, f"Некорректное значение: «{label(key)}» не может быть больше {int(limit)} {unit}."
 
     data = settings.to_dict()
     data[key] = value

@@ -256,7 +256,23 @@ def test_session_save_without_changes_does_not_touch_file(tmp_path):
     assert path.stat().st_mtime_ns == before
 
 
-def test_session_save_replaces_broken_file(tmp_path):
+def test_session_save_keeps_broken_file(tmp_path):
+    """D-02: сессия не заменяет испорченный config.json молча."""
+    store = _store(tmp_path)
+    session = Settings(volume=40)
+    baseline = Settings().to_dict()
+    path = tmp_path / "config" / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{битый json", encoding="utf-8")
+    before = _sha256(path)
+
+    with pytest.raises(ConfigError):
+        store.save_changes(session, baseline)
+    assert _sha256(path) == before
+
+
+def test_explicit_non_strict_save_replaces_broken_file(tmp_path):
+    """CLI-режим без strict по-прежнему заменяет битый файл (явный выбор)."""
     store = _store(tmp_path)
     session = Settings(volume=40)
     baseline = Settings().to_dict()
@@ -264,7 +280,7 @@ def test_session_save_replaces_broken_file(tmp_path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{битый json", encoding="utf-8")
 
-    store.save_changes(session, baseline)
+    store.save_changes(session, baseline, strict=False)
     assert store.load().volume == 40
 
 

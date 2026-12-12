@@ -328,3 +328,15 @@ def test_module_has_russian_docstring() -> None:
     doc = ast.get_docstring(_module_tree())
     assert doc
     assert any("а" <= ch.lower() <= "я" for ch in doc)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "word"),
+    [("cache_quota_gb", 1025, "гигабайт"), ("cache_quota_gb", 1e300, "гигабайт"), ("cache_ttl_days", 3651, "дней")],
+)
+def test_above_upper_bound_rejected_not_clamped(key: str, value: object, word: str) -> None:
+    ok, message = validate_change(_settings(), key, value)
+    assert ok is False
+    assert word in message
+    assert label(key) in message
+    assert key not in message

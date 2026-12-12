@@ -134,14 +134,16 @@ def test_strict_save_refuses_unreadable_file_and_keeps_it(tmp_path, raw: str) ->
     assert "не json" not in str(info.value)
 
 
-def test_default_save_still_replaces_broken_file_for_cli(tmp_path) -> None:
+def test_default_save_keeps_broken_file(tmp_path) -> None:
+    """D-02: без явного strict=False битый файл не заменяется (как и в окне)."""
     store = _store(tmp_path)
     store._paths.ensure()
     store._paths.settings_file.write_text("{не json", encoding="utf-8")
+    before = _sha(store._paths.settings_file)
     settings, baseline = _settings_with_change(reduced_motion=True)
-    merged = store.save_changes(settings, baseline)
-    assert merged["reduced_motion"] is True
-    assert json.loads(store._paths.settings_file.read_text(encoding="utf-8"))["reduced_motion"] is True
+    with pytest.raises(ConfigError):
+        store.save_changes(settings, baseline)
+    assert _sha(store._paths.settings_file) == before
 
 
 def test_strict_save_writes_changes_over_readable_file(tmp_path) -> None:
@@ -168,3 +170,69 @@ def test_strict_save_without_changes_does_not_touch_broken_file(tmp_path) -> Non
     store._paths.settings_file.write_text("{не json", encoding="utf-8")
     settings = Settings()
     assert store.save_changes(settings, settings.to_dict(), strict=True) == settings.to_dict()
+
+
+# --- A2: верхние границы квоты и срока, неизвестные ключи -------------------------
+@pytest.mark.parametrize(
+    ("changes", "expected_word"),
+    [({"cache_quota_gb": 1024.0}, None), ({"cache_ttl_days": 3650}, None)],
+)
+def test_upper_bound_accepted(changes: dict[str, Any], expected_word: str | None) -> None:
+    from neurowave.config import checked_update
+
+    candidate = checked_update(Settings(), changes)
+    assert candidate.cache_quota_gb <= 1024.0
+    assert candidate.cache_ttl_days <= 3650
+
+
+@pytest.mark.parametrize(
+    ("changes", "word"),
+    [
+        ({"cache_quota_gb": 1025.0}, "гигабайт"),
+        ({"cache_ttl_days": 3651}, "дней"),
+        ({"cache_quota_gb": 1e300}, "гигабайт"),
+        ({"cache_ttl_days": "5000"}, "дней"),  # числовая строка тоже не приводится молча
+    ],
+)
+def test_above_upper_bound_rejected_with_russian_text(changes: dict[str, Any], word: str) -> None:
+    from neurowave.config import checked_update
+
+    with pytest.raises(ConfigError) as info:
+        checked_update(Settings(), changes)
+    assert word in str(info.value)
+    assert "Traceback" not in str(info.value)
+
+
+def test_file_value_above_bound_loads_as_bound(tmp_path) -> None:
+    store = _store(tmp_path)
+    store._paths.ensure()
+    store._paths.settings_file.write_text(
+        json.dumps({"cache_quota_gb": 5000, "cache_ttl_days": 10**12}), encoding="utf-8"
+    )
+    settings = store.load()
+    assert settings.cache_quota_gb == 1024.0
+    assert settings.cache_ttl_days == 3650
+
+
+def test_unknown_key_survives_strict_save(tmp_path) -> None:
+    store = _store(tmp_path)
+    store._paths.ensure()
+    store._paths.settings_file.write_text(
+        json.dumps({"volume": 50, "future_option": 1, "nested_note": {"a": [1, 2]}}), encoding="utf-8"
+    )
+    settings, baseline = _settings_with_change(reduced_motion=True)
+    store.save_changes(settings, baseline, strict=True)
+    data = json.loads(store._paths.settings_file.read_text(encoding="utf-8"))
+    assert data["future_option"] == 1
+    assert data["nested_note"] == {"a": [1, 2]}
+    assert data["reduced_motion"] is True
+
+
+def test_unknown_key_survives_plain_save(tmp_path) -> None:
+    store = _store(tmp_path)
+    store._paths.ensure()
+    store._paths.settings_file.write_text(json.dumps({"future_option": "x"}), encoding="utf-8")
+    store.save(Settings(volume=33))
+    data = json.loads(store._paths.settings_file.read_text(encoding="utf-8"))
+    assert data["future_option"] == "x"
+    assert data["volume"] == 33

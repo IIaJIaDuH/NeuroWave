@@ -19,6 +19,7 @@ from ..providers import AuthKind, get_spec
 from ..providers.yandex import YANDEX_MUSIC_MIN_VERSION as YANDEX_MUSIC_MIN_VERSION
 from ..providers.yandex import _version_pair as _version_pair
 from ..storage import TokenStore, keyring_disabled
+from ..storage.cache import DiskShortage, MediaCache, disk_shortage, shortage_text
 from .context import _resolve_provider_id
 from .render import render_doctor_text
 
@@ -46,6 +47,27 @@ class DoctorCheck:
         return {"check": self.name, "ok": self.ok, "detail": self.detail}
 
 
+def _remote_provider_title(provider_id: str) -> str | None:
+    """Название провайдера, который играет не через mpv (пульт); иначе None."""
+    try:
+        info = get_spec(provider_id).info
+    except NeuroWaveError:
+        return None
+    return None if info.plays_in_mpv else info.title
+
+
+def _cache_shortage(paths: Paths, settings: Settings) -> DiskShortage | None:
+    """Нехватка места под квоту кеша. Занятое кешем не считается нехваткой."""
+    cache_dir = paths.cache_dir / "media"
+    used = 0
+    if cache_dir.is_dir():
+        try:
+            used = MediaCache(cache_dir, quota_bytes=settings.cache_quota_bytes).stats().bytes_used
+        except (OSError, NeuroWaveError):
+            used = 0
+    return disk_shortage(cache_dir, settings.cache_quota_bytes, used_bytes=used)
+
+
 def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
     """Собрать проверки окружения без вывода."""
     checks: list[tuple[str, bool, str]] = []
@@ -53,8 +75,28 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
     python_ok = sys.version_info >= (3, 10)
     checks.append(("Python ≥ 3.10", python_ok, sys.version.split()[0]))
 
+    # Настройки и провайдер нужны уже для строки mpv: пульту mpv не требуется.
+    # Ошибку config.json откладываем до своей строки, порядок строк прежний.
+    paths = Paths.resolve()
+    config_error: str | None = None
+    try:
+        settings = ConfigStore(paths).load()
+    except ConfigError as exc:
+        config_error = str(exc)
+        # Повреждённый файл не прекращает диагностику: безопасные значения по умолчанию.
+        settings = Settings()
+    provider_id = _resolve_provider_id(
+        argparse.Namespace(provider=requested_provider), settings
+    )
+
     mpv_path = shutil.which("mpv")
-    checks.append(("mpv", bool(mpv_path), mpv_path or "sudo apt install mpv"))
+    remote_title = _remote_provider_title(provider_id)
+    if mpv_path:
+        checks.append(("mpv", True, mpv_path))
+    elif remote_title is not None:
+        checks.append(("mpv", True, f"не нужен: {remote_title} — пульт"))
+    else:
+        checks.append(("mpv", False, "sudo apt install mpv"))
 
     if keyring_disabled():
         checks.append(
@@ -71,7 +113,6 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
                 ("keyring", True, "нет backend — токен будет в файле 0600")
             )
 
-    paths = Paths.resolve()
     try:
         paths.ensure()
         probe = paths.data_dir / ".write-test"
@@ -87,19 +128,11 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
     except OSError as exc:
         checks.append(("Каталоги XDG", False, str(exc)))
 
-    # Повреждённый config.json не должен прекращать диагностику: отмечаем
-    # неуспешную проверку и продолжаем с безопасными значениями по умолчанию.
-    try:
-        settings = ConfigStore(paths).load()
-    except ConfigError as exc:
-        checks.append(("Конфигурация", False, str(exc)))
-        settings = Settings()
-    else:
+    if config_error is None:
         checks.append(("Конфигурация", True, str(paths.settings_file)))
+    else:
+        checks.append(("Конфигурация", False, config_error))
 
-    provider_id = _resolve_provider_id(
-        argparse.Namespace(provider=requested_provider), settings
-    )
     checks.extend(_provider_dependency_checks(provider_id))
     try:
         provider_title = get_spec(provider_id).info.title
@@ -132,6 +165,11 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
         checks.append(("Сеть до API", True, "не проверяется для этого провайдера"))
     else:
         checks.append(("Сеть", True, "не требуется — файлы на диске"))
+
+    # Строка только при нехватке: в обычном случае вывод не меняется.
+    shortage = _cache_shortage(paths, settings)
+    if shortage is not None:
+        checks.append(("Место для кеша", False, shortage_text(shortage)))
 
     return [DoctorCheck(name, ok, detail) for name, ok, detail in checks]
 

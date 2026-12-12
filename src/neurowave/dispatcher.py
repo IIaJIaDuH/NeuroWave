@@ -7,7 +7,9 @@
 
 Что здесь честно ограничено: Python не умеет прерывать выполняющуюся функцию,
 поэтому таймаут — это (а) ограничение ожидания результата и (б) счётчик
-зависаний, а не kill потока. Устаревшие команды отменяются только до старта.
+зависаний, а не kill потока. Устаревшие команды отменяются только до старта. Липкая команда (`sticky`)
+не отменяется сменой поколения и не снимается `cancel_pending`: её выполняют
+всегда. Отменённые обычные команды видны слушателям отмены.
 """
 
 from __future__ import annotations
@@ -51,6 +53,8 @@ class Command:
     # Порядковый номер фактического выполнения. Выдаётся рабочим потоком,
     # поэтому отражает порядок завершения, а не порядок постановки в очередь.
     seq: int = 0
+    # Липкая команда не отменяется сменой поколения (см. docstring модуля).
+    sticky: bool = False
 
     @property
     def duration_ms(self) -> int | None:
@@ -76,6 +80,8 @@ class CommandDispatcher:
         self._error_listeners_lock = threading.Lock()
         self._completion_listeners: list[Callable[[Command], None]] = []
         self._completion_listeners_lock = threading.Lock()
+        self._cancel_listeners: list[Callable[[Command], None]] = []
+        self._cancel_listeners_lock = threading.Lock()
         self._sequences = itertools.count(1)
         self.default_timeout = default_timeout
         self._closed = False
@@ -109,6 +115,7 @@ class CommandDispatcher:
         *,
         generation: int | None = None,
         timeout: float | None = None,
+        sticky: bool = False,
     ) -> Command:
         with self._lock:
             if self._closed:
@@ -119,6 +126,7 @@ class CommandDispatcher:
                 action=action,
                 generation=self._generation if generation is None else generation,
                 timeout=timeout,
+                sticky=sticky,
             )
             self.stats["submitted"] += 1
         self._queue.put(command)
@@ -131,9 +139,12 @@ class CommandDispatcher:
         *,
         timeout: float | None = None,
         generation: int | None = None,
+        sticky: bool = False,
     ) -> Any:
         """Поставить команду и дождаться результата (для CLI и тестов)."""
-        command = self.submit(name, action, generation=generation, timeout=timeout)
+        command = self.submit(
+            name, action, generation=generation, timeout=timeout, sticky=sticky
+        )
         return self.result(command, timeout=timeout)
 
     def result(self, command: Command, timeout: float | None = None) -> Any:
@@ -190,16 +201,37 @@ class CommandDispatcher:
             except ValueError:
                 return
 
+    def add_cancel_listener(self, listener: Callable[[Command], None]) -> None:
+        """Подписать слушателя на отмену команд (устаревших или снятых).
+
+        Вызывается для каждой отменённой команды после `cancelled = True` и
+        до `done.set()`, в рабочем потоке или в потоке вызывающего
+        `cancel_pending`. Ошибка слушателя не роняет диспетчер.
+        """
+        if not callable(listener):
+            raise TypeError("Слушатель отмены должен быть вызываемым")
+        with self._cancel_listeners_lock:
+            if listener not in self._cancel_listeners:
+                self._cancel_listeners.append(listener)
+
+    def remove_cancel_listener(self, listener: Callable[[Command], None]) -> None:
+        with self._cancel_listeners_lock:
+            try:
+                self._cancel_listeners.remove(listener)
+            except ValueError:
+                return
+
     def cancel_pending(self, keep_generation: int | None = None) -> int:
-        """Отменить ещё не начатые команды старого поколения."""
+        """Отменить ещё не начатые команды старого поколения (липкие не трогает)."""
         keep = self._generation if keep_generation is None else keep_generation
         cancelled = 0
         with self._lock:
             pending = list(self._queue.queue)
         for command in pending:
-            if command is None or command.generation >= keep:
+            if command is None or command.sticky or command.generation >= keep:
                 continue
             command.cancelled = True
+            self._notify_cancel(command)
             command.done.set()
             cancelled += 1
             self.stats["cancelled"] += 1
@@ -229,10 +261,11 @@ class CommandDispatcher:
                 return
             if command.cancelled:
                 continue
-            if command.generation < self._generation:
+            if not command.sticky and command.generation < self._generation:
                 # Пока команда ждала, пользователь нажал следующую: старое
                 # действие уже неактуально и только перебьёт новое.
                 command.cancelled = True
+                self._notify_cancel(command)
                 command.done.set()
                 self.stats["cancelled"] += 1
                 continue
@@ -277,6 +310,16 @@ class CommandDispatcher:
                 listener(command)
             except Exception:
                 # Ошибка одного подписчика не должна убивать исполнитель.
+                continue
+
+    def _notify_cancel(self, command: Command) -> None:
+        """Сообщить слушателям отмены; сбой одного из них не важен для очереди."""
+        with self._cancel_listeners_lock:
+            listeners = list(self._cancel_listeners)
+        for listener in listeners:
+            try:
+                listener(command)
+            except Exception:
                 continue
 
     def _notify_completion(self, command: Command) -> None:
