@@ -40,6 +40,25 @@ def _wait(test, timeout=8):
     raise AssertionError("Timeout waiting for mpv or the isolated audio stream")
 
 
+def _wait_qt(condition, expected, panel):
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    loop = QEventLoop()
+    deadline = time.monotonic() + 4
+    while not condition():
+        if time.monotonic() >= deadline:
+            portrait = panel.portrait
+            process = portrait._process
+            raise AssertionError(
+                f"Timed out waiting for {expected}. "
+                f"bands={panel.pose.bands}, capture={panel.capture.status}, frames={portrait.frames}, "
+                f"fallback={portrait.fallback}, pending={portrait._pending is not None}, "
+                f"queued_bytes={process.bytesToWrite() if process else None}"
+            )
+        QTimer.singleShot(10, loop.quit)
+        loop.exec()
+
+
 def _check_panel(first, second, monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     import shiboken6
@@ -54,13 +73,7 @@ def _check_panel(first, second, monkeypatch):
     from neurowave.ui.viewmodel import PlayerViewModel
 
     app = QApplication.instance() or QApplication([])
-
-    def qt_wait(condition):
-        def ready():
-            app.processEvents()
-            return condition()
-
-        _wait(ready, timeout=4)
+    assert app.platformName() == "offscreen"
 
     with ExitStack() as stack:
         # The fixture has already loaded the local WAV into this backend.
@@ -86,27 +99,31 @@ def _check_panel(first, second, monkeypatch):
         def capture_stopped():
             return panel.capture._thread is None and not any(panel.pose.bands)
 
-        qt_wait(isolated_tone)
+        _wait_qt(isolated_tone, "isolated audio in the pose", panel)
         rendered = panel.portrait.frames
-        qt_wait(lambda: panel.portrait.frames > rendered)
+        _wait_qt(lambda: panel.portrait.frames > rendered, "a new native renderer frame", panel)
         assert not panel.portrait.fallback
 
         vm.toggle()
-        qt_wait(capture_stopped)
+        _wait_qt(capture_stopped, "capture to stop on pause", panel)
         assert not first.is_playing() and second.is_playing()
         vm.toggle()
-        qt_wait(isolated_tone)
+        _wait_qt(isolated_tone, "isolated audio after resume", panel)
         panel.audio.setChecked(False)
-        qt_wait(capture_stopped)
+        _wait_qt(capture_stopped, "capture to stop when switched off", panel)
         assert first.is_playing() and second.is_playing()
         panel.audio.setChecked(True)
-        qt_wait(isolated_tone)
+        _wait_qt(isolated_tone, "isolated audio after switching capture on", panel)
 
         renderer = panel.portrait._process
         assert renderer is not None
         panel.hide()
-        qt_wait(lambda: panel.capture._thread is None)
-        qt_wait(lambda: not shiboken6.isValid(renderer) or renderer.state() == QProcess.ProcessState.NotRunning)
+        _wait_qt(lambda: panel.capture._thread is None, "capture to stop after hide", panel)
+        _wait_qt(
+            lambda: not shiboken6.isValid(renderer) or renderer.state() == QProcess.ProcessState.NotRunning,
+            "the native renderer to exit after hide",
+            panel,
+        )
         assert panel.portrait._process is None and not panel._timer.isActive()
         assert first.is_playing() and second.is_playing()
 
