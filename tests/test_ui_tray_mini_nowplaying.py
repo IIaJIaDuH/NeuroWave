@@ -1040,3 +1040,29 @@ def test_franky_reports_final_failure_after_queue_finished(make):
     assert panel._options_row.isHidden()
     win._nowplaying._show_controls(True)
     assert not panel._options_row.isHidden()
+
+
+def test_franky_small_window_and_global_motion_preference(make) -> None:
+    settings = UiPreferences(nowplaying_mode="franky", franky_auto=True, franky_audio=True)
+    rig = make(prefs=settings)
+    rig.player.settings.reduced_motion = True
+    win = rig.window
+    _show(win)
+    win.resize(900, 600)
+    win._sidebar.select("nowplaying")
+    _process()
+    page = win._nowplaying
+    panel = page.franky
+    assert panel.engine.reduced and panel.reduce.isChecked() and not panel.reduce.isEnabled()
+    assert not panel.audio.isEnabled() and not panel.auto.isEnabled()
+    assert not settings.franky_reduced
+    assert panel.portrait.height() > 0
+    assert panel.portrait.geometry().bottom() < panel._options_row.geometry().top()
+    rig.player.settings.reduced_motion = False
+    panel.advance()
+    assert not panel.engine.reduced and panel.reduce.isEnabled() and not panel.reduce.isChecked()
+    assert panel.audio.isEnabled() and panel.audio.isChecked()
+    page._show_controls(False)
+    assert panel._options_row.isHidden() and not panel.portrait.isHidden()
+    page._show_controls(True)
+    assert panel.auto.isVisible() and not page.mode_note.isVisible()

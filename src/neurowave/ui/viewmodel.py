@@ -253,6 +253,10 @@ class PlayerViewModel:
 
     # --- события -------------------------------------------------------
     @property
+    def franky_reduced_motion(self) -> bool:
+        return self.player.settings.reduced_motion
+
+    @property
     def franky_audio_pid(self) -> int | None:
         """Local, non-blocking identity of the player output for an opt-in observer."""
         return getattr(self.player.backend, "audio_process_id", None)

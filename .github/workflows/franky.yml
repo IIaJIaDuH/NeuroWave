@@ -4,13 +4,17 @@ on:
     branches: [front]
     paths:
       - 'src/neurowave/franky/**'
-      - 'tests/test_franky_audio_live.py'
+      - 'src/neurowave/ui/franky/**'
+      - 'tests/test_franky*.py'
+      - 'tools/build_franky.py'
       - 'tools/check_franky_audio.sh'
       - '.github/workflows/franky.yml'
   pull_request:
     paths:
       - 'src/neurowave/franky/**'
-      - 'tests/test_franky_audio_live.py'
+      - 'src/neurowave/ui/franky/**'
+      - 'tests/test_franky*.py'
+      - 'tools/build_franky.py'
       - 'tools/check_franky_audio.sh'
       - '.github/workflows/franky.yml'
 permissions:
@@ -22,23 +26,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        audio: [pulse, pipewire]
+        audio: [pulse, pipewire, pipewire-pulse]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends mpv pulseaudio pulseaudio-utils pipewire-bin wireplumber dbus-daemon libegl1 libxkbcommon0
+          audio_packages=(pipewire-bin wireplumber dbus-daemon)
+          case '${{ matrix.audio }}' in
+            pulse) audio_packages=(pulseaudio) ;;
+            pipewire-pulse) audio_packages+=(pipewire-pulse) ;;
+          esac
+          sudo apt-get install -y --no-install-recommends mpv pulseaudio-utils libegl1 libxkbcommon0 "${audio_packages[@]}"
           pip install -e '.[franky,local,mpris]' pytest
       - name: Read only the selected player on a private output
         run: bash tools/check_franky_audio.sh ${{ matrix.audio }}
-      - name: Check animation and window
+      - name: Run the full test suite
+        if: matrix.audio == 'pulse'
         env:
           QT_QPA_PLATFORM: offscreen
           NEUROWAVE_KEYRING: 'off'
         run: |
+          pip install -e '.[dev,franky,local,mpris]'
+          ruff check src tests packaging tools
+          python -m mypy
           python3 tools/build_franky.py
-          python3 -m pytest tests/test_franky*.py tests/test_ui_tray_mini_nowplaying.py tests/test_ui_covers_qt.py -m 'not integration'
+          python3 -m pytest

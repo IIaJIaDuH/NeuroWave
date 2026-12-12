@@ -9,7 +9,7 @@ import time
 import pytest
 
 from neurowave.franky.engine import AnalysisFrame, FrankyEngine, RULES, SILENT
-from neurowave.franky.capture import Capture, pipewire_target, pulse_target
+from neurowave.franky.capture import LIVE, NO_AUDIO, Capture, pipewire_target, pulse_target
 
 
 def active():
@@ -232,6 +232,44 @@ def test_paced_pipe_restart_and_shutdown():
         c.close()
         c.join()
     assert not c._thread or not c._thread.is_alive()
+
+
+def test_capture_discards_partial_packet_after_gap_and_marks_stale(monkeypatch):
+    pytest.importorskip("numpy")
+    from neurowave.franky.analyzer import Analyzer
+
+    packets = []
+    original_push = Analyzer.push
+
+    def record(self, pcm, captured_at):
+        packets.append(pcm)
+        return original_push(self, pcm, captured_at)
+
+    monkeypatch.setattr(Analyzer, "push", record)
+    script = (
+        "import sys,time\n"
+        "w=sys.stdout.buffer\n"
+        "w.write(bytes(3840) + bytes([127])*101); w.flush()\n"
+        "time.sleep(.75)\n"
+        "w.write(bytes([127])*3 + bytes(3840)); w.flush()\n"
+        "time.sleep(.5)\n"
+    )
+    c = Capture(lambda pid: [sys.executable, "-c", script])
+    try:
+        c.select(1, 12)
+        deadline = time.monotonic() + 3
+        while (len(packets) < 1 or c.status != LIVE) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert packets and c.status == LIVE
+        time.sleep(0.35)
+        assert c.status == NO_AUDIO
+        while (len(packets) < 2 or c.status != LIVE) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(packets) >= 2 and packets[1] == bytes(3840)
+        assert c.status == LIVE
+    finally:
+        c.close()
+        c.join()
 
 
 def test_separated_bursts_and_phase_independent_timing():

@@ -9,6 +9,10 @@ NeuroWave's own source code is distributed under **MIT** (see [LICENSE](../LICEN
 | **TinyTag** | optional Python local metadata reader, `[local]` | [tinytag](https://github.com/tinytag/tinytag) · MIT | include upstream notice as required when bundled |
 | **yandex-music** | core Python client | [yandex-music](https://github.com/MarshalX/yandex-music-api) · LGPL-3.0 | verify installed distribution terms; ensure required notices/library-replacement rights |
 | **PySide6-Essentials / Qt** | optional Qt Widgets UI | [Qt for Python](https://doc.qt.io/qtforpython-6/) · LGPL/commercial/GPL options | verify exact installed build and all relevant LGPL obligations |
+| **NumPy** | audio analysis for Franky, `[franky]` and `[desktop]` | [NumPy](https://github.com/numpy/numpy) · BSD-3-Clause | review the notices for the selected distribution and its bundled libraries |
+| **PipeWire tools** | external `pw-dump` and `pw-cat` commands for Franky audio capture | [PipeWire](https://pipewire.org/) · MIT and LGPL terms in the distribution | system tools supplied separately; verify the selected build if bundled |
+| **PulseAudio tools** | external `pactl` and `parec` commands for Franky audio capture | [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/) · LGPL-2.1-or-later for the client tools | system tools supplied separately; verify the selected build if bundled |
+| **C++17 compiler** | local build of the optional Franky renderer, defaults to `g++` | [GCC](https://gcc.gnu.org/) or user-selected compiler | build-time tool; review the compiler runtime terms before distributing a compiled renderer |
 | **mpv** | external executable, **not** Python linked | [mpv](https://mpv.io/) · GPL-2.0-or-later for typical distribution | when bundling binary, meet corresponding license/source obligations |
 | **FFmpeg libraries used by mpv** | components of external mpv build | [FFmpeg](https://ffmpeg.org/legal.html) · depends on compiled modules/configuration | audit actual binary and enabled features |
 | **dbus-next** | optional MPRIS | [dbus-next](https://github.com/altdesktop/python-dbus-next) · MIT | include applicable notice when bundled |

@@ -12,7 +12,7 @@ import time
 from collections import deque
 from typing import Any, Callable
 
-from .engine import AnalysisFrame
+from .engine import FRAME_TTL, AnalysisFrame
 
 BLOCK = 3840
 WAIT = "Жду отдельный поток mpv"
@@ -121,7 +121,14 @@ class Capture:
         self._closed = False
         self._frames: deque[AnalysisFrame] = deque(maxlen=10)
         self._thread: threading.Thread | None = None
-        self.status = WAIT
+        self._status = WAIT
+        self._live_at = float("-inf")
+
+    @property
+    def status(self) -> str:
+        if self._status == LIVE and time.monotonic() - self._live_at > FRAME_TTL:
+            return NO_AUDIO
+        return self._status
 
     def select(self, generation: int, pid: int | None) -> None:
         request = (generation, pid) if pid and pid > 0 else None
@@ -129,7 +136,7 @@ class Capture:
             if self._closed or request == self._wanted:
                 return
             self._wanted = request
-            self.status = WAIT
+            self._status = WAIT
             self._frames.clear()
             self._changed.set()
             if request and self._thread is None:
@@ -167,13 +174,13 @@ class Capture:
                 if cmd and not self._changed.is_set():
                     self._read(request, cmd)
             except ImportError:
-                self.status = "Для анализа нужен NumPy"
+                self._status = "Для анализа нужен NumPy"
                 self._changed.wait()
                 continue
             except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
                 pass
             if not self._changed.is_set():
-                self.status = NO_AUDIO
+                self._status = NO_AUDIO
                 self._changed.wait(1.5)
 
     def _read(self, request: tuple[int, int], cmd: list[str]) -> None:
@@ -187,6 +194,7 @@ class Capture:
         )
         assert proc.stdout is not None
         buf = bytearray()
+        skip = 0
         last = time.monotonic()
         analyzed_at = float("-inf")
         try:
@@ -201,7 +209,13 @@ class Capture:
                 stamp = time.monotonic()
                 if stamp - last > 0.25:
                     analyzer = Analyzer(request[0])
+                    skip = (skip - len(buf)) % 4
+                    buf.clear()
                 last = stamp
+                if skip:
+                    discarded = min(skip, len(chunk))
+                    chunk = chunk[discarded:]
+                    skip -= discarded
                 buf.extend(chunk)
                 if analyzed_at == float("-inf") and buf.startswith((b"RIFF", b"RF64", b"OggS", b"fLaC")):
                     return
@@ -221,7 +235,8 @@ class Capture:
                         if request != self._wanted or self._changed.is_set():
                             return
                         self._frames.append(frame)
-                        self.status = LIVE
+                        self._live_at = frame.captured_at
+                        self._status = LIVE
         finally:
             proc.stdout.close()
             if proc.poll() is None:

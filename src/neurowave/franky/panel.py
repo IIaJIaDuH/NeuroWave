@@ -144,6 +144,7 @@ class FrankyPanel(QWidget):
         self._prefs = prefs
         self._closed = False
         self._active = False
+        self._global_reduce = False
         self._unsubscribe: list[Callable[[], None]] = []
         self._events: deque[tuple[str, str | None, float]] = deque(maxlen=128)
         self._pending_like: tuple[int, str] | None = None
@@ -201,24 +202,37 @@ class FrankyPanel(QWidget):
         p.franky_auto, p.franky_audio, p.franky_reduced = (
             self.auto.isChecked(),
             self.audio.isChecked(),
-            self.reduce.isChecked(),
+            p.franky_reduced if self._global_reduce else self.reduce.isChecked(),
         )
-        self.audio.setEnabled(not p.franky_reduced)
-        self.auto.setEnabled(not p.franky_reduced)
+        self._sync_motion()
         self.engine.configure(
             monotonic(),
             automatic=p.franky_auto,
-            reduced=p.franky_reduced,
             muted=not p.franky_audio or getattr(self, "_silent", False),
         )
         if self._active:
             self.advance()
+
+    def _sync_motion(self) -> None:
+        forced = bool(getattr(self._vm, "franky_reduced_motion", False))
+        reduced = forced or self._prefs.franky_reduced
+        if forced != self._global_reduce:
+            self._global_reduce = forced
+            blocked = self.reduce.blockSignals(True)
+            self.reduce.setChecked(reduced)
+            self.reduce.blockSignals(blocked)
+            self.reduce.setEnabled(not forced)
+            self.reduce.setToolTip("Включено в настройках плеера" if forced else "")
+        self.audio.setEnabled(not reduced)
+        self.auto.setEnabled(not reduced)
+        self.engine.configure(monotonic(), reduced=reduced)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         if self._closed or self._active:
             return
         self._active = True
+        self._sync_motion()
         self.portrait.start()
         now = monotonic()
         self.engine.configure(now, visible=True)
@@ -261,6 +275,7 @@ class FrankyPanel(QWidget):
     def snapshot(self, snap: Any) -> None:
         if not self._active:
             return
+        self._sync_motion()
         self._drain()
         self._track = snap.track
         self._silent = snap.applied_volume == 0
@@ -286,6 +301,8 @@ class FrankyPanel(QWidget):
     def advance(self) -> None:
         if not self._active:
             return
+        if self._global_reduce != bool(getattr(self._vm, "franky_reduced_motion", False)):
+            self._sync_motion()
         self._drain()
         engine = self.engine
         pid = self._vm.franky_audio_pid if self._vm and engine.accepts_audio and not self.portrait.fallback else None
