@@ -78,9 +78,9 @@
 
 ## Sprint 2 — Sound
 - [x] Выбран движок: отдельный mpv + IPC + lavfi ([ADR-0005](decisions/0005-audio-engine.md)).
-- [ ] Pure Hi-Fi bypass и Enhanced DSP.
-- [ ] EQ, preamp и anti-clipping limiter (8 полос PEQ, лимитер в конце цепи).
-- [ ] Пресеты Bluetooth/HDMI по стабильному идентификатору устройства.
+- [x] Pure Hi-Fi bypass и Enhanced DSP (Sound Lab PR-03, PR-04).
+- [x] EQ, preamp и anti-clipping limiter (8 полос PEQ, лимитер в конце цепи) — Sound Lab PR-03, PR-04.
+- [ ] Пресеты Bluetooth/HDMI по стабильному идентификатору устройства. Классификация выхода и общий пресет `bluetooth` есть (`audio/devices.py`, `audio/dsp_profiles.py`), привязки «профиль → устройство» нет: профиль один на всё (`dsp_profile`).
 - [ ] Измерения A/B с браузером на согласованном уровне.
 
 ## Sound Lab: план работ (PR-01…PR-10)
