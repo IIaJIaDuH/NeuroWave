@@ -23,7 +23,7 @@
 - [x] Очередь, библиотека, поиск, лайки, «Моя волна». Реализовано в headless-ядре.
 - [x] Вывод через mpv, обработка сбоев сети и недоступных треков.
 - [x] Кеш с квотой, LRU/TTL; история и снимок очереди в SQLite; CLI и диагностика.
-- [ ] Явный выбор аудиоустройства Bluetooth/HDMI из приложения (сейчас — системный маршрут).
+- [x] Явный выбор аудиоустройства Bluetooth/HDMI из приложения: `neurowave output --set`, выбор в окне (Sound Lab PR-05).
 - [x] Системный трей и MPRIS (`neurowave tray`, `neurowave wave --mpris`); проверка на живом рабочем столе — в smoke-тесте.
 - [ ] Smoke-тест на Linux Mint с реальным аккаунтом и устройствами.
 
@@ -78,9 +78,9 @@
 
 ## Sprint 2 — Sound
 - [x] Выбран движок: отдельный mpv + IPC + lavfi ([ADR-0005](decisions/0005-audio-engine.md)).
-- [ ] Pure Hi-Fi bypass и Enhanced DSP.
-- [ ] EQ, preamp и anti-clipping limiter (8 полос PEQ, лимитер в конце цепи).
-- [ ] Пресеты Bluetooth/HDMI по стабильному идентификатору устройства.
+- [x] Pure Hi-Fi bypass и Enhanced DSP (Sound Lab PR-04).
+- [x] EQ, preamp и anti-clipping limiter (8 полос PEQ, лимитер в конце цепи; PR-03/04, редактор — UI-03).
+- [ ] Пресеты Bluetooth/HDMI по стабильному идентификатору устройства (выход выбирается, профиль к нему пока не привязан).
 - [ ] Измерения A/B с браузером на согласованном уровне.
 
 ## Sound Lab: план работ (PR-01…PR-10)
