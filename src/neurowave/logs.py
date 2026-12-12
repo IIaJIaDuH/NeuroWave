@@ -12,7 +12,9 @@
 
 Уровень задаёт ``NEUROWAVE_LOG``: ``debug``, ``info`` (по умолчанию),
 ``warning``, ``error`` или ``off``. ``NEUROWAVE_LOG_STDERR=1`` дублирует
-журнал в stderr — для отладки в терминале.
+журнал в stderr — для отладки в терминале. Глобальный флаг CLI ``--verbose``
+(``configure_logging(..., verbose=True)``) включает уровень ``debug`` сильнее
+переменной, в том числе ``NEUROWAVE_LOG=off``.
 """
 
 from __future__ import annotations
@@ -127,26 +129,27 @@ def level_from_env(env: Mapping[str, str] | None = None) -> int | None:
     return _LEVELS.get(raw, logging.INFO)
 
 
+def effective_level(env: Mapping[str, str] | None = None, verbose: bool = False) -> int | None:
+    """Итоговый уровень: ``--verbose`` даёт ``DEBUG`` сильнее ``NEUROWAVE_LOG``."""
+    if verbose:
+        return logging.DEBUG
+    return level_from_env(env)
+
+
 def configure_logging(
     log_dir: Path,
     env: Mapping[str, str] | None = None,
     *,
-    debug: bool = False,
+    verbose: bool = False,
 ) -> Path | None:
     """Включить журнал в ``log_dir``. Возвращает путь файла или ``None``.
-
-    ``debug`` (флаг ``--verbose``) включает уровень debug и важнее
-    ``NEUROWAVE_LOG``: флаг задан в этом запуске, а переменная могла остаться
-    в окружении.
 
     Повторный вызов заменяет прежние обработчики (разные ``--home`` в одном
     процессе, тесты). Если каталог недоступен, приложение работает без
     файла журнала — это не причина падать.
     """
     env = os.environ if env is None else env
-    level = level_from_env(env)
-    if debug:
-        level = logging.DEBUG
+    level = effective_level(env, verbose)
     with _configure_lock:
         _remove_handlers()
         if level is None:

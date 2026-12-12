@@ -44,3 +44,4 @@ config.local.*
 
 # Локальные инструменты (статическая сборка mpv для проверок)
 .tools/
+/src/neurowave/franky/native/franky-render

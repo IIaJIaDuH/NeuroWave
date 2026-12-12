@@ -1,3 +1,7 @@
+> **Ветка front — интерфейс и DJ Franky 2.0.** [Frontend Design Hub / начать здесь](docs/front/README.md) · [Визуальные макеты](docs/front/mockups/README.md) · [Инструкция DJ Franky 2.0](docs/brand/FRANKY-ENGINE-2.md)
+>
+> Откройте **«DJ Franky»** в боковом меню или выберите **Franky** в разделе **«Сейчас играет»**. Под портретом можно включить **«Автоэмоции»** и **«В ритм»**.
+
 # NeuroWave 🎧
 
 [![tests](https://github.com/IIaJIaDuH/NeuroWave/actions/workflows/tests.yml/badge.svg)](https://github.com/IIaJIaDuH/NeuroWave/actions/workflows/tests.yml)
@@ -46,6 +50,7 @@
 
 ## Документация
 
+- [DJ Franky 2.0 — установка, настройки, состояния и проверка](docs/brand/FRANKY-ENGINE-2.md)
 - [Указатель документов](docs/README.md) — что актуально, что в архиве
 - [Концепция и ТЗ](docs/SPEC.md)
 - [Что уже реализовано](docs/IMPLEMENTATION.md)

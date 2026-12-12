@@ -8,7 +8,7 @@ import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .domain import RepeatMode
 from .errors import ConfigError
@@ -21,6 +21,10 @@ MAX_VOLUME = 130  # верхняя граница, которую принима
 SAFE_VOLUME = 100
 DEFAULT_CACHE_QUOTA_GB = 2.0
 DEFAULT_CACHE_TTL_DAYS = 7
+#: Верхние границы квоты и срока кеша. Нижняя — 0 (отрицательное по-прежнему
+#: приводится к нулю свойствами, а окно отвергает его явно).
+MAX_CACHE_QUOTA_GB = 1024.0
+MAX_CACHE_TTL_DAYS = 3650
 
 
 def _bad_setting(name: str, value: Any, expected: str) -> ConfigError:
@@ -216,8 +220,9 @@ class Settings:
         # Проверяем числовые поля сразу: иначе ошибка всплывёт только при
         # первом обращении к свойству (кеш, громкость) и уже с traceback.
         settings.volume = settings.clamp_volume(_coerce_volume(settings.volume))
-        settings.cache_quota_gb = _coerce_quota(settings.cache_quota_gb)
-        settings.cache_ttl_days = _coerce_ttl(settings.cache_ttl_days)
+        # Верх приводим к границе, а не отбрасываем: файл с 5000 ГБ загрузится.
+        settings.cache_quota_gb = min(_coerce_quota(settings.cache_quota_gb), MAX_CACHE_QUOTA_GB)
+        settings.cache_ttl_days = min(_coerce_ttl(settings.cache_ttl_days), MAX_CACHE_TTL_DAYS)
         settings.repeat = RepeatMode.parse(settings.repeat).value
         for name in BOOL_FIELDS:
             setattr(settings, name, _coerce_bool(name, getattr(settings, name)))
@@ -250,6 +255,56 @@ class Settings:
         return settings
 
 
+#: Поля, которые окно меняет через ``PlayerService.update_settings``. Список
+#: намеренно свой: ядро не импортирует ``ui``; тест следит за совпадением с
+#: ``ui.data.settings_model.EDITABLE``.
+UPDATABLE_SETTINGS: frozenset[str] = frozenset(
+    {"reduced_motion", "autoplay_wave_feedback", "local_music_dir", "cache_quota_gb", "cache_ttl_days"}
+)
+
+
+def checked_update(settings: Settings, changes: Mapping[str, Any]) -> Settings:
+    """Проверить набор изменений на копии и вернуть копию с ними; ``settings`` не меняется.
+
+    Бросает :class:`ConfigError` с русским текстом: неизвестный или нередактируемый
+    ключ, значение, которое не принимает ``Settings.from_dict``, отрицательные
+    квота и срок кеша (``from_dict`` молча приводит их к нулю).
+    """
+    for key in changes:
+        if key not in UPDATABLE_SETTINGS:
+            raise ConfigError(f"Настройку «{key}» нельзя изменить.")
+    # Верхнюю границу проверяем на сырых значениях: from_dict приведёт их к ней
+    # молча, и ошибка потерялась бы. Нечисловое отдаём from_dict как обычно.
+    # Сравниваем после того же приведения, что и в from_dict: числовая строка
+    # «5000» тоже не должна молча стать границей. Ошибку типа даст from_dict ниже.
+    bounds: tuple[tuple[str, Callable[[Any], float], float, str], ...] = (
+        ("cache_quota_gb", _coerce_quota, MAX_CACHE_QUOTA_GB, "не больше 1024 гигабайт"),
+        ("cache_ttl_days", _coerce_ttl, MAX_CACHE_TTL_DAYS, "не больше 3650 дней"),
+    )
+    for key, coerce, limit, expected in bounds:
+        if key not in changes:
+            continue
+        try:
+            number = coerce(changes[key])
+        except ConfigError:
+            continue
+        if number > limit:
+            raise _bad_setting(key, changes[key], expected)
+    data = settings.to_dict()
+    data.update(changes)
+    try:
+        candidate = Settings.from_dict(data)
+    except ConfigError:
+        raise
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ConfigError("Некорректное значение настройки.") from exc
+    if candidate.cache_quota_gb < 0:
+        raise _bad_setting("cache_quota_gb", candidate.cache_quota_gb, "неотрицательное число гигабайт")
+    if candidate.cache_ttl_days < 0:
+        raise _bad_setting("cache_ttl_days", candidate.cache_ttl_days, "неотрицательное число дней")
+    return candidate
+
+
 class ConfigStore:
     """Чтение и запись ``config.json`` без частично записанных файлов."""
 
@@ -274,11 +329,29 @@ class ConfigStore:
             # Некорректный тип не должен доходить до команд как traceback.
             raise ConfigError(f"Некорректные настройки в {file}: {exc}") from exc
 
+    def _unknown_on_disk(self) -> dict[str, Any]:
+        """Ключи файла, которых нет в `Settings` (ключ новой версии, ручная пометка).
+
+        Их не трогаем при записи. Нечитаемый файл — пусто: читать из него нечего.
+        """
+        try:
+            raw = json.loads(self._paths.settings_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        known = {f.name for f in fields(Settings)}
+        return {key: value for key, value in raw.items() if key not in known}
+
     def save(self, settings: Settings) -> None:
         self._paths.ensure()
-        atomic_write_json(self._paths.settings_file, settings.to_dict())
+        atomic_write_json(
+            self._paths.settings_file, {**self._unknown_on_disk(), **settings.to_dict()}
+        )
 
-    def save_changes(self, settings: Settings, baseline: Mapping[str, Any]) -> dict[str, Any]:
+    def save_changes(
+        self, settings: Settings, baseline: Mapping[str, Any], *, strict: bool = True
+    ) -> dict[str, Any]:
         """Записать только поля, изменённые относительно ``baseline``.
 
         Долгая сессия держит снимок настроек с момента старта. Если записать
@@ -286,6 +359,12 @@ class ConfigStore:
         (``neurowave sound --profile``, ``output --set``) или руками в файле,
         молча откатится. Поэтому файл перечитывается, поверх кладутся только
         собственные изменения сессии. Возвращает новый ``baseline``.
+
+        ``strict`` (по умолчанию, D-02): файл, который есть, но не читается или не
+        объект JSON, не заменяется молча — :class:`ConfigError`, файл не тронут.
+        Явный ``strict=False`` заменяет битый файл целиком.
+
+        Ключи файла, которых нет в `Settings`, сохраняются.
         """
         current = settings.to_dict()
         changed = {key: value for key, value in current.items() if baseline.get(key) != value}
@@ -293,12 +372,22 @@ class ConfigStore:
             return current
         on_disk: dict[str, Any] = {}
         file = self._paths.settings_file
+        unreadable = False
         try:
             raw = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
             if isinstance(raw, dict):
                 on_disk = raw
+            else:
+                unreadable = True
         except (OSError, json.JSONDecodeError):
-            on_disk = {}  # битый файл заменяем целиком: читать из него нечего
+            unreadable = True
+        if unreadable and strict:
+            # Текст исключения и путь не включаем: в них бывает содержимое файла и имя пользователя.
+            raise ConfigError(
+                "Файл настроек повреждён и не будет перезаписан: исправьте или удалите config.json. "
+                "Изменение действует до выхода из программы."
+            )
+        # Без strict битый файл заменяем целиком: читать из него нечего.
         try:
             merged = Settings.from_dict({**on_disk, **changed})
         except (ConfigError, TypeError, ValueError, OverflowError):

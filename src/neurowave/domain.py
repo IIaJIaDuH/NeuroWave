@@ -41,6 +41,8 @@ class Track:
     liked: bool = False
     provider: str | None = None
     url: str | None = None  # страница трека у провайдера (атрибуция)
+    # Обложка: https-адрес с маркером «%%» (размер подставит загрузчик) или file://.
+    cover_url: str | None = None
 
     @property
     def key(self) -> str:
@@ -73,7 +75,7 @@ class Track:
         return f"{self.artists_line} — {self.title}"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "title": self.title,
             "artists": list(self.artists),
@@ -84,6 +86,10 @@ class Track:
             "provider": self.provider,
             "url": self.url,
         }
+        # Ключ появляется только при наличии обложки: вывод CLI без обложек не меняется.
+        if self.cover_url:
+            data["cover_url"] = self.cover_url
+        return data
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Track":
@@ -97,6 +103,7 @@ class Track:
             liked=bool(data.get("liked", False)),
             provider=data.get("provider") or None,
             url=data.get("url") or None,
+            cover_url=data.get("cover_url") or None,
         )
 
 

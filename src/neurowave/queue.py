@@ -120,14 +120,40 @@ class Queue:
         self._check_position(to_position)
         if from_position == to_position:
             return
-        current_key = self.current.key if self.current else None
+        # Позиция пересчитывается по индексам, а не по ключу: при дубликатах
+        # поиск по ключу мог бы выбрать другой экземпляр текущего трека.
+        position = self._position
         track = self._items.pop(from_position)
         self._items.insert(to_position, track)
-        if current_key is not None:
-            self._position = next(
-                (i for i, item in enumerate(self._items) if item.key == current_key),
-                self._position,
-            )
+        if position == from_position:
+            self._position = to_position
+        elif position >= 0:
+            if position > from_position:
+                position -= 1
+            if position >= to_position:
+                position += 1
+            self._position = position
+
+    def remove_at(self, position: int) -> Track:
+        """Удалить элемент по позиции (``remove`` по ключу путает дубликаты)."""
+        self._check_position(position)
+        track = self._items.pop(position)
+        if not self._items:
+            self._position = -1
+        elif position < self._position:
+            self._position -= 1
+        elif position == self._position:
+            self._position = min(position, len(self._items) - 1)
+        return track
+
+    def clear_upcoming(self) -> int:
+        """Удалить все треки после текущего; возвращает их число."""
+        start = self._position + 1 if self._position >= 0 else 0
+        removed = len(self._items) - start
+        if removed <= 0:
+            return 0
+        del self._items[start:]
+        return removed
 
     def jump(self, position: int) -> Track:
         self._check_position(position)

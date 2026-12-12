@@ -179,3 +179,35 @@ def test_mpv_handler_failure_is_logged(fake_mpv, tmp_path, caplog) -> None:
         assert any("обработчик события mpv упал" in r.getMessage() for r in caplog.records)
     finally:
         backend.shutdown()
+
+
+def test_verbose_forces_debug_level(tmp_path: Path) -> None:
+    from neurowave.logs import effective_level
+
+    path = configure_logging(tmp_path, env={"NEUROWAVE_LOG": "warning"}, verbose=True)
+    logging.getLogger("neurowave.test").debug("подробная строка")
+    close_logging()
+    assert effective_level({"NEUROWAVE_LOG": "warning"}, True) == logging.DEBUG
+    assert "подробная строка" in path.read_text(encoding="utf-8")
+
+
+def test_verbose_overrides_log_off(tmp_path: Path) -> None:
+    from neurowave.logs import effective_level
+
+    path = configure_logging(tmp_path / "state", env={"NEUROWAVE_LOG": "off"}, verbose=True)
+    logging.getLogger("neurowave.test").debug("при off и verbose")
+    close_logging()
+    assert effective_level({"NEUROWAVE_LOG": "off"}, True) == logging.DEBUG
+    assert path == tmp_path / "state" / LOG_FILE_NAME
+    assert "при off и verbose" in path.read_text(encoding="utf-8")
+
+
+def test_without_verbose_behaviour_is_unchanged(tmp_path: Path) -> None:
+    from neurowave.logs import effective_level
+
+    assert effective_level({}, False) == logging.INFO
+    assert effective_level({"NEUROWAVE_LOG": "off"}, False) is None
+    path = configure_logging(tmp_path, env={})
+    logging.getLogger("neurowave.test").debug("без verbose отладки нет")
+    close_logging()
+    assert "без verbose отладки нет" not in path.read_text(encoding="utf-8")
