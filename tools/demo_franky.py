@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 class Demo(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("NeyroWave · DJ Franky 2.0")
+        self.setWindowTitle("NeuroWave · DJ Franky 2.0")
         self.setStyleSheet("""
             QWidget {background:#0b0f1c;color:#e8eaf4;font:14px sans-serif}
             QLabel#Title {font:bold 22px sans-serif;color:#5ce6da}
@@ -43,6 +43,7 @@ class Demo(QWidget):
         self.engine = self.panel.engine
         self.t0 = monotonic()
         self.track = 0
+        self._resume_playing = False
         self.kind = "bass"
         self.analyzer = Analyzer(-1)
         self.history = QLabel()
@@ -72,6 +73,22 @@ class Demo(QWidget):
         self.timer.setInterval(20)
         self.timer.timeout.connect(self.tick)
         self.timer.start()
+
+    def hideEvent(self, event) -> None:
+        self._resume_playing = self.engine.playing
+        self.timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.timer.start()
+        if self._resume_playing:
+            self._resume_playing = False
+            QTimer.singleShot(0, self._resume)
+
+    def _resume(self) -> None:
+        if self.isVisible() and not self.isMinimized():
+            self.engine.transport("track", monotonic(), f"demo:{self.track}")
 
     def command(self, cmd: str) -> None:
         e = self.engine

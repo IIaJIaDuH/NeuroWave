@@ -40,7 +40,78 @@ def _wait(test, timeout=8):
     raise AssertionError("Timeout waiting for mpv or the isolated audio stream")
 
 
-def test_two_real_players_on_same_output(tmp_path):
+def _check_panel(first, second, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    import shiboken6
+    from PySide6.QtCore import QProcess
+    from PySide6.QtWidgets import QApplication
+
+    from neurowave.domain import Track
+    from neurowave.franky.panel import FrankyPanel
+    from neurowave.player import PlayerService
+    from neurowave.state import PlayerStatus
+    from neurowave.ui.state import UiPreferences
+    from neurowave.ui.viewmodel import PlayerViewModel
+
+    app = QApplication.instance() or QApplication([])
+
+    def qt_wait(condition):
+        def ready():
+            app.processEvents()
+            return condition()
+
+        _wait(ready, timeout=4)
+
+    with ExitStack() as stack:
+        # The fixture has already loaded the local WAV into this backend.
+        player = PlayerService(adapter=None, backend=first, prefetch=False)
+        stack.callback(player.close)
+        track = Track(id="tone", title="120 Hz", provider="local")
+        player.queue.add(track)
+        for status in (PlayerStatus.READY, PlayerStatus.BUFFERING, PlayerStatus.PLAYING):
+            player.state.transition(status)
+        vm = PlayerViewModel(player)
+        stack.callback(vm.close)
+        assert vm.franky_audio_pid == first.audio_process_id
+        panel = FrankyPanel(vm, None, UiPreferences(franky_audio=True))
+        stack.callback(panel.capture.join)
+        stack.callback(panel.close)
+        stack.callback(panel.shutdown)
+        panel.resize(480, 480)
+        panel.show()
+
+        def isolated_tone():
+            return panel.pose.bands[1] > 0.6 and panel.pose.bands[5] < 0.01
+
+        def capture_stopped():
+            return panel.capture._thread is None and not any(panel.pose.bands)
+
+        qt_wait(isolated_tone)
+        rendered = panel.portrait.frames
+        qt_wait(lambda: panel.portrait.frames > rendered)
+        assert not panel.portrait.fallback
+
+        vm.toggle()
+        qt_wait(capture_stopped)
+        assert not first.is_playing() and second.is_playing()
+        vm.toggle()
+        qt_wait(isolated_tone)
+        panel.audio.setChecked(False)
+        qt_wait(capture_stopped)
+        assert first.is_playing() and second.is_playing()
+        panel.audio.setChecked(True)
+        qt_wait(isolated_tone)
+
+        renderer = panel.portrait._process
+        assert renderer is not None
+        panel.hide()
+        qt_wait(lambda: panel.capture._thread is None)
+        qt_wait(lambda: not shiboken6.isValid(renderer) or renderer.state() == QProcess.ProcessState.NotRunning)
+        assert panel.portrait._process is None and not panel._timer.isActive()
+        assert first.is_playing() and second.is_playing()
+
+
+def test_two_real_players_on_same_output(tmp_path, monkeypatch):
     route = os.getenv("FRANKY_TEST_AUDIO")
     if not route:
         pytest.skip("private audio server required (tools/check_franky_audio.sh)")
@@ -146,3 +217,4 @@ def test_two_real_players_on_same_output(tmp_path):
         assert capture.drain() == ()
         assert not capture._thread or not capture._thread.is_alive()
         assert all(p.is_playing() for p in players)
+        _check_panel(first, second, monkeypatch)

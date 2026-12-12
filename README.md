@@ -1,6 +1,6 @@
-> **Ветка front — проектирование нового интерфейса.** [Frontend Design Hub / начать здесь](docs/front/README.md) · [Визуальные макеты](docs/front/mockups/README.md) · [DJ Franky](docs/brand/FRANKY-V1-CANON.md)
+> **Ветка front — интерфейс и DJ Franky 2.0.** [Frontend Design Hub / начать здесь](docs/front/README.md) · [Визуальные макеты](docs/front/mockups/README.md) · [Инструкция DJ Franky 2.0](docs/brand/FRANKY-ENGINE-2.md)
 >
-> Ветка документационная; существующий runtime не изменён.
+> Чтобы включить Franky, откройте «Сейчас играет», выберите Franky и включите «Автоэмоции» и «В ритм» под портретом.
 
 # NeuroWave 🎧
 
@@ -50,6 +50,7 @@
 
 ## Документация
 
+- [DJ Franky 2.0 — установка, настройки, состояния и проверка](docs/brand/FRANKY-ENGINE-2.md)
 - [Указатель документов](docs/README.md) — что актуально, что в архиве
 - [Концепция и ТЗ](docs/SPEC.md)
 - [Что уже реализовано](docs/IMPLEMENTATION.md)

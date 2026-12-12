@@ -23,6 +23,8 @@ jobs:
   isolated-stream:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
     strategy:
       fail-fast: false
       matrix:
@@ -42,16 +44,16 @@ jobs:
           esac
           sudo apt-get install -y --no-install-recommends mpv pulseaudio-utils libegl1 libxkbcommon0 "${audio_packages[@]}"
           pip install -e '.[franky,local,mpris]' pytest
+      - name: Build the native portrait renderer
+        run: python3 tools/build_franky.py
       - name: Read only the selected player on a private output
         run: bash tools/check_franky_audio.sh ${{ matrix.audio }}
       - name: Run the full test suite
         if: matrix.audio == 'pulse'
         env:
-          QT_QPA_PLATFORM: offscreen
           NEUROWAVE_KEYRING: 'off'
         run: |
           pip install -e '.[dev,franky,local,mpris]'
           ruff check src tests packaging tools
           python -m mypy
-          python3 tools/build_franky.py
-          python3 -m pytest
+          python3 -m pytest -rs
