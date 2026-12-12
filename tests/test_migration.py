@@ -89,3 +89,32 @@ def test_newer_schema_is_refused(tmp_path) -> None:
 
     with pytest.raises(NeuroWaveError):
         Database(path)
+
+
+def test_refused_database_does_not_leak_connection(tmp_path, monkeypatch) -> None:
+    """Отказ из-за новой схемы не оставляет открытое соединение SQLite."""
+    import pytest
+
+    from neurowave.errors import NeuroWaveError
+
+    path = tmp_path / "state.db"
+    make_v1_database(path)
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA user_version = 99")
+    conn.commit()
+    conn.close()
+
+    opened: list[sqlite3.Connection] = []
+    real_connect = sqlite3.connect
+
+    def spy(*args, **kwargs):
+        connection = real_connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", spy)
+    with pytest.raises(NeuroWaveError):
+        Database(path)
+    assert len(opened) == 1
+    with pytest.raises(sqlite3.ProgrammingError):
+        opened[0].execute("SELECT 1")

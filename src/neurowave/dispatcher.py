@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import logging
 import itertools
 import queue
 import threading
@@ -20,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .errors import NeuroWaveError
+
+log = logging.getLogger(__name__)
 
 
 class DispatcherError(NeuroWaveError):
@@ -191,13 +194,14 @@ class CommandDispatcher:
             command.result = command.action()
             self.stats["executed"] += 1
         except BaseException as exc:  # ошибка команды не должна убивать поток
+            log.warning("команда %s не выполнена: %s: %s", command.name, type(exc).__name__, exc)
             command.error = exc
             self.stats["failed"] += 1
             if self._on_error is not None:
                 try:
                     self._on_error(command)
                 except Exception:
-                    pass
+                    log.exception("обработчик ошибки команды %s упал", command.name)
         finally:
             command.finished_at = time.monotonic()
             self._active -= 1

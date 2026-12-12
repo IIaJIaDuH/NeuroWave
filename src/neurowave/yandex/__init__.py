@@ -1,5 +1,14 @@
-"""Сервисный слой Яндекс Музыки."""
+"""Совместимость: реализация переехала в `neurowave.providers.yandex`.
 
-from .adapter import YandexMusicAdapter
+Старый путь сохранён на один релиз. Подмодули — те же объекты модулей,
+поэтому `monkeypatch` по старому пути действует на настоящий код.
+"""
 
-__all__ = ["YandexMusicAdapter"]
+import sys
+
+from ..providers.yandex import adapter
+from ..providers.yandex import YandexMusicAdapter
+
+sys.modules[__name__ + ".adapter"] = adapter
+
+__all__ = ["YandexMusicAdapter", "adapter"]

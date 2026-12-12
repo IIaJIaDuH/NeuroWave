@@ -5,5 +5,13 @@ headless-ядро: адаптер сервиса, очередь, состоян
 хранилище и вывод звука. UI подключается поверх и не входит в аудиопоток.
 """
 
-__version__ = "0.1.0"
-__all__ = ["__version__"]
+from importlib.metadata import PackageNotFoundError, version as _version
+
+try:  # единственный источник версии — pyproject.toml
+    __version__ = _version("neurowave")
+except PackageNotFoundError:  # pragma: no cover - запуск из исходников без установки
+    __version__ = "0.0.0+unknown"
+
+USER_AGENT = f"NeuroWave/{__version__} (+https://github.com/IIaJIaDuH/NeuroWave)"
+
+__all__ = ["USER_AGENT", "__version__"]

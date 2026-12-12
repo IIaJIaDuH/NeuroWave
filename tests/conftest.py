@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -10,6 +11,19 @@ from neurowave.config import Settings
 from neurowave.domain import Quality, SearchResults, StreamInfo, Track
 from neurowave.errors import TrackUnavailable
 from neurowave.player import PlayerService
+
+
+def stress_iterations(base: int) -> int:
+    """Число итераций стресс-теста: ``base`` × NEUROWAVE_STRESS_ITERATIONS.
+
+    Переменная не задана, не число или меньше 1 — остаётся ``base``.
+    """
+    raw = os.environ.get("NEUROWAVE_STRESS_ITERATIONS", "1")
+    try:
+        factor = int(raw)
+    except ValueError:
+        return base
+    return base * factor if factor >= 1 else base
 
 
 def make_track(number: int, **overrides) -> Track:

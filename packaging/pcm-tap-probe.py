@@ -174,7 +174,7 @@ def main() -> int:
         tmp_path = Path(tmp)
         ours = tone(tmp_path / "ours.wav", args.seconds + 2, OURS_HZ)
         other = tone(tmp_path / "other.wav", args.seconds + 2, OTHER_HZ)
-        clicks = click_track(tmp_path / "clicks.wav", args.seconds)
+        click_track(tmp_path / "clicks.wav", args.seconds)
 
         try:
             module = run([
@@ -257,7 +257,7 @@ def main() -> int:
                 time.sleep(args.seconds)
                 rec_sys.terminate()
                 rec_sys.wait(timeout=5)
-                getattr(rec_sys, "_nw_handle").close()
+                rec_sys._nw_handle.close()
                 captured = read_pcm(sys_tap)
                 direct = envelope(captured, 1000)
                 looped = envelope(captured, 2000)

@@ -314,6 +314,7 @@ def _call(function, args, errors: list[BaseException]) -> None:
         errors.append(exc)
 
 
+@pytest.mark.stress
 def test_direct_seek_is_not_sent_after_new_load_starts(fake_mpv, tmp_path, monkeypatch) -> None:
     """Гонка ревью P1-2: проверка файла и отправка seek — одна транзакция."""
     log = tmp_path / "mpv.log"
@@ -355,6 +356,7 @@ def test_direct_seek_is_not_sent_after_new_load_starts(fake_mpv, tmp_path, monke
         backend.shutdown()
 
 
+@pytest.mark.stress
 def test_direct_seek_is_not_sent_after_stop(fake_mpv, tmp_path, monkeypatch) -> None:
     log = tmp_path / "mpv.log"
     backend = make_backend(fake_mpv, tmp_path, "idle", log)

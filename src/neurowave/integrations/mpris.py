@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ from typing import Any, Protocol
 
 from ..domain import Quality, Track
 from ..state import PlayerStatus
+
+log = logging.getLogger(__name__)
 
 BUS_NAME = "org.mpris.MediaPlayer2.neurowave"
 OBJECT_PATH = "/org/mpris/MediaPlayer2"
@@ -136,6 +139,7 @@ class PlayerTarget:
         try:
             position = int(player.backend.position_ms()) * 1000
         except Exception:
+            log.debug("MPRIS: позиция не прочитана", exc_info=True)
             position = 0
         return MprisSnapshot(
             status=player.state.status,

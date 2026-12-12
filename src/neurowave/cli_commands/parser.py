@@ -37,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="музыкальный провайдер (по умолчанию из настроек: yandex)",
     )
     parser.add_argument("--json", action="store_true", help="машиночитаемый вывод")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="подробный журнал: то же, что NEUROWAVE_LOG=debug",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     login = sub.add_parser("login", help="вход: OAuth Device Flow или API-ключ провайдера")
@@ -116,7 +121,12 @@ def build_parser() -> argparse.ArgumentParser:
     output.add_argument("--set", dest="set_id", help="id выхода из списка (auto — системный выбор)")
 
     sub.add_parser("status", help="состояние конфигурации и локальных данных")
-    sub.add_parser("doctor", help="диагностика окружения (без токенов)")
+    doctor = sub.add_parser("doctor", help="диагностика окружения (без токенов)")
+    doctor.add_argument(
+        "--report",
+        action="store_true",
+        help="архив для баг-репорта: журнал и снимок состояния без личных данных",
+    )
     sub.add_parser("providers", help="провайдеры музыки: что подключено и что умеет")
     sub.add_parser("app", help="графическое окно (Qt): транспорт, громкость, звук, выход")
     return parser

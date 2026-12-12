@@ -9,11 +9,13 @@ mpv и сравнивается с ожидаемым. Если mpv отказа
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from ..config import Settings
 from ..errors import PlayerError
+from ..events import EventName
 from .profile_store import ProfileRegistry
 from .backend import AudioBackend
 from .dsp_graph import build_filter_graph
@@ -26,6 +28,8 @@ from .dsp_profiles import (
     get_profile,
     resolve_profile,
 )
+
+log = logging.getLogger(__name__)
 
 Listener = Callable[[str, dict[str, Any]], None]
 
@@ -116,6 +120,20 @@ class DspController:
         self.status = DspStatus()
         self._graph = None
 
+    def preselect(self, profile: AudioProfile, mode: DspMode | None = None) -> DspStatus:
+        """Запомнить выбор, пока mpv не запущен: без IPC и без событий.
+
+        Интерфейс сразу видит выбранный профиль; применится он при старте
+        трека через ``sync()``.
+        """
+        self.status = DspStatus(
+            profile=profile,
+            mode=mode if mode is not None else profile.mode,
+            graph=None,
+            confirmed=False,
+        )
+        return self.status
+
     # --- применение ---------------------------------------------------
     def apply(self, profile: AudioProfile | str, *, persist: bool = True) -> DspStatus:
         """Применить профиль; при отказе — откат, а не ложный успех."""
@@ -140,7 +158,7 @@ class DspController:
                 reason=str(exc) if restored_ok else (self.last_error or str(exc)),
             )
             self.status = status
-            self._notify("dsp_failed", status)
+            self._notify(EventName.DSP_FAILED.value, status)
             return status
 
         self._profile, self._graph, self._confirmed, self._verified = profile, graph, True, True
@@ -154,7 +172,7 @@ class DspController:
             graph=graph,
             confirmed=True,
         )
-        self._notify("dsp_applied", self.status)
+        self._notify(EventName.DSP_APPLIED.value, self.status)
         return self.status
 
     def set_mode(self, mode: DspMode | str) -> DspStatus:
@@ -236,4 +254,4 @@ class DspController:
         try:
             self._listener(event, {"status": status.to_dict()})
         except Exception:  # слушатель не должен ломать аудиотракт
-            pass
+            log.exception("слушатель DSP упал на событии %s", event)

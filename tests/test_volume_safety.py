@@ -65,18 +65,18 @@ def test_service_applies_safe_volume_and_warns_once() -> None:
     assert len([e for e in events if e[0] == "volume_limited"]) == 1
 
 
-def test_service_persists_requested_volume_not_applied(monkeypatch) -> None:
+def test_service_persists_requested_volume_not_applied(tmp_path) -> None:
+    """В config.json уходит желание пользователя (130), а не применённые 100 %."""
+    from neurowave.config import ConfigStore, Paths
+
     service, _, _ = _service(volume=100)
-    saved: list[tuple[str, object]] = []
-
-    class Store:
-        def set_setting(self, key: str, value: object) -> None:
-            saved.append((key, value))
-
-    service.store = Store()  # type: ignore[assignment]
+    baseline = service.settings.to_dict()
     service.set_volume(130)
 
-    assert saved == [("volume", 130)]
+    store = ConfigStore(Paths.resolve({"NEUROWAVE_HOME": str(tmp_path)}))
+    store.save_changes(service.settings, baseline)
+
+    assert store.load().volume == 130
     assert service.settings.volume == 130  # желание пользователя сохранено
     assert service.applied_volume == SAFE_VOLUME
 

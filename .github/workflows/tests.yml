@@ -6,13 +6,50 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Установить ruff
+        run: python -m pip install "ruff>=0.6"
+
+      - name: Проверка
+        run: ruff check src tests packaging
+
+  typing:
+    name: mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Установить зависимости
+        run: |
+          python -m pip install --upgrade pip
+          # PySide6 и dbus-next нужны mypy: без них всё из Qt становится Any
+          # (ignore_missing_imports) и ошибки в ui/integrations не видны.
+          pip install -e '.[dev,desktop]'
+
+      - name: Проверка типов
+        run: python -m mypy
+
   pytest:
     name: pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
@@ -89,3 +126,26 @@ jobs:
         env:
           NEUROWAVE_KEYRING: "off"
         run: python -m pytest -q -m integration
+
+  # Тесты гонок потоков (метка stress) с увеличенным числом итераций.
+  stress:
+    name: stress (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Установить зависимости
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev,local,mpris]'
+
+      - name: Стресс-тесты
+        env:
+          NEUROWAVE_KEYRING: "off"
+          NEUROWAVE_STRESS_ITERATIONS: "10"
+        run: python -m pytest -m stress -p no:randomly

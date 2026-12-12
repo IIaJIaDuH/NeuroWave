@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Protocol, runtime_checkable
+from typing import Any, Callable, Mapping, Protocol, runtime_checkable
 
 from ..config import Paths, Settings
 
@@ -36,7 +36,7 @@ class Capability(str, Enum):
     LYRICS = "lyrics"
 
     @property
-    def title(self) -> str:
+    def title(self) -> str:  # type: ignore[override]  # публичное имя (тексты CLI), см. A-3; переименование сломает API
         return {
             Capability.CATALOG: "каталог и поиск",
             Capability.LIBRARY: "библиотека и лайки",
@@ -73,6 +73,10 @@ class ProviderInfo:
     subscription: str | None = None
     #: Что сказать, если сервис недоступен. Пусто — общий текст про сервис.
     unavailable_hint: str = ""
+    #: Хост API для проверки сети в `doctor`. None — проверять нечего.
+    health_host: str | None = None
+    #: Что сказать после `logout`. Пусто — общий текст.
+    logout_message: str = ""
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -120,6 +124,11 @@ class ProviderSpec:
     info: ProviderInfo
     factory: Callable[[ProviderContext], Any] | None = None
     login: Callable[[ProviderContext, Callable[[str, str], None]], str] | None = None
+    #: Проверки зависимостей для `doctor`: (название, ок, пояснение). None — нечего.
+    dependency_check: Callable[[], list[tuple[str, bool, str]]] | None = None
+    #: Собрать строку для хранилища из ключа и доп. опций
+    #: (``{"refresh_token": …, "client_id": …}``). None — доп. опций нет.
+    parse_credentials: Callable[[str, Mapping[str, str | None]], str] | None = None
 
     @property
     def id(self) -> str:
@@ -133,9 +142,12 @@ class MusicProvider(Protocol):
     Реализация провайдера не обязана уметь всё: отсутствующие операции
     объявляются в :attr:`ProviderInfo.capabilities`, а ядро не должно их
     вызывать.
+
+    Протоколы по возможностям (``CatalogProvider``, ``StreamProvider``,
+    ``WaveSource`` и др.) — в :mod:`neurowave.providers.protocols`.
     """
 
-    def wave_tracks(self) -> list[Any]: ...
+    def wave_tracks(self, after: str | None = ...) -> list[Any]: ...
 
     def wave_feedback(self, kind: str, track_id: str | None = ..., total_played_seconds: float | None = ...) -> bool: ...
 

@@ -390,3 +390,30 @@ def test_cli_soundcloud_library_is_refused(tmp_path, capsys, monkeypatch) -> Non
     code = main(["--home", str(home), "--provider", "soundcloud", "library"])
     assert code == 2
     assert "не поддерживает" in capsys.readouterr().err
+
+
+# --- R-16: адрес потока проверяется, сетевой сбой на чтении повторяется ----
+@pytest.mark.parametrize(
+    "location", ["file:///etc/passwd", "/relative/stream.mp3", "javascript:alert(1)"]
+)
+def test_stream_location_rejects_unsafe_redirect(location) -> None:
+    from neurowave.errors import ApiError
+
+    transport = FakeTransport(redirect=HttpResponse(status=302, headers={"Location": location}))
+    with pytest.raises(ApiError):
+        make_client(transport).stream_location("101")
+
+
+def test_client_retries_network_failure_on_read() -> None:
+    from neurowave.errors import NetworkError
+
+    transport = FakeTransport(
+        json_responses=[NetworkError("обрыв"), make_response({"collection": []})]
+    )
+    assert make_client(transport).search_tracks("query") == []
+    assert len(transport.calls) == 2
+
+
+def test_non_numeric_duration_does_not_break_mapping() -> None:
+    track = SoundCloudAdapter._to_track({"id": 7, "title": "t", "duration": "долго"})
+    assert track.duration_ms is None

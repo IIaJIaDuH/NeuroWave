@@ -1,0 +1,18 @@
+# Установка: pip install -e '.[dev]' && pre-commit install
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.9  # как установленный ruff; обновлять вместе с pyproject.toml
+    hooks:
+      - id: ruff
+        # Те же каталоги, что в CI. Без --fix: хук не правит код молча.
+        args: [check, src, tests, packaging]
+        pass_filenames: false
+
+  - repo: local
+    hooks:
+      - id: cli-contract
+        name: контракт CLI (снимок)
+        language: system
+        entry: python -m pytest tests/test_cli_contract.py -q
+        pass_filenames: false
+        files: ^(src/neurowave/(cli\.py|cli_commands/)|tests/(cli_snapshot\.json|test_cli_contract\.py))

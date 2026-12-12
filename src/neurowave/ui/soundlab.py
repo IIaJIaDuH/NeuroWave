@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from ..audio.dsp_profiles import (
     BAND_KINDS,
@@ -45,7 +45,6 @@ def _build_dialog(vm: PlayerViewModel) -> Any:
         QListWidgetItem,
         QPushButton,
         QTableWidget,
-        QTableWidgetItem,
         QVBoxLayout,
     )
 
@@ -138,8 +137,8 @@ def _build_dialog(vm: PlayerViewModel) -> Any:
         listing.clear()
         for profile_id, name, builtin in vm.profiles():
             item = QListWidgetItem(("★ " if builtin else "• ") + name)
-            item.setData(Qt.UserRole, profile_id)
-            item.setData(Qt.UserRole + 1, builtin)
+            item.setData(Qt.ItemDataRole.UserRole, profile_id)
+            item.setData(Qt.ItemDataRole.UserRole + 1, builtin)
             listing.addItem(item)
         listing.blockSignals(False)
 
@@ -191,10 +190,11 @@ def _build_dialog(vm: PlayerViewModel) -> Any:
             raise DspError(f"Полос не больше {MAX_BANDS}")
         collected: list[EqBand] = []
         for row in range(bands.rowCount()):
-            kind = bands.cellWidget(row, 0)
-            frequency = bands.cellWidget(row, 1)
-            gain = bands.cellWidget(row, 2)
-            quality = bands.cellWidget(row, 3)
+            # cellWidget() возвращает QWidget; add_row() кладёт в ячейки именно эти типы.
+            kind = cast(QComboBox, bands.cellWidget(row, 0))
+            frequency = cast(QDoubleSpinBox, bands.cellWidget(row, 1))
+            gain = cast(QDoubleSpinBox, bands.cellWidget(row, 2))
+            quality = cast(QDoubleSpinBox, bands.cellWidget(row, 3))
             collected.append(
                 EqBand(
                     kind=kind.currentData(),
@@ -264,9 +264,11 @@ def _build_dialog(vm: PlayerViewModel) -> Any:
     save_button.clicked.connect(on_save)
     delete_button.clicked.connect(on_delete)
     close_button.clicked.connect(dialog.accept)
-    listing.currentItemChanged.connect(
-        lambda item, _prev: item is not None and load_profile(item.data(Qt.UserRole))
-    )
+    def on_current_changed(item: Any, _prev: Any) -> None:
+        if item is not None:
+            load_profile(item.data(Qt.ItemDataRole.UserRole))
+
+    listing.currentItemChanged.connect(on_current_changed)
 
     fill_list()
     load_profile(vm.player.settings.dsp_profile)

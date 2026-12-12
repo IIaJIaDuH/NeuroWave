@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Iterable, Mapping, Sequence
+
+# Имя провайдера в ключе ``provider:track_id``: yandex, soundcloud, local…
+_PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 
 
 def format_duration(ms: int | None) -> str:
@@ -48,10 +52,13 @@ class Track:
     @classmethod
     def split_key(cls, key: str) -> tuple[str | None, str]:
         """Разобрать ``provider:track_id`` (без провайдера — ``(None, key)``)."""
-        provider, separator, raw = str(key).partition(":")
-        if not separator:
-            return None, str(key)
-        return (provider or None), raw
+        text = str(key)
+        provider, separator, raw = text.partition(":")
+        # Префикс — провайдер, только если похож на имя провайдера: у Яндекса
+        # бывают голые id ``trackId:albumId``, у локальных файлов — пути.
+        if not separator or _PROVIDER_NAME.fullmatch(provider) is None:
+            return None, text
+        return provider, raw
 
     @property
     def artists_line(self) -> str:

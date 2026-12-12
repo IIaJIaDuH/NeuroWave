@@ -10,10 +10,13 @@
 
 from __future__ import annotations
 
+import logging
 import sys
-from typing import Any
+from typing import Any, cast
 
-from .viewmodel import PlayerViewModel, UiState
+from .viewmodel import PlayerViewModel
+
+log = logging.getLogger(__name__)
 
 TITLE = "NeuroWave"
 REFRESH_MS = 200
@@ -70,7 +73,7 @@ def _build_window(vm: PlayerViewModel) -> Any:
     layout.addWidget(title)
     layout.addWidget(subtitle)
 
-    seek = QSlider(Qt.Horizontal)
+    seek = QSlider(Qt.Orientation.Horizontal)
     seek.setRange(0, 1000)
     time_label = QLabel("0:00 / 0:00")
     time_label.setStyleSheet("color: #8b97a8; font-size: 12px;")
@@ -94,7 +97,7 @@ def _build_window(vm: PlayerViewModel) -> Any:
 
     volume_row = QHBoxLayout()
     volume_row.addWidget(QLabel("Громкость"))
-    volume = QSlider(Qt.Horizontal)
+    volume = QSlider(Qt.Orientation.Horizontal)
     volume.setRange(0, 130)
     volume.setValue(80)
     volume_label = QLabel("80 %")
@@ -185,12 +188,14 @@ def _build_window(vm: PlayerViewModel) -> Any:
         events = vm.drain()
         if events:
             last = events[-1]
-            status.setText(f"{last.name}" + (f" · {last.payload.get('track').label}" if last.payload.get("track") else ""))
+            last_track = last.payload.get("track")
+            status.setText(f"{last.name}" + (f" · {last_track.label}" if last_track else ""))
 
     def load_outputs() -> None:
         try:
             items = [(item.id, item.label()) for item in vm.player.outputs()]
         except Exception:
+            log.debug("список выходов для окна недоступен", exc_info=True)
             items = []
         if items:
             refresh_outputs(items)
@@ -214,7 +219,7 @@ def _build_window(vm: PlayerViewModel) -> Any:
 
     def _seek_released() -> None:
         state["dragging"] = False
-        guarded("Перемотка", lambda: vm.seek(int(seek.value() * state["length"] / 1000)))
+        guarded("Перемотка", lambda: vm.seek(int(seek.value() * cast(int, state["length"]) / 1000)))
 
     profile.currentIndexChanged.connect(
         lambda index: guarded("Профиль", lambda: vm.set_profile(profile.itemData(index)))

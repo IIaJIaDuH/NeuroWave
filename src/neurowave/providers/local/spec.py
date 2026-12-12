@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ..local import LocalMusicAdapter, default_root
-from .base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
+from .adapter import LocalMusicAdapter, default_root
+from ..base import AuthKind, Capability, ProviderContext, ProviderInfo, ProviderSpec
 
 LOCAL_INFO = ProviderInfo(
     id="local",
@@ -31,8 +31,24 @@ LOCAL_INFO = ProviderInfo(
 )
 
 
+def check_dependencies() -> list[tuple[str, bool, str]]:
+    """Проверки для `doctor`: tinytag необязателен (extras [local])."""
+    try:
+        import tinytag
+
+        return [("tinytag", True, getattr(tinytag, "__version__", "установлен"))]
+    except ImportError:
+        return [
+            (
+                "tinytag",
+                True,
+                "не установлен — теги из имён файлов (extras [local])",
+            )
+        ]
+
+
 def build(context: ProviderContext) -> LocalMusicAdapter:
     return LocalMusicAdapter(default_root(context.settings))
 
 
-LOCAL_SPEC = ProviderSpec(info=LOCAL_INFO, factory=build)
+LOCAL_SPEC = ProviderSpec(info=LOCAL_INFO, factory=build, dependency_check=check_dependencies)

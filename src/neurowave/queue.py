@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import random
-from typing import Any, Iterable, Iterator, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping
 
 from .domain import RepeatMode, Track
 from .errors import PlayerError
@@ -84,6 +84,8 @@ class Queue:
     def insert_next(self, track: Track) -> int:
         index = self._position + 1
         self._items.insert(index, track)
+        if self._position < 0:
+            self._position = 0  # как add(): в пустой очереди трек становится текущим
         return index
 
     def remove(self, track_key: str) -> bool:
@@ -99,6 +101,19 @@ class Queue:
                     self._position = min(index, len(self._items) - 1)
                 return True
         return False
+
+    def trim_played(self, keep: int) -> int:
+        """Убрать сыгранные треки, оставив ``keep`` перед текущим.
+
+        Нужна бесконечной волне: очередь растёт с каждой догрузкой, а снимок
+        очереди сохраняется в базу целиком. Возвращает число удалённых.
+        """
+        excess = self._position - max(0, int(keep))
+        if excess <= 0:
+            return 0
+        del self._items[:excess]
+        self._position -= excess
+        return excess
 
     def move(self, from_position: int, to_position: int) -> None:
         self._check_position(from_position)

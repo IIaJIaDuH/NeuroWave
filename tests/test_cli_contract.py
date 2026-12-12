@@ -3,6 +3,11 @@
 Baseline (`tests/cli_snapshot.json`) снят с `main` 7a82119 **до** выделения
 парсера в отдельный модуль. Тесты фиксируют пользовательское поведение, а не
 внутреннее расположение кода: перенос `build_parser()` не должен их менять.
+
+Снимок меняется только сознательно, вместе с решением менять публичный контракт.
+Последний раз — WO-08b (12.12.2026): глобальный `--verbose` и `doctor --report`.
+Регенерация: `_describe_parser(build_parser())` при `COLUMNS=80`,
+`json.dumps(…, ensure_ascii=False, indent=2)` и перевод строки в конце.
 """
 
 from __future__ import annotations
@@ -154,6 +159,7 @@ def test_minimal_invocation_defaults() -> None:
         "backend": None,
         "provider": None,
         "json": False,
+        "verbose": False,
         "command": "status",
     }
 
@@ -376,3 +382,17 @@ def test_public_cli_imports_stay_available() -> None:
         assert hasattr(cli, name), name
     assert cli.DEFAULT_SEARCH_LIMIT == 20
     assert set(cli.API_HOSTS) == {"yandex", "soundcloud", "spotify"}
+
+
+def test_doctor_does_not_probe_yandex_for_unknown_provider(
+    tmp_path: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-15: для стороннего провайдера хост Яндекса не проверяется."""
+    from neurowave.cli_commands import doctor
+
+    probed: list[str] = []
+    monkeypatch.setattr(doctor, "_probe_network", lambda host, port=443: (probed.append(host), (True, ""))[1])
+    main(["--home", str(tmp_path), "--provider", "acme-plugin", "--json", "doctor"])
+    checks = {item["check"]: item for item in json.loads(capsys.readouterr().out)}
+    assert probed == []
+    assert checks["Сеть до API"]["detail"] == "не проверяется для этого провайдера"

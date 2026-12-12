@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from neurowave.config import Paths, Settings
+from neurowave.config import Paths
 from neurowave.domain import SearchResults, Track
 from neurowave.errors import ApiError, AuthError, SubscriptionRequired
 from neurowave.providers.base import AuthKind, Capability

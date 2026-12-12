@@ -5,14 +5,14 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, Protocol, runtime_checkable
 
-EndHandler = Callable[[str], None]
+EndHandler = Callable[..., None]  # (reason) или (reason, load_token)
 
 
 @runtime_checkable
 class AudioBackend(Protocol):
     on_end: EndHandler | None
 
-    def load(self, url: str, start_ms: int = 0) -> None: ...
+    def load(self, url: str, start_ms: int = 0) -> Any: ...
     def play(self) -> None: ...
     def pause(self) -> None: ...
     def stop(self) -> None: ...

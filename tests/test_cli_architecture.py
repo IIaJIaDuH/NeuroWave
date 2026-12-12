@@ -83,3 +83,48 @@ def test_importing_cli_creates_no_state(tmp_path: Path) -> None:
     assert result.stdout.strip() == "ok"
     assert result.stderr == ""
     assert not home.exists()
+
+
+def test_cli_facade_is_small() -> None:
+    source = (SOURCE / "cli.py").read_text(encoding="utf-8")
+    assert len(source.splitlines()) < 200
+    assert "def _cmd_" not in source
+
+
+def test_command_modules_do_not_import_cli_facade() -> None:
+    offenders: list[str] = []
+    for path in sorted((SOURCE / "cli_commands").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if node.level >= 1 and node.module == "cli":
+                    offenders.append(path.name)
+                elif node.level == 0 and node.module and (
+                    node.module == "neurowave.cli" or node.module.startswith("neurowave.cli.")
+                ):
+                    offenders.append(path.name)
+                elif node.level == 0 and node.module == "neurowave" and any(
+                    alias.name == "cli" for alias in node.names
+                ):
+                    offenders.append(path.name)
+                elif node.level >= 1 and not node.module and any(
+                    alias.name == "cli" for alias in node.names
+                ):
+                    offenders.append(path.name)
+            elif isinstance(node, ast.Import):
+                if any(
+                    alias.name == "neurowave.cli" or alias.name.startswith("neurowave.cli.")
+                    for alias in node.names
+                ):
+                    offenders.append(path.name)
+    assert offenders == []
+
+
+def test_every_command_has_a_handler() -> None:
+    import neurowave.cli as cli
+
+    parser = cli.build_parser()
+    commands = set(parser._subparsers._group_actions[0].choices)  # type: ignore[union-attr]
+    handled = set(cli.COMMANDS) | set(cli.STANDALONE_COMMANDS)
+    assert commands == handled
+    assert not set(cli.COMMANDS) & set(cli.STANDALONE_COMMANDS)

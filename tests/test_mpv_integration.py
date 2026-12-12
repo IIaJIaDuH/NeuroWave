@@ -517,3 +517,65 @@ def test_real_mpv_accepts_custom_profile_graph(tmp_path: Path) -> None:
         assert wait_until(lambda: backend.position_ms() > 300, timeout=5.0)
     finally:
         backend.shutdown()
+
+
+def test_broken_files_stop_queue_with_real_mpv(tmp_path: Path) -> None:
+    """R-03: mpv принимает loadfile, а ошибку шлёт позже — это всё равно отказ."""
+    broken = []
+    for name in ("a.wav", "b.wav", "c.wav"):
+        path = tmp_path / name
+        path.write_bytes(b"not a wav at all")
+        broken.append(path)
+    events: list[str] = []
+    bridge = MpvBackend(
+        binary=str(MPV),
+        socket_path=tmp_path / "broken.sock",
+        extra_args=["--ao=null"],
+    )
+    player = PlayerService(
+        adapter=LocalFilesAdapter(broken),
+        backend=bridge,
+        queue=Queue(repeat="all"),
+        settings=Settings(volume=20),
+        listener=lambda event, payload: events.append(event),
+        prefetch=False,
+    )
+    try:
+        player.play_tracks(LocalFilesAdapter(broken).wave_tracks())
+        assert wait_until(lambda: player.state.status is PlayerStatus.STOPPED, timeout=10.0), (
+            "битые файлы при repeat=all крутятся бесконечно"
+        )
+        assert "failed" in events
+        assert events.count("track") <= 3
+    finally:
+        player.close()
+
+
+def test_player_recovers_after_mpv_crash_with_real_mpv(tmp_path: Path) -> None:
+    """R-04: убитый mpv не оставляет плеер в «играет» — следующий трек на новом mpv."""
+    first = make_wav(tmp_path / "a-first.wav", seconds=8, freq=440)
+    second = make_wav(tmp_path / "b-second.wav", seconds=8, freq=523)
+    played: list[str] = []
+    bridge = MpvBackend(
+        binary=str(MPV),
+        socket_path=tmp_path / "crash.sock",
+        extra_args=["--ao=null"],
+    )
+    player = PlayerService(
+        adapter=LocalFilesAdapter([first, second]),
+        backend=bridge,
+        queue=Queue(),
+        settings=Settings(volume=20),
+        listener=lambda event, payload: played.append(payload["track"].id) if event == "track" else None,
+        prefetch=False,
+    )
+    try:
+        player.play_tracks(LocalFilesAdapter([first, second]).wave_tracks())
+        assert wait_until(lambda: bridge.position_ms() > 200, timeout=8.0)
+        bridge._process.kill()
+
+        assert wait_until(lambda: played == ["a-first.wav", "b-second.wav"], timeout=8.0)
+        assert player.state.status is PlayerStatus.PLAYING
+        assert wait_until(lambda: bridge.position_ms() > 200, timeout=8.0)
+    finally:
+        player.close()

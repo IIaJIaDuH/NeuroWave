@@ -13,7 +13,6 @@ import pytest
 
 from neurowave.audio import NullBackend
 from neurowave.audio.devices import (
-    AudioOutput,
     build_outputs,
     classify,
     describe_kind,
@@ -238,8 +237,8 @@ def test_output_from_mpv_list_has_human_fields(fake_mpv, tmp_path) -> None:
 
 
 def test_cli_output_lists_and_selects(tmp_path, capsys, monkeypatch) -> None:
-    monkeypatch.setattr("neurowave.cli.probe_mpv_devices", lambda *a, **k: parse_mpv_device_list(MPV_HELP))
-    monkeypatch.setattr("neurowave.cli.probe_sinks", lambda *a, **k: parse_sinks(PACTL))
+    monkeypatch.setattr("neurowave.cli_commands.sound.probe_mpv_devices", lambda *a, **k: parse_mpv_device_list(MPV_HELP))
+    monkeypatch.setattr("neurowave.cli_commands.sound.probe_sinks", lambda *a, **k: parse_sinks(PACTL))
 
     assert main(["--home", str(tmp_path), "output"]) == 0
     text = capsys.readouterr().out
@@ -257,8 +256,8 @@ def test_cli_output_lists_and_selects(tmp_path, capsys, monkeypatch) -> None:
 
 
 def test_cli_output_rejects_unknown_id(tmp_path, capsys, monkeypatch) -> None:
-    monkeypatch.setattr("neurowave.cli.probe_mpv_devices", lambda *a, **k: parse_mpv_device_list(MPV_HELP))
-    monkeypatch.setattr("neurowave.cli.probe_sinks", lambda *a, **k: {})
+    monkeypatch.setattr("neurowave.cli_commands.sound.probe_mpv_devices", lambda *a, **k: parse_mpv_device_list(MPV_HELP))
+    monkeypatch.setattr("neurowave.cli_commands.sound.probe_sinks", lambda *a, **k: {})
     assert main(["--home", str(tmp_path), "output", "--set", "pulse/nope"]) == 2
     assert "Нет такого аудиовыхода" in capsys.readouterr().err
 

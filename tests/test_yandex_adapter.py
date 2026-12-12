@@ -234,3 +234,33 @@ def test_print_account_survives_unexpected_plus(capsys):
     _print_account(AccountInfo(display_name="X", plus={"has_plus": True}), False, "Плюс")
 
     assert "Подписка Плюс: неизвестно" in capsys.readouterr().out
+
+
+# --- R-01: продолжение волны — id прошлого трека в queue, а не batch_id ---
+def test_wave_continuation_passes_previous_track_id(adapter, client):
+    seen: list[object] = []
+    original = client.rotor_station_tracks
+
+    def recording(station, queue=None):
+        seen.append(queue)
+        return original(station, queue=queue)
+
+    client.rotor_station_tracks = recording  # type: ignore[method-assign]
+    adapter.wave_tracks()
+    adapter.wave_tracks(after="5")
+    assert seen == [None, "5"]  # раньше вторым уходил batch_id «batch-1»
+
+
+# --- R-09: плейлист из поиска (uid:kind) открывается у владельца ----------
+def test_playlist_from_search_is_requested_from_its_owner(client):
+    calls: list[tuple[object, object]] = []
+
+    def users_playlists(kind, user_id=None):
+        calls.append((kind, user_id))
+        return SimpleNamespace(tracks=[SimpleNamespace(track_id=5)])
+
+    client.users_playlists = users_playlists  # type: ignore[method-assign]
+    adapter = YandexMusicAdapter(client=client)
+    assert [track.id for track in adapter.playlist_tracks("3:4")] == ["5"]
+    assert [track.id for track in adapter.playlist_tracks(1)] == ["5"]
+    assert calls == [("4", "3"), ("1", None)]

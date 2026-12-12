@@ -25,7 +25,7 @@ from neurowave.player import MAX_CONSECUTIVE_FAILURES, PlayerService
 from neurowave.providers.router import ProviderRouter
 from neurowave.queue import Queue
 from neurowave.state import Overlay, PlayerStatus
-from tests.conftest import FakeAdapter, make_track
+from tests.conftest import make_track
 
 
 class EventRecorder:
@@ -363,5 +363,98 @@ def test_provider_failure_does_not_affect_other_providers():
         assert yandex.stream_calls == ["1"]
         assert local.stream_calls == ["7"]
         assert [payload["track"].key for payload in events.named("track")] == ["local:7"]
+    finally:
+        player.close()
+
+
+# --- R-13: «назад» восстанавливается так же, как «вперёд» -------------------
+def test_previous_to_unresolvable_track_does_not_raise(adapter, backend):
+    player, events = make_player(adapter, backend=backend)
+    try:
+        player.play_tracks([make_track(1), make_track(2), make_track(3)])
+        player.next_track()
+        assert player.current_track.id == "2"
+
+        adapter.fail_ids = {"1"}
+        player.previous_track()  # раньше TrackUnavailable вылетал в MPRIS/трей
+
+        assert player.state.status is PlayerStatus.PLAYING
+        assert player.current_track.id == "2"
+        assert events.named("error")
+    finally:
+        player.close()
+
+
+# --- R-03: ошибка, которую mpv сообщает после loadfile, — тоже отказ -------
+def test_playback_errors_stop_queue_instead_of_looping(adapter, backend):
+    player, events = make_player(adapter, backend=backend, queue=Queue(repeat="all"))
+    try:
+        player.play_tracks([make_track(1), make_track(2), make_track(3)])
+        for _ in range(20):
+            player._handle_end("error")
+
+        assert player.state.status is PlayerStatus.STOPPED
+        assert events.named("failed")
+        assert len(adapter.stream_calls) <= MAX_CONSECUTIVE_FAILURES + 1
+        assert player.state.overlay is Overlay.TRACK_UNAVAILABLE
+    finally:
+        player.close()
+
+
+def test_single_playback_error_skips_to_next_track(adapter, backend):
+    player, events = make_player(adapter, backend=backend)
+    try:
+        player.play_tracks([make_track(i) for i in (1, 2, 3, 4)])
+        player._handle_end("error")
+        assert player.state.status is PlayerStatus.PLAYING
+        assert player.current_track.id == "2"
+
+        player._handle_end("eof")  # трек 2 доиграл: счёт отказов заново
+        player._handle_end("error")  # одиночный отказ на треке 3 — не остановка
+        assert player.state.status is PlayerStatus.PLAYING
+        assert player.current_track.id == "4"
+    finally:
+        player.close()
+
+
+def test_wave_feedback_reports_skip_for_broken_track(adapter, backend):
+    player, _ = make_player(adapter, backend=backend)
+    try:
+        player.start_wave()
+        adapter.feedback.clear()
+        player._handle_end("error")
+        kinds = [kind for kind, _ in adapter.feedback]
+        assert "skip" in kinds and "finished" not in kinds
+    finally:
+        player.close()
+
+
+def test_broken_cached_file_is_dropped(adapter, backend, tmp_path):
+    from neurowave.storage.cache import MediaCache
+
+    cache = MediaCache(tmp_path / "cache", quota_bytes=10**6)
+    first = make_track(1)
+    cache.put_bytes(first.key, b"broken-audio")
+    player = PlayerService(
+        adapter=adapter, backend=backend, cache=cache, settings=Settings(), prefetch=False
+    )
+    try:
+        player.play_tracks([first, make_track(2)])
+        assert backend.loaded_url.endswith(".cache")
+        player._handle_end("error")
+        assert cache.get(first.key) is None
+    finally:
+        player.close()
+
+
+def test_mpv_crash_counts_as_failure(adapter, backend):
+    player, events = make_player(adapter, backend=backend)
+    try:
+        player.play_tracks([make_track(1), make_track(2), make_track(3)])
+        player._handle_end("crash")
+        assert player.state.status is PlayerStatus.PLAYING
+        assert "mpv" in events.named("error")[-1]["error"]
+        player._handle_end("crash")
+        assert player.state.status is PlayerStatus.STOPPED
     finally:
         player.close()
