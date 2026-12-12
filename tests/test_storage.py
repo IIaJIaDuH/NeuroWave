@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import sqlite3
+
+import pytest
+
 from neurowave.storage.db import Database
 from tests.conftest import make_track
 
@@ -53,3 +57,27 @@ def test_schema_migration_is_idempotent(tmp_path):
     reopened = Database(path)
     assert reopened.get_setting("k") == 1
     reopened.close()
+
+
+def test_corrupt_database_closes_connection(tmp_path, monkeypatch):
+    """Повреждённый файл ломает ещё и `PRAGMA` до миграции — соединение закрывается и тогда.
+
+    На Python 3.13 `sqlite3` предупреждает о незакрытой базе при сборке мусора,
+    и предупреждение падало на чужом тесте. Здесь сборка мусора не нужна: само
+    соединение после отказа конструктора обязано быть закрыто.
+    """
+    path = tmp_path / "broken.db"
+    path.write_bytes(b"this is not a sqlite database" * 100)
+    opened = []
+    connect = sqlite3.connect
+
+    def spy(*args, **kwargs):
+        connection = connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", spy)
+    with pytest.raises(sqlite3.DatabaseError):
+        Database(path)
+    with pytest.raises(sqlite3.ProgrammingError):
+        opened[0].execute("SELECT 1")
