@@ -165,7 +165,9 @@ def log_files(log_dir: Path) -> list[Path]
   `capabilities` как строки, есть ли токен — bool), очередь из `state.db`
   только для чтения, `register_secret` для токенов всех провайдеров
   (`TokenStore(...).load()` в `try`: keyring может быть недоступен),
-  `Anonymizer(home, user, music_dir)`.
+  `Anonymizer(home, user, music_dir)`, где `music_dir` — **действующая**
+  папка: `providers.local.adapter.default_root(settings)` (пустая настройка =
+  `~/Music`), а не только `local_music_dir`.
 - `_cmd_doctor`: если `args.report is not None` — после проверок
   `write_report_archive(Path(args.report) if args.report else <log_dir>/reports, ...)`.
   Текст: после обычного вывода — `Отчёт: <путь>` и `Внутри журнал и
