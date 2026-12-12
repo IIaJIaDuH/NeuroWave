@@ -199,7 +199,8 @@ class _Sleeve:
         hit = pose.kick if pose else 0.0
         p.save()
         p.translate(self.jack)
-        p.rotate(0.38 * sin(t * 1.24) + 1.34 * hit)
+        nod = pose.nod if pose else 0.0
+        p.rotate(0.38 * sin(t * 1.24) + 0.78 * nod)
         p.translate(-self.jack)
         p.drawImage(self.origin, self.bust)
         p.translate(self.origin)

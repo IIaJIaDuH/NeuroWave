@@ -132,6 +132,56 @@ def test_signal_lost_silence_and_calm():
     assert e.step(8.1).state == "quiet"
 
 
+def test_nod_eases_in_and_out_without_softening_the_light_pulse():
+    e = active()
+    assert e.feed(frame(e, 2, bass=1, energy=1), 2)
+    poses = [e.step(2 + tick / 1000) for tick in range(361)]
+    assert poses[0].nod == 0
+    assert poses[10].nod < 0.04 and poses[10].kick > 0.3
+    assert poses[95].nod == pytest.approx(1)
+    assert 0 < poses[286].nod < 0.05 and poses[286].kick == 0
+    assert poses[311].nod == 0
+    assert all(a.nod <= b.nod for a, b in zip(poses[:95], poses[1:96], strict=True))
+    assert all(a.nod >= b.nod for a, b in zip(poses[95:-1], poses[96:], strict=True))
+
+
+@pytest.mark.parametrize("interval", [0.25, 0.30, 0.50])
+@pytest.mark.parametrize("fps", [25, 30, 60])
+def test_repeated_max_bass_keeps_neck_motion_bounded(interval, fps):
+    e = FrankyEngine(0, seed=1)
+    e.transport("track", 0, "local:a")
+    previous = e.step(1.0)
+    next_beat = 1.0
+    for i in range(1, 3 * fps):
+        now = 1.0 + i / fps
+        if next_beat <= now:
+            assert e.feed(frame(e, next_beat, bass=1, energy=1), now)
+            next_beat += interval
+        pose = e.step(now)
+        assert abs(pose.pitch - previous.pitch) < 0.040  # at most 2.3 degrees per rendered frame
+        assert abs(pose.roll - previous.roll) < 0.011
+        assert abs(pose.drop - previous.drop) < 5.3
+        assert pose.drop <= 11.0 + 1e-10
+        previous = pose
+
+
+def test_nod_releases_on_pause_and_stops_in_reduced_motion():
+    e = active()
+    assert e.feed(frame(e, 2), 2)
+    peak = e.step(2.095).nod
+    assert peak > 0.8
+    e.transport("paused", 2.1)
+    assert e.step(2.1).nod == peak
+    assert 0 < e.step(2.2).nod < peak
+    assert e.step(2.5).nod == 0
+    e.transport("resumed", 3)
+    assert e.feed(frame(e, 3), 3)
+    assert e.step(3.095).nod > 0.8
+    e.configure(3.1, reduced=True)
+    pose = e.step(3.1)
+    assert pose.nod == pose.pitch == pose.roll == pose.drop == 0
+
+
 def test_rest_wake_mute_reduced_and_hidden():
     e = active()
     e.transport("paused", 1)

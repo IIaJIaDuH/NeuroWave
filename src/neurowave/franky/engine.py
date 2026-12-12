@@ -14,6 +14,8 @@ AUDIO_TIMEOUT = 0.45
 FRAME_TTL = 0.25
 EVENT_TTL = 1.5
 SLEEP_AFTER = 90.0
+NOD_ATTACK = 0.095
+NOD_DURATION = 0.310
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +85,9 @@ class Pose:
     glint: float = 0
     jaw: float = 0
     bands: tuple[float, ...] = SILENT
+    # The Qt cover uses this directly; the native protocol receives the
+    # resulting pitch and drop, not an extra control.
+    nod: float = 0
 
     def controls(self) -> tuple[float, ...]:
         return (
@@ -122,6 +127,12 @@ def envelope(t: float, duration: float) -> float:
     return unit(t / min(0.105, duration * 0.32)) * unit((duration - t) / min(0.16, duration * 0.35))
 
 
+def _nod_envelope(age: float) -> float:
+    """Ease into and out of the nod with zero velocity at both ends and at the peak."""
+    x = unit(min(age / NOD_ATTACK, (NOD_DURATION - age) / (NOD_DURATION - NOD_ATTACK)))
+    return x * x * (3 - 2 * x)
+
+
 class FrankyEngine:
     """Own on the GUI thread. No playback calls, timers, threads or raw audio in this class."""
 
@@ -151,7 +162,8 @@ class FrankyEngine:
     def _reset_signal(self) -> None:
         self._last_audio = self._strong = self._hit = self._soft = NEVER
         self._bass = self._energy = self._strength = self._phase = 0.0
-        self._side = 1
+        # At most two beats can overlap: 310 ms of motion, 250 ms between accepted beats.
+        self._nod_beats: deque[tuple[float, float]] = deque(maxlen=2)
         self._bars = SILENT
         self._frame: AnalysisFrame | None = None
 
@@ -354,8 +366,8 @@ class FrankyEngine:
             self._soft = NEVER
         if f.beat and f.bass >= 0.18 and f.energy >= 0.08 and f.captured_at - self._hit >= 0.25:
             self._hit = f.captured_at
-            self._side *= -1
             self._strength = 0.72 * f.bass + 0.28 * f.energy
+            self._nod_beats.append((self._hit, self._strength))
             if f.bass >= 0.76 and f.energy >= 0.48:
                 if 0.25 <= f.captured_at - self._strong <= 1.0:
                     self._auto("bass", now)
@@ -379,6 +391,7 @@ class FrankyEngine:
                     sway=old.sway * tail,
                     shoulder=old.shoulder * tail,
                     bands=tuple(v * tail for v in old.bands),
+                    nod=old.nod * tail,
                 )
             else:
                 self._release = None
@@ -477,7 +490,9 @@ class FrankyEngine:
         if self.reduced:
             return Pose(state, name, left=left, right=right, smile=smile, arch=arch, glance=glance, jaw=jaw)
         sway = math.sin(self._phase * math.pi / 2) * self._energy
-        side = self._side * kick
+        # The lights can punch on a kick, but the neck should never teleport
+        # or flip direction when a new beat arrives during the previous nod.
+        nod = sum(strength * _nod_envelope(now - hit) for hit, strength in self._nod_beats)
         return Pose(
             state,
             name,
@@ -485,13 +500,13 @@ class FrankyEngine:
             kick,
             self._energy,
             charge,
-            0.088 * sway - 0.045 * side,
-            0.118 * kick + 0.016 * self._bass - 0.018 * self._energy + 0.045 * sleeping,
-            tilt + 0.068 * side + 0.036 * sway,
-            16 * kick + 5 * self._bass + 8 * sleeping,
+            0.088 * sway,
+            0.063 * nod + 0.016 * self._bass - 0.018 * self._energy + 0.045 * sleeping,
+            tilt + 0.036 * sway,
+            8 * nod + 3 * self._bass + 8 * sleeping,
             sway * 14,
-            side * 10 + 7 * self._bass,
-            -10 * kick,
+            3 * nod + 4 * self._bass,
+            -4 * nod,
             max(brace, 0.5 * self._bass),
             left,
             right,
@@ -501,4 +516,5 @@ class FrankyEngine:
             glint,
             jaw,
             self._bars,
+            nod=nod,
         )

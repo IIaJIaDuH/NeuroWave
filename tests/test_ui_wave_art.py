@@ -105,8 +105,12 @@ def test_only_current_mpv_signal_drives_hero(window, monkeypatch):
         frames.append(frame)
         pose = signal.sample()
         assert pose.bands[1] > 0.8 and not any(pose.bands[2:])
-        now += 0.1
-        assert signal.sample().kick > 0.0
+        assert pose.nod == 0
+        now += 0.04
+        attack = signal.sample()
+        now += 0.06
+        peak = signal.sample()
+        assert 0 < attack.nod < peak.nod and peak.kick > 0.0
         pid += 1
         now += 0.01
         frames.append(replace(frame, captured_at=now))
