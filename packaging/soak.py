@@ -21,6 +21,7 @@ import threading
 import time
 import wave
 from pathlib import Path
+from typing import Any
 
 RATE = 48000
 TONE_SECONDS = 8
@@ -122,14 +123,23 @@ def main() -> int:
         backend = MpvBackend(extra_args=["--ao=null", "--volume=40"])
         adapter = Adapter()
         player = PlayerService(adapter=adapter, backend=backend, prefetch=False)
-        transitions: list[float] = []
-        player.add_listener(lambda name, payload: transitions.append(time.monotonic()) if name == "track" else None)
+        track_changes = 0
+
+        def count_transition(name: str, payload: dict[str, Any]) -> None:
+            nonlocal track_changes
+            if name == "track":
+                track_changes += 1
+
+        player.add_listener(count_transition)
 
         stop = threading.Event()
-        samples: list[dict[str, float]] = []
+        # Держим только первый и последний отсчёт: список всех отсчётов сам
+        # рос бы (~0.6 КБ на строку раз в 5 с) и давал ложный дрейф Python.
+        first: dict[str, float] = {}
+        last: dict[str, float] = {}
         python_pid = os.getpid()
 
-        def sample() -> None:
+        def sample() -> dict[str, float]:
             mpv_pid = None
             process = getattr(backend, "_process", None)
             if process is not None:
@@ -148,7 +158,7 @@ def main() -> int:
                 row["swap_mpv"] = child.get("VmSwap", 0.0)
             ticks = cpu_ticks(python_pid)
             row["cpu_py_ticks"] = float(ticks or 0)
-            samples.append(row)
+            return row
 
         # PSS не видит выгруженные страницы: при свопе PSS падает, хотя память
         # не освобождается. Поэтому пишем swap и суммарный след рядом.
@@ -162,9 +172,9 @@ def main() -> int:
             start = time.monotonic()
             last_print = 0.0
             first_cpu = cpu_ticks(python_pid) or 0
+            first = sample()
             while time.monotonic() - start < args.minutes * 60:
-                sample()
-                row = samples[-1]
+                row = last = sample()
                 elapsed = row["t"] - start
                 if elapsed - last_print >= args.interval:
                     last_print = elapsed
@@ -178,36 +188,36 @@ def main() -> int:
                         f"{row.get('swap_mpv', 0.0) / 1024:.1f},"
                         f"{total_py / 1024:.1f},{total_mpv / 1024:.1f},"
                         f"{row['fds_py']:.0f},{row['threads_py']:.0f},{position:.1f},"
-                        f"{len(transitions)}",
+                        f"{track_changes}",
                         flush=True,
                     )
                 stop.wait(min(args.interval, 5.0))
         finally:
             player.close()
 
-        elapsed = max(samples[-1]["t"] - samples[0]["t"], 1.0)
+        elapsed = max(last["t"] - first["t"], 1.0)
         ticks = cpu_ticks(python_pid) or 0
         used = (ticks - first_cpu) / os.sysconf("SC_CLK_TCK")
-        first_pss = samples[0]["pss_py"] / 1024
-        last_pss = samples[-1]["pss_py"] / 1024
+        first_pss = first["pss_py"] / 1024
+        last_pss = last["pss_py"] / 1024
         drift = last_pss - first_pss
         print()
         print(f"Длительность: {elapsed / 60:.1f} мин")
         print(f"Python PSS: {first_pss:.1f} → {last_pss:.1f} МБ (дрейф {drift:+.1f})")
-        print(f"mpv PSS на конце: {samples[-1].get('pss_mpv', 0.0) / 1024:.1f} МБ")
-        first_total = (samples[0]["rss_py"] + samples[0].get("swap_py", 0.0)) / 1024
-        last_total = (samples[-1]["rss_py"] + samples[-1].get("swap_py", 0.0)) / 1024
+        print(f"mpv PSS на конце: {last.get('pss_mpv', 0.0) / 1024:.1f} МБ")
+        first_total = (first["rss_py"] + first.get("swap_py", 0.0)) / 1024
+        last_total = (last["rss_py"] + last.get("swap_py", 0.0)) / 1024
         print(f"Python RSS+swap: {first_total:.1f} → {last_total:.1f} МБ "
               f"(дрейф {last_total - first_total:+.1f})")
-        swapped = samples[-1].get("swap_py", 0.0) + samples[-1].get("swap_mpv", 0.0)
+        swapped = last.get("swap_py", 0.0) + last.get("swap_mpv", 0.0)
         if swapped > 0:
             print(f"ВНИМАНИЕ: в свопе {swapped / 1024:.1f} МБ — PSS занижен, "
                   "сравнивайте RSS+swap")
         print(f"CPU Python: {used:.1f} с за {elapsed:.0f} с ({100 * used / elapsed:.2f} % ядра)")
-        print(f"Дескрипторы: {samples[0]['fds_py']:.0f} → {samples[-1]['fds_py']:.0f}")
-        print(f"Потоки: {samples[0]['threads_py']:.0f} → {samples[-1]['threads_py']:.0f}")
-        print(f"Смен трека: {len(transitions)}")
-        ok = drift < max(8.0, 0.10 * first_pss) and samples[-1]["fds_py"] <= samples[0]["fds_py"] + 4
+        print(f"Дескрипторы: {first['fds_py']:.0f} → {last['fds_py']:.0f}")
+        print(f"Потоки: {first['threads_py']:.0f} → {last['threads_py']:.0f}")
+        print(f"Смен трека: {track_changes}")
+        ok = drift < max(8.0, 0.10 * first_pss) and last["fds_py"] <= first["fds_py"] + 4
         print("ВЕРДИКТ: " + ("утечек не видно" if ok else "есть рост — разбирать"))
         return 0 if ok else 1
 
