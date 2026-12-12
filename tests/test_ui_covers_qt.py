@@ -584,7 +584,7 @@ def test_window_without_network_is_placeholder(make_window) -> None:
 def test_window_without_catalog_has_only_placeholders(make_window) -> None:
     rig = make_window(None)
     play(rig, make_track(1, cover_url=marker(1)))
-    assert rig.loader.requests == []
+    assert [r for r in rig.loader.requests if r[0] != "outputs"] == []
     assert rig.window._player_bar.cover.state == "loading" or rig.window._player_bar.cover.state == "empty"
     assert rig.window._player_bar.cover.text() == "♪"
 

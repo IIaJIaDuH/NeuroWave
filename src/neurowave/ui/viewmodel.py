@@ -137,6 +137,8 @@ _COMMAND_ERROR_TITLES = {
 _TRACKED_DONE = frozenset(
     {"profile", "apply-profile", "preview-profile", "save-profile", "delete-profile", "mode", "settings"}
 )
+#: Команды текущего трека: смена трека делает их бессмысленными (D-01). Остальные «липкие».
+_STALE_ON_NAV = frozenset({"seek", "toggle"})
 _DEFAULT_COMMAND_ERROR = "не удалось выполнить команду"
 _ERROR_TEXT_LIMIT = 300
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -235,6 +237,7 @@ class PlayerViewModel:
         self._error_seq: int | None = None
         self._last_seq = 0
         self._state_lock = threading.Lock()
+        self._output_labels: dict[str, str] = {}
         self._closed = False
         add_listener = getattr(self.dispatcher, "add_error_listener", None)
         if callable(add_listener):
@@ -242,6 +245,9 @@ class PlayerViewModel:
         add_done = getattr(self.dispatcher, "add_completion_listener", None)
         if callable(add_done):
             add_done(self._on_command_done)
+        add_cancel = getattr(self.dispatcher, "add_cancel_listener", None)
+        if callable(add_cancel):
+            add_cancel(self._on_command_cancelled)
         self._unsubscribe = player.add_listener(self.on_event)
 
     # --- события -------------------------------------------------------
@@ -283,6 +289,24 @@ class PlayerViewModel:
                 payload={
                     "command": command.name,
                     "message": message,
+                    "command_id": command.id,
+                },
+            )
+        )
+
+    def _on_command_cancelled(self, command: Command) -> None:
+        """Отменённая команда настроек/Sound Lab не должна оставлять страницу в ожидании.
+
+        Устаревший `seek`/`toggle` отменяется молча (D-01).
+        """
+        if self._closed or command.name not in _TRACKED_DONE:
+            return
+        self._events.put(
+            PendingEvent(
+                name="command_error",
+                payload={
+                    "command": command.name,
+                    "message": "команда отменена",
                     "command_id": command.id,
                 },
             )
@@ -443,14 +467,15 @@ class PlayerViewModel:
 
     _last_event: str = ""
 
+    def set_output_labels(self, items: Iterable[tuple[str, str]]) -> None:
+        """Подписи выходов из фоновой загрузки; `snapshot()` сам плеер не опрашивает."""
+        labels = {str(output_id): str(label) for output_id, label in items}
+        with self._state_lock:
+            self._output_labels = labels
+
     def _output_name(self, output_id: str) -> str:
-        try:
-            for output in self.player.outputs():
-                if output.id == output_id:
-                    return output.label()
-        except Exception:
-            log.debug("список выходов недоступен", exc_info=True)
-        return output_id
+        with self._state_lock:
+            return self._output_labels.get(output_id, output_id)
 
     # --- команды -------------------------------------------------------
     def _nav(self, name: str, action: Callable[[], Any]) -> None:
@@ -460,7 +485,13 @@ class PlayerViewModel:
 
     def _cmd(self, name: str, action: Callable[[], Any]) -> int:
         """Поставить команду; возвращает её id (`command_done`/`command_error` несут его)."""
-        return int(self.dispatcher.submit(name, action, generation=self.dispatcher.generation).id)
+        command = self.dispatcher.submit(
+            name,
+            action,
+            generation=self.dispatcher.generation,
+            sticky=name not in _STALE_ON_NAV,
+        )
+        return int(command.id)
 
     def start_wave(self) -> None:
         self._nav("wave", self.player.start_wave)
@@ -579,6 +610,9 @@ class PlayerViewModel:
         remove_done = getattr(self.dispatcher, "remove_completion_listener", None)
         if callable(remove_done):
             remove_done(self._on_command_done)
+        remove_cancel = getattr(self.dispatcher, "remove_cancel_listener", None)
+        if callable(remove_cancel):
+            remove_cancel(self._on_command_cancelled)
         self.stop_polling()
         self.dispatcher.shutdown()
         if callable(self._unsubscribe):

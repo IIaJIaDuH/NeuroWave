@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from .data.page_state import PageStatus
 from .navigation import HOME, SECTIONS, section
 from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
 from .theme import DEEP_SPACE, build_stylesheet
@@ -335,6 +336,8 @@ def _build_window(
                 errors["error"] = ""
                 cleared = True
                 continue
+            if event.name == "output":
+                load_outputs()  # подпись выхода обновится после фоновой загрузки
             track = event.payload.get("track")
             normal = event_label(event.name) + (f" · {track.label}" if track else "")
         if errors["error"]:
@@ -432,9 +435,19 @@ def _build_window(
         sidebar.select("playlists")
         playlists.open_ref(ref)
 
+    def apply_outputs(result: Any) -> None:
+        state = result.state
+        items = list(state.items) if state.status is PageStatus.READY else []
+        if items:
+            player_bar.set_outputs(items)
+            vm.set_output_labels(items)
+
     def drain_pages() -> None:
         # Результаты фоновых загрузок приходят сюда из очереди загрузчика, не из потоков.
         for result in page_loader.drain():
+            if result.key == "outputs":
+                apply_outputs(result)
+                continue
             if covers.handles(result.key):
                 covers.apply(result)
                 continue
@@ -595,13 +608,13 @@ def _build_window(
     apply_sidebar_width(prefs.width)
 
     def load_outputs() -> None:
-        try:
-            items = [(item.id, item.label()) for item in vm.player.outputs()]
-        except Exception:
-            log.debug("список выходов для окна недоступен", exc_info=True)
-            items = []
-        if items:
-            player_bar.set_outputs(items)
+        # IPC mpv и pactl — только в потоке загрузчика, не в GUI-потоке.
+        page_loader.request(
+            "outputs",
+            lambda: [(item.id, item.label()) for item in vm.player.outputs()],
+            "получить список выходов",
+            "Выходов нет",
+        )
 
     def toggle_from_keyboard() -> None:
         # Space работает как play/pause, пока пользователь не вводит текст и
