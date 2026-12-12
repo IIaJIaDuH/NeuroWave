@@ -4,6 +4,10 @@
 перечислено, покрыто unit-тестами и запускается на Linux без браузера.
 Всё, чего здесь нет, не реализовано.
 
+> Документ описывает срез Sprint 1. Окно Qt, Sound Lab, рантайм DSP и
+> менеджер выходов появились позже (PR-04…PR-08): см. [ARCHITECTURE.md](ARCHITECTURE.md),
+> [BETA-CHECKLIST.md](BETA-CHECKLIST.md) и [план рефакторинга](REVIEW-2026-12-07.md).
+
 ## Что это
 
 Headless-ядро плеера: авторизация, каталог, «Моя волна», очередь, состояние
@@ -156,7 +160,7 @@ neurowave --provider spotify remote play "запрос"          # играть 
 (`neurowave login --token <ключ>`): неверный ключ отклоняется сразу и не
 записывается, а при недоступной сети ключ сохраняется с предупреждением.
 Access token отправляется заголовком `Authorization: OAuth`, client_id —
-параметром `client_id`. Сеть инкапсулирована в `soundcloud/client.py` на стандартной
+параметром `client_id`. Сеть инкапсулирована в `providers/soundcloud/client.py` на стандартной
 библиотеке; транспорт, сон и повторы инъектируются, поэтому тесты не ходят в
 интернет.
 
@@ -188,10 +192,10 @@ neurowave --provider spotify remote pause|next|previous
 требование Premium, `404` — в «нет активного устройства». `me` показывает
 подписку Premium, если сервис вернул `product=premium`. Кеша нет
 (`cache_allowed=False`): хранить нечего, звук остаётся в Spotify. Сеть
-изолирована в `spotify/client.py`, транспорт подменяется в тестах.
+изолирована в `providers/spotify/client.py`, транспорт подменяется в тестах.
 
 **Жизнь токена.** С `--refresh-token` и `--client-id` credentials лежат в
-одном JSON-слоте `TokenStore` (`spotify/auth.py`, плоский токен тоже читается —
+одном JSON-слоте `TokenStore` (`providers/spotify/auth.py`, плоский токен тоже читается —
 старые входы не ломаются). Клиент обновляет access token заранее по
 `expires_at` и один раз по `401`, затем повторяет исходный запрос; новый
 `refresh_token` и срок сохраняются, а CLI после команды записывает обновлённые

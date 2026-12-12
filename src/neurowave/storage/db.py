@@ -87,7 +87,12 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            # Конструктор не вернул объект — закрыть соединение некому.
+            self._conn.close()
+            raise
 
     @property
     def path(self) -> Path:
@@ -114,7 +119,11 @@ class Database:
                 self._conn.executescript(_SCHEMA_V2)
                 self._conn.execute("PRAGMA user_version = 2")
 
-    # --- настройки ----------------------------------------------------
+    # --- служебные значения -------------------------------------------
+    # Пользовательские настройки живут только в settings.json (ConfigStore).
+    # Таблица ``settings`` оставлена без миграции: её читают миграция старых
+    # данных и откат на прежнюю версию, а под ключ-значение пойдут служебные
+    # данные ядра (не настройки). Новым кодом настройки сюда не писать.
     def get_setting(self, key: str, default: Any = None) -> Any:
         with self._lock:
             row = self._conn.execute(
@@ -150,6 +159,8 @@ class Database:
                     float(played_at if played_at is not None else time.time()),
                 ),
             )
+        # INSERT всегда выставляет lastrowid; None бывает только у запросов без вставки.
+        assert cursor.lastrowid is not None
         return int(cursor.lastrowid)
 
     def mark_finished(self, history_id: int, finished: bool = True) -> None:

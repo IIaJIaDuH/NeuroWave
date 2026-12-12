@@ -11,13 +11,18 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..audio.dsp_profiles import DspMode
 from ..dispatcher import CommandDispatcher
 from ..domain import Track
+from ..events import PlayerEvent, parse_event
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,7 @@ class UiState:
 class PendingEvent:
     name: str
     payload: dict[str, Any] = field(default_factory=dict)
+    event: PlayerEvent | None = None
 
 
 def _subtitle(track: Track | None) -> str:
@@ -101,12 +107,13 @@ class PlayerViewModel:
         self._stop = threading.Event()
         self._poller: threading.Thread | None = None
         self.last_error: str | None = None
-        player.add_listener(self.on_event)
+        self._unsubscribe = player.add_listener(self.on_event)
 
     # --- события -------------------------------------------------------
     def on_event(self, name: str, payload: dict[str, Any] | None = None) -> None:
         """Вызывается из аудиопотока: только очередь, без виджетов."""
-        self._events.put(PendingEvent(name, dict(payload or {})))
+        data = dict(payload or {})
+        self._events.put(PendingEvent(name, data, parse_event(name, data)))
 
     def drain(self) -> list[PendingEvent]:
         events: list[PendingEvent] = []
@@ -146,6 +153,7 @@ class PlayerViewModel:
                 self.set_position(self.player.backend.position_ms())
             except Exception:
                 # mpv мог закрыться: позиция просто не обновляется.
+                log.debug("позиция не прочитана", exc_info=True)
                 continue
 
     # --- снимок --------------------------------------------------------
@@ -155,6 +163,7 @@ class PlayerViewModel:
         status = getattr(player.state.status, "value", str(player.state.status))
         dsp_status = getattr(player.dsp, "status", None)
         profile = getattr(dsp_status, "profile", None)
+        dsp_mode = getattr(dsp_status, "mode", None)
         quality = player.current_quality
         settings = player.settings
         output_id = settings.audio_output or "auto"
@@ -170,9 +179,7 @@ class PlayerViewModel:
             volume_limited=settings.volume_limited(),
             profile_id=profile.id if profile else settings.dsp_profile,
             profile_name=profile.name if profile else "Без обработки",
-            profile_mode=getattr(dsp_status, "mode", None).value
-            if getattr(dsp_status, "mode", None) is not None
-            else "pure",
+            profile_mode=dsp_mode.value if dsp_mode is not None else "pure",
             output_id=output_id,
             output_name=self._output_name(output_id),
             quality=quality.label() if quality else "",
@@ -189,7 +196,7 @@ class PlayerViewModel:
                 if output.id == output_id:
                     return output.label()
         except Exception:
-            pass
+            log.debug("список выходов недоступен", exc_info=True)
         return output_id
 
     # --- команды -------------------------------------------------------
@@ -248,8 +255,8 @@ class PlayerViewModel:
         self._cmd("mode", lambda: self.player.set_dsp_mode(mode))
 
     def toggle_pure(self) -> None:
-        enhanced = getattr(self.player.dsp.status, "mode", None)
-        mode = "pure" if getattr(enhanced, "value", "pure") == "enhanced" else "enhanced"
+        current = getattr(self.player.dsp.status, "mode", None)
+        mode = "pure" if current is DspMode.ENHANCED else "enhanced"
         self.set_mode(mode)
 
     def set_output(self, output_id: str) -> None:
@@ -259,3 +266,5 @@ class PlayerViewModel:
     def close(self) -> None:
         self.stop_polling()
         self.dispatcher.shutdown()
+        if callable(self._unsubscribe):
+            self._unsubscribe()

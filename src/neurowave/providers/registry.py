@@ -108,12 +108,14 @@ def _iter_entry_point_specs(group: str) -> Iterable[ProviderSpec]:
     try:
         from importlib.metadata import entry_points
     except Exception:  # pragma: no cover - Python < 3.8 невозможен
-        return []
+        return
 
     try:
         selected = entry_points(group=group)
     except TypeError:  # старый интерфейс: словарь групп
-        selected = entry_points().get(group, [])  # type: ignore[attr-defined]
+        # В типах новый интерфейс; словарь групп — только у старых Python.
+        legacy_entry_points: Any = entry_points
+        selected = legacy_entry_points().get(group, [])
 
     for entry in selected:
         name = getattr(entry, "name", "?")

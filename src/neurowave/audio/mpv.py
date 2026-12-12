@@ -6,23 +6,28 @@ mpv декодирует поток и отдаёт звук в PipeWire/PulseAu
 
 from __future__ import annotations
 
+import inspect
 import json
+import logging
 import math
 import os
 import queue
 import shutil
 import re
 import socket
+import stat
 import subprocess
 import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from ..config import MAX_VOLUME
 from ..errors import PlayerError
 from .backend import EndHandler
+
+log = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 5.0
 COMMAND_TIMEOUT = 3.0
@@ -32,6 +37,45 @@ SEEK_READY_TIMEOUT = 5.0
 
 SOCKET_NAME = "neurowave-mpv-{pid}.sock"
 _SOCKET_RE = re.compile(r"^neurowave-mpv-(?P<pid>\d+)\.sock$")
+
+
+def _private_dir(path: Path) -> bool:
+    """Каталог наш, не симлинк и закрыт для группы и остальных."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        return False
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        return False
+    return not info.st_mode & (stat.S_IRWXG | stat.S_IRWXO)
+
+
+def default_socket_dir(env: dict[str, str] | None = None) -> Path:
+    """Приватный каталог для IPC-сокета mpv.
+
+    В общем ``/tmp`` имя ``neurowave-mpv-<pid>.sock`` предсказуемо: другой
+    пользователь мог бы подложить свой сокет и получать команды и подписанные
+    ссылки на поток. Поэтому сокет живёт в ``$XDG_RUNTIME_DIR/neurowave``
+    (каталог 0700), а без него — в ``<tmp>/neurowave-<uid>`` с проверкой
+    владельца и прав. Если проверка не прошла, берётся новый ``mkdtemp``.
+    """
+    environ: Mapping[str, str] = os.environ if env is None else env
+    candidates: list[Path] = []
+    runtime = environ.get("XDG_RUNTIME_DIR")
+    if runtime and Path(runtime).is_absolute():
+        candidates.append(Path(runtime) / "neurowave")
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    candidates.append(Path(tempfile.gettempdir()) / f"neurowave-{uid}")
+    for directory in candidates:
+        try:
+            directory.mkdir(mode=0o700, exist_ok=True)
+        except OSError:
+            continue
+        if _private_dir(directory):
+            return directory
+    return Path(tempfile.mkdtemp(prefix="neurowave-"))
 
 
 def cleanup_stale_sockets(directory: Path | None = None) -> int:
@@ -54,6 +98,8 @@ def cleanup_stale_sockets(directory: Path | None = None) -> int:
         pid = int(match.group("pid"))
         if pid == os.getpid():
             continue  # свой сокет: им управляет текущая сессия
+        if not _owned_by_me(path):
+            continue  # в общем /tmp файлы других пользователей не трогаем
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -65,6 +111,32 @@ def cleanup_stale_sockets(directory: Path | None = None) -> int:
         except PermissionError:
             continue  # процесс существует, но чужой
     return removed
+
+
+def _owned_by_me(path: Path) -> bool:
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:  # pragma: no cover - не POSIX
+        return True
+    try:
+        return path.lstat().st_uid == getuid()
+    except OSError:
+        return False
+
+
+def cleanup_legacy_sockets(socket_dir: Path) -> int:
+    """Убрать сокеты старых версий из общего временного каталога.
+
+    До перехода на ``$XDG_RUNTIME_DIR/neurowave`` сокеты создавались прямо
+    в /tmp и после SIGKILL оставались там навсегда. Новые версии туда больше
+    не пишут, поэтому сами их и подбирают — только свои и только мёртвые.
+    """
+    legacy = Path(tempfile.gettempdir())
+    try:
+        if socket_dir.resolve() == legacy.resolve():
+            return 0  # тот же каталог уже чистит cleanup_stale_sockets
+    except OSError:
+        return 0
+    return cleanup_stale_sockets(legacy)
 
 
 def _volume_value(volume: Any) -> int:
@@ -113,6 +185,28 @@ def _filter_text(value: Any) -> str | None:
     return ",".join(parts) or None
 
 
+def _deliver_end(handler: Callable[..., None], reason: str, entry: Any) -> None:
+    """Вызвать ``on_end``: с id загрузки, если обработчик его принимает."""
+    if _takes_token(handler):
+        handler(reason, entry)
+    else:
+        handler(reason)
+
+
+def _takes_token(handler: Callable[..., None]) -> bool:
+    try:
+        parameters = list(inspect.signature(handler).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in parameters):
+        return True
+    positional = [
+        p for p in parameters
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
+
+
 class MpvBackend:
     def __init__(
         self,
@@ -125,9 +219,11 @@ class MpvBackend:
         self.on_end = on_end
         self._binary = binary
         self._socket_path = Path(
-            socket_path
-            or Path(tempfile.gettempdir()) / f"neurowave-mpv-{os.getpid()}.sock"
+            socket_path or default_socket_dir() / SOCKET_NAME.format(pid=os.getpid())
         )
+        # Громкость, заданная до запуска mpv: применяется аргументом при старте,
+        # а не поднимает процесс ради одного свойства.
+        self._volume: int | None = None
         self._extra_args = list(extra_args or [])
         self._start_timeout = start_timeout
         self._process: subprocess.Popen[bytes] | None = None
@@ -165,8 +261,11 @@ class MpvBackend:
         return self._process is not None and self._process.poll() is None
 
     def start(self) -> None:
-        if self.is_running:
+        if self.is_running and self._socket is not None:
             return
+        if self.is_running:
+            # Процесс жив, но IPC потерян: управлять им нельзя — перезапуск.
+            self._kill_process()
         if shutil.which(self._binary) is None:
             raise PlayerError(
                 f"mpv не найден ({self._binary}). Установите mpv: sudo apt install mpv"
@@ -176,6 +275,7 @@ class MpvBackend:
         except OSError:
             pass
         cleanup_stale_sockets(self._socket_path.parent)
+        cleanup_legacy_sockets(self._socket_path.parent)
         args = [
             self._binary,
             "--no-video",
@@ -186,6 +286,9 @@ class MpvBackend:
             f"--input-ipc-server={self._socket_path}",
             *self._extra_args,
         ]
+        if self._volume is not None:
+            # После extra_args: политика громкости плеера важнее аргументов.
+            args.append(f"--volume={self._volume}")
         self._process = subprocess.Popen(  # noqa: S603
             args,
             stdout=subprocess.DEVNULL,
@@ -214,10 +317,30 @@ class MpvBackend:
             self.shutdown()
             raise PlayerError("Не удалось подключиться к mpv IPC")
         self._closing = False
-        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        log.info("mpv запущен (pid %s), IPC %s", self._process.pid, self._socket_path)
+        with self._state_lock:
+            self._entry_id = None
+        self._reader = threading.Thread(
+            target=self._read_loop, args=(self._socket,), name="neurowave-mpv-ipc", daemon=True
+        )
         self._reader.start()
-        self._event_thread = threading.Thread(target=self._dispatch_loop, daemon=True)
-        self._event_thread.start()
+        # Поток событий один на весь срок жизни бэкенда: после падения mpv
+        # прежний поток жив, и второй разбирал бы ту же очередь параллельно.
+        if self._event_thread is None or not self._event_thread.is_alive():
+            self._event_thread = threading.Thread(
+                target=self._dispatch_loop, name="neurowave-mpv-events", daemon=True
+            )
+            self._event_thread.start()
+
+    def _kill_process(self) -> None:
+        process, self._process = self._process, None
+        if process is None:
+            return
+        try:
+            process.kill()
+            process.wait(timeout=3)
+        except Exception:
+            log.debug("mpv не завершился по kill", exc_info=True)
 
     def shutdown(self) -> None:
         # Без _order_lock: иначе обработчик end-file, ждавший замка, после
@@ -229,7 +352,7 @@ class MpvBackend:
             if self._socket is not None:
                 self._send({"command": ["quit"]})
         except Exception:
-            pass
+            log.debug("quit не отправлен в mpv", exc_info=True)
         for sock in (self._socket,):
             if sock is not None:
                 try:
@@ -242,10 +365,11 @@ class MpvBackend:
                 self._process.terminate()
                 self._process.wait(timeout=3)
             except Exception:
+                log.debug("mpv не завершился по terminate, kill", exc_info=True)
                 try:
                     self._process.kill()
                 except Exception:
-                    pass
+                    log.debug("mpv не завершился по kill", exc_info=True)
         self._process = None
         if self._reader is not None and self._reader.is_alive():
             self._reader.join(timeout=1)
@@ -261,7 +385,13 @@ class MpvBackend:
         cleanup_stale_sockets(self._socket_path.parent)
 
     # --- команды ------------------------------------------------------
-    def load(self, url: str, start_ms: int = 0) -> None:
+    def load(self, url: str, start_ms: int = 0) -> int | None:
+        """Загрузить файл. Возвращает id загрузки mpv (``playlist_entry_id``).
+
+        Тот же id приходит вторым аргументом в ``on_end``, если обработчик его
+        принимает: так владелец отличает конец своего трека от запоздавшего
+        конца предыдущего.
+        """
         self.start()
         with self._order_lock:
             self._begin_load()
@@ -277,8 +407,10 @@ class MpvBackend:
             with self._state_lock:
                 self._entry_id = _entry_id_of(reply)
                 self._has_file = True
+                entry = self._entry_id
             if start_ms > 0:
                 self.seek(start_ms)
+            return entry
 
     def play(self) -> None:
         self._set_property("pause", False)
@@ -295,7 +427,11 @@ class MpvBackend:
             self._cancel_load()
 
     def set_volume(self, volume: int) -> None:
-        self._set_property("volume", _volume_value(volume))
+        value = _volume_value(volume)
+        self._volume = value
+        if not self.is_running:
+            return  # применится аргументом --volume при запуске
+        self._set_property("volume", value)
 
     def seek(self, position_ms: int) -> None:
         """Перемотать текущий файл.
@@ -508,9 +644,10 @@ class MpvBackend:
             self._has_file = False
             self._pending_seek = None
             self._cancel_seek_timer_locked()
-        handler: Callable[[str], None] | None = self.on_end
+        handler = self.on_end
         if handler is not None and reason in {"eof", "error"}:
-            self._events.put(lambda: handler(reason))
+            entry = message.get("playlist_entry_id")
+            self._events.put(lambda: _deliver_end(handler, reason, entry))
 
     # --- IPC ----------------------------------------------------------
     def _is_current_entry(self, message: dict[str, Any]) -> bool:
@@ -524,6 +661,10 @@ class MpvBackend:
         self._command("set_property", name, value, optional=optional)
 
     def _get_property(self, name: str) -> Any:
+        # Чтение не запускает mpv: опрос позиции из окна или MPRIS до первого
+        # трека не должен поднимать процесс.
+        if not self.is_running:
+            return None
         # Отсутствующее свойство — штатная ситуация (например time-pos в idle).
         reply = self._command("get_property", name, optional=True)
         if not reply or reply.get("error") != "success":
@@ -531,14 +672,15 @@ class MpvBackend:
         return reply.get("data")
 
     def _command(self, *args: Any, optional: bool = False) -> dict[str, Any] | None:
-        self.start() if self._socket is None and not self._closing else None
+        # Команды не запускают mpv неявно: процесс поднимает только load().
         if self._socket is None:
-            raise PlayerError("mpv IPC недоступен")
+            raise PlayerError("mpv не запущен: сначала нужно загрузить трек")
         request_id = self._send({"command": list(args)})
         event, box = self._pending[request_id]
         if not event.wait(COMMAND_TIMEOUT):
             self._pending.pop(request_id, None)
             self.last_error = f"timeout: {args[0]}"
+            log.warning("mpv не ответил на %s за %s с", args[0], COMMAND_TIMEOUT)
             raise PlayerError(f"mpv не ответил на команду {args[0]}")
         self._pending.pop(request_id, None)
         reply = box.get("reply")
@@ -574,11 +716,46 @@ class MpvBackend:
                 raise PlayerError(f"Связь с mpv потеряна: {exc}") from exc
         return request_id
 
-    def _read_loop(self) -> None:
-        buffer = b""
-        sock = self._socket
+    def _read_loop(self, sock: socket.socket | None = None) -> None:
+        sock = sock if sock is not None else self._socket
         if sock is None:
             return
+        try:
+            self._read_messages(sock)
+        finally:
+            if not self._closing:
+                self._connection_lost(sock)
+
+    def _connection_lost(self, sock: socket.socket) -> None:
+        """mpv упал или закрыл IPC: сообщить сразу, а не ждать таймаутов.
+
+        Ожидающие команды завершаются ошибкой немедленно, состояние загрузки
+        сбрасывается, а владелец получает ``on_end("crash")``: без этого плеер
+        оставался в ``playing`` и CLI-сессия не завершалась (R-04).
+        """
+        if self._socket is not sock:
+            return  # это старое соединение, новое уже поднято
+        self._socket = None
+        try:
+            sock.close()
+        except OSError:
+            pass
+        self.last_error = "mpv завершился"
+        log.warning("связь с mpv потеряна: процесс завершился или закрыл IPC")
+        for event, box in list(self._pending.values()):
+            box["reply"] = {"error": "mpv завершился"}
+            event.set()
+        with self._state_lock:
+            had_file = self._has_file or self._loading
+            entry = self._entry_id
+            self._entry_id = None
+        self._cancel_load()
+        handler = self.on_end
+        if handler is not None and had_file:
+            self._events.put(lambda: _deliver_end(handler, "crash", entry))
+
+    def _read_messages(self, sock: socket.socket) -> None:
+        buffer = b""
         while not self._closing:
             try:
                 chunk = sock.recv(65536)
@@ -606,7 +783,9 @@ class MpvBackend:
             try:
                 item()
             except Exception:
-                pass
+                # Раньше исключение обработчика пропадало бесследно, и сбой
+                # автоперехода выглядел как «плеер просто встал».
+                log.exception("обработчик события mpv упал")
 
     def _handle_message(self, message: dict[str, Any]) -> None:
         if "event" in message:

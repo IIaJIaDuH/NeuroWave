@@ -82,7 +82,7 @@ class ProfileRegistry:
 
     def save(self, settings: Settings) -> None:
         settings.custom_profiles = [
-            profile.to_dict() for profile in self.custom.values()  # type: ignore[attr-defined]
+            profile.to_dict() for profile in self.custom.values()
         ]
 
     def to_list(self) -> list[dict[str, Any]]:

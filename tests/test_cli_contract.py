@@ -376,3 +376,17 @@ def test_public_cli_imports_stay_available() -> None:
         assert hasattr(cli, name), name
     assert cli.DEFAULT_SEARCH_LIMIT == 20
     assert set(cli.API_HOSTS) == {"yandex", "soundcloud", "spotify"}
+
+
+def test_doctor_does_not_probe_yandex_for_unknown_provider(
+    tmp_path: Path, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-15: для стороннего провайдера хост Яндекса не проверяется."""
+    from neurowave.cli_commands import doctor
+
+    probed: list[str] = []
+    monkeypatch.setattr(doctor, "_probe_network", lambda host, port=443: (probed.append(host), (True, ""))[1])
+    main(["--home", str(tmp_path), "--provider", "acme-plugin", "--json", "doctor"])
+    checks = {item["check"]: item for item in json.loads(capsys.readouterr().out)}
+    assert probed == []
+    assert checks["Сеть до API"]["detail"] == "не проверяется для этого провайдера"

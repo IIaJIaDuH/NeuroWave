@@ -10,12 +10,15 @@
 
 from __future__ import annotations
 
+import logging
 import random
 from pathlib import Path
 from typing import Any
 
-from ..domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
-from ..errors import TrackUnavailable
+from ...domain import AccountInfo, Quality, SearchResults, StreamInfo, Track
+from ...errors import TrackUnavailable
+
+log = logging.getLogger(__name__)
 
 AUDIO_EXTENSIONS = {
     ".mp3",
@@ -65,12 +68,13 @@ def _read_tags(path: Path) -> dict[str, Any]:
     тегов не должна делать файл недоступным: он всё равно играет.
     """
     try:
-        from tinytag import TinyTag  # type: ignore
+        from tinytag import TinyTag
     except Exception:
         return {}
     try:
         tag = TinyTag.get(str(path))
     except Exception:
+        log.debug("теги не прочитаны: %s", path, exc_info=True)
         return {}
     if tag is None:
         return {}
@@ -203,8 +207,11 @@ class LocalMusicAdapter:
             ]
         return SearchResults(tracks=tuple(items[: max(0, int(limit))]))
 
-    def wave_tracks(self) -> list[Track]:
-        """Не персонализация, а случайная выборка: честно объявлено в возможностях."""
+    def wave_tracks(self, after: str | None = None) -> list[Track]:
+        """Не персонализация, а случайная выборка: честно объявлено в возможностях.
+
+        ``after`` принят ради общего контракта волны и не используется.
+        """
         items = [track for track in self.tracks() if track.available]
         if not items:
             return []
