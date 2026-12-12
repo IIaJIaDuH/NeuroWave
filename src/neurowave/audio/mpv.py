@@ -257,6 +257,12 @@ class MpvBackend:
 
     # --- жизненный цикл ----------------------------------------------
     @property
+    def audio_process_id(self) -> int | None:
+        """PID of this backend only. Does not call mpv IPC."""
+        child = self._process
+        return child.pid if child is not None and child.poll() is None else None
+
+    @property
     def is_running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 

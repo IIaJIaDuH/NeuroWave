@@ -15,6 +15,7 @@ import logging
 import queue
 import re
 import threading
+from time import monotonic
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
 
@@ -251,6 +252,32 @@ class PlayerViewModel:
         self._unsubscribe = player.add_listener(self.on_event)
 
     # --- события -------------------------------------------------------
+    @property
+    def franky_audio_pid(self) -> int | None:
+        """Local, non-blocking identity of the player output for an opt-in observer."""
+        return getattr(self.player.backend, "audio_process_id", None)
+
+    def observe_franky(self, put: Callable[[str, str | None, float], None]) -> Callable[[], None]:
+        """Subscribe without consuming the main window's queue. Callbacks must only enqueue."""
+        def player_event(name: str, data: dict[str, Any]) -> None:
+            if name in {"track", "resumed", "paused", "output", "stopped", "finished", "failed"}:
+                put(name, getattr(data.get("track"), "key", None), monotonic())
+
+        def completed(command: Command) -> None:
+            if command.name == "seek":
+                put("seek", None, monotonic())
+            elif command.name == "next" and command.result is not None:
+                put("next", getattr(command.result, "key", None), monotonic())
+
+        detach = self.player.add_listener(player_event)
+        self.dispatcher.add_completion_listener(completed)
+
+        def unsubscribe() -> None:
+            detach()
+            self.dispatcher.remove_completion_listener(completed)
+
+        return unsubscribe
+
     def on_event(self, name: str, payload: dict[str, Any] | None = None) -> None:
         """Вызывается из аудиопотока: только очередь, без виджетов."""
         data = dict(payload or {})

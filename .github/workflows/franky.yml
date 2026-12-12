@@ -1,0 +1,44 @@
+name: Franky audio
+on:
+  push:
+    branches: [front]
+    paths:
+      - 'src/neurowave/franky/**'
+      - 'tests/test_franky_audio_live.py'
+      - 'tools/check_franky_audio.sh'
+      - '.github/workflows/franky.yml'
+  pull_request:
+    paths:
+      - 'src/neurowave/franky/**'
+      - 'tests/test_franky_audio_live.py'
+      - 'tools/check_franky_audio.sh'
+      - '.github/workflows/franky.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-stream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        audio: [pulse, pipewire]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mpv pulseaudio pulseaudio-utils pipewire-bin wireplumber dbus-daemon libegl1 libxkbcommon0
+          pip install -e '.[franky,local,mpris]' pytest
+      - name: Read only the selected player on a private output
+        run: bash tools/check_franky_audio.sh ${{ matrix.audio }}
+      - name: Check animation and window
+        env:
+          QT_QPA_PLATFORM: offscreen
+          NEUROWAVE_KEYRING: 'off'
+        run: |
+          python3 tools/build_franky.py
+          python3 -m pytest tests/test_franky*.py tests/test_ui_tray_mini_nowplaying.py tests/test_ui_covers_qt.py -m 'not integration'

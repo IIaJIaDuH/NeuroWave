@@ -45,6 +45,9 @@ class UiPreferences:
     mini_y: int | None = None
     mini_pinned: bool = False
     nowplaying_mode: str = "minimal"
+    franky_auto: bool = False
+    franky_audio: bool = False
+    franky_reduced: bool = False
 
 
 def default_path() -> Path:
@@ -92,6 +95,9 @@ _CHECKS: dict[str, Callable[[object], bool]] = {
     "mini_y": _is_optional_int,
     "mini_pinned": _is_bool,
     "nowplaying_mode": _is_nowplaying_mode,
+    "franky_auto": _is_bool,
+    "franky_audio": _is_bool,
+    "franky_reduced": _is_bool,
 }
 
 _OWN_KEYS = frozenset(f.name for f in fields(UiPreferences))

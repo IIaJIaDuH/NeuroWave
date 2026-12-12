@@ -773,15 +773,14 @@ def test_nowplaying_mode_switches_are_visible_and_disabled_with_reason(make) -> 
     page = make().window._nowplaying
     assert set(page.mode_buttons) == {"minimal", "album", "spectrum", "franky"}
     assert page.mode_buttons["minimal"].isChecked() and page.mode_buttons["minimal"].isEnabled()
-    # UI-02d: Album Focus включён (обложки появились), Spectrum и Franky ждут своих этапов.
+    # Album Focus и Franky доступны. Spectrum пока отключён.
     assert page.mode_buttons["album"].isEnabled()
     assert "обложк" in page.mode_buttons["album"].toolTip()
-    for mode in ("spectrum", "franky"):
-        button = page.mode_buttons[mode]
-        assert button.isEnabled() is False
-        assert "появ" in button.toolTip().lower()
+    assert not page.mode_buttons["spectrum"].isEnabled()
+    assert "появ" in page.mode_buttons["spectrum"].toolTip().lower()
     assert "UI-07" in page.mode_buttons["spectrum"].toolTip()
-    assert "UI-08" in page.mode_buttons["franky"].toolTip()
+    assert page.mode_buttons["franky"].isEnabled()
+    assert "Franky 2.0" in page.mode_buttons["franky"].toolTip()
     assert page.mode_note.text()
 
 
@@ -975,3 +974,69 @@ def test_quit_still_exits_when_a_cleanup_step_fails(make, caplog) -> None:
     _process()
     assert rig.exits == [1]
     assert "SECRET-QUIT-1" not in caplog.text
+
+
+def test_franky_v2_lifecycle_skip_seek_and_like(make) -> None:
+    rig = make(prefs=UiPreferences(nowplaying_mode="franky", franky_auto=True))
+    win = rig.window
+    _show(win)
+    win._sidebar.select("nowplaying")
+    _process()
+    panel = win._nowplaying.franky
+    assert panel.isVisible() and panel._timer.isActive()
+    rig.player.play_tracks([make_track(i) for i in range(1, 9)])
+    panel.advance()
+    assert panel.engine.playing
+    for _ in range(5):
+        rig.model.next()
+        assert rig.model.dispatcher.wait_idle(3)
+        panel.advance()
+    assert panel.pose.emotion == "skips"
+    epoch = panel.engine.generation
+    rig.model.seek(3200)
+    assert rig.model.dispatcher.wait_idle(3)
+    panel.advance()
+    assert panel.engine.generation == epoch + 1
+    assert panel.pose.emotion == "neutral"
+    panel.snapshot(rig.model.snapshot())
+    track = rig.player.current_track
+    win._likes.book.begin(track, "like")
+    panel._like_changed()
+    assert panel.pose.emotion == "neutral"
+    win._likes.book.confirm(track.key, "like", True)
+    panel._like_changed()
+    panel.advance()
+    assert panel.pose.emotion == "wink-left"
+    panel.reduce.setChecked(True)
+    assert panel.engine.reduced and not panel.audio.isEnabled()
+    rig.player.toggle_pause()
+    panel.advance()
+    assert not panel.engine.playing
+    win._nowplaying.mode_buttons["minimal"].click()
+    _process()
+    assert not panel._timer.isActive()
+    assert not panel._unsubscribe and not panel.engine.visible
+    assert not panel.portrait._process
+    win._nowplaying.mode_buttons["franky"].click()
+    _process()
+    assert len(panel._unsubscribe) == 2
+    assert not panel.engine.playing
+
+
+def test_franky_reports_final_failure_after_queue_finished(make):
+    rig = make(prefs=UiPreferences(nowplaying_mode="franky", franky_auto=True))
+    win = rig.window
+    _show(win)
+    win._sidebar.select("nowplaying")
+    _process()
+    panel = win._nowplaying.franky
+    rig.player.adapter.fail_ids.update(str(i) for i in range(10))
+    from neurowave.errors import TrackUnavailable
+    with pytest.raises(TrackUnavailable):
+        rig.player.play_tracks([make_track(i) for i in range(1, 9)])
+    panel.advance()
+    assert not panel.engine.playing and panel.pose.emotion == "failed"
+    win._nowplaying._show_controls(False)
+    assert panel._options_row.isHidden()
+    win._nowplaying._show_controls(True)
+    assert not panel._options_row.isHidden()

@@ -1,4 +1,4 @@
-"""Раздел «Сейчас играет» (UI-05): режим Minimal и полный экран.
+"""Раздел «Сейчас играет» с режимами Minimal, Album Focus и DJ Franky.
 
 Режимы Minimal (крупные название и исполнитель) и Album Focus (обложка 400×400
 и приглушённый фон по среднему цвету картинки; без обложки — заглушка и текст
@@ -37,11 +37,12 @@ MODES: dict[str, tuple[str, str]] = {
     "minimal": ("Minimal", ""),
     "album": ("Album Focus", ""),
     "spectrum": ("Spectrum", "Появится на этапе UI-07"),
-    "franky": ("Franky", "Появится на этапе UI-08"),
+    "franky": ("Franky", ""),
 }
 MODE_TIPS = {
     "minimal": "Крупные название и исполнитель",
     "album": "Крупная обложка трека",
+    "franky": "DJ Franky 2.0 · мимика и движение в ритм музыки",
 }
 NO_COVER_TEXT = "нет обложки"
 ALBUM_SIDE = 400
@@ -72,6 +73,8 @@ class NowPlayingPage(QWidget):
     ) -> None:
         super().__init__()
         self._vm = vm
+        self._likes = likes
+        self.franky: Any = None
         self._prefs = prefs
         self._on_fullscreen = on_fullscreen
         self._clock = clock if clock is not None else _monotonic_ms
@@ -110,7 +113,7 @@ class NowPlayingPage(QWidget):
             self.mode_buttons[mode] = button
             group.addButton(button)
             header.addWidget(button)
-        for mode in ("minimal", "album"):
+        for mode in ("minimal", "album", "franky"):
             self.mode_buttons[mode].toggled.connect(lambda checked, name=mode: self._on_mode_toggled(name, checked))
         header.addStretch(1)
         self.fullscreen_button = QPushButton(ENTER_TEXT)
@@ -119,7 +122,7 @@ class NowPlayingPage(QWidget):
         self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
         header.addWidget(self.fullscreen_button)
         root.addWidget(self.header)
-        self.mode_note = QLabel("Spectrum — этап UI-07 · Franky — этап UI-08")
+        self.mode_note = QLabel("Spectrum — этап UI-07")
         self.mode_note.setObjectName("Muted")
         root.addWidget(self.mode_note)
 
@@ -188,6 +191,8 @@ class NowPlayingPage(QWidget):
     # --- данные -----------------------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
         self._track = snap.track
+        if self.franky is not None:
+            self.franky.snapshot(snap)
         if self._album_on:
             self.album_cover.show_track(snap.track)
         self.like_button.set_track(snap.track)
@@ -209,7 +214,23 @@ class NowPlayingPage(QWidget):
             self._apply_mode(mode)
 
     def _apply_mode(self, mode: str) -> None:
-        """Показать Minimal или Album Focus; обложка 400×400 запрашивается только в Album."""
+        """Создать панель Френки только при первом выборе режима."""
+        if mode == "franky" and self.franky is None:
+            from neurowave.franky.panel import FrankyPanel
+
+            self.franky = FrankyPanel(self._vm, self._likes, self._prefs, self)
+            root = self.layout()
+            assert isinstance(root, QVBoxLayout)
+            root.insertWidget(root.indexOf(self.title), self.franky, 0, Qt.AlignmentFlag.AlignHCenter)
+            for target in (self.franky, *self.franky.findChildren(QWidget)):
+                target.setMouseTracking(True)
+                target.installEventFilter(self)
+        if self.franky is not None:
+            self.franky.setVisible(mode == "franky")
+            layout = self.layout()
+            assert layout is not None
+            layout.setSpacing(7 if mode == "franky" else 16)
+            self.mode_note.setVisible(mode != "franky" and not self.header.isHidden())
         self._album_on = mode == "album"
         self.album_cover.setVisible(self._album_on)
         if self._album_on:
@@ -270,7 +291,10 @@ class NowPlayingPage(QWidget):
     def _show_controls(self, visible: bool) -> None:
         self.controls.setVisible(visible)
         self.header.setVisible(visible)
-        self.mode_note.setVisible(visible)
+        showing_franky = self.franky is not None and not self.franky.isHidden()
+        self.mode_note.setVisible(visible and not showing_franky)
+        if showing_franky:
+            self.franky.show_controls(visible)
         if visible:
             self.unsetCursor()
         else:
@@ -296,6 +320,8 @@ class NowPlayingPage(QWidget):
 
     def shutdown(self) -> None:
         self._timer.stop()
+        if self.franky is not None:
+            self.franky.shutdown()
 
 
 __all__: list[Any] = ["MODES", "NowPlayingPage"]

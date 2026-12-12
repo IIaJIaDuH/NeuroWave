@@ -1,0 +1,339 @@
+"""Optional Qt bridge. The player does not depend on the renderer, FFT or sound server."""
+
+from __future__ import annotations
+
+import struct
+from collections import deque
+from pathlib import Path
+from time import monotonic
+from typing import Any, Callable
+
+from PySide6.QtCore import QProcess, QRect, QSize, Qt, QTimer
+from PySide6.QtGui import QHideEvent, QImage, QPaintEvent, QPainter, QShowEvent
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from .capture import Capture
+from .engine import AnalysisFrame, FrankyEngine, Pose
+
+ROOT = Path(__file__).parent
+RENDERER = ROOT / "native/franky-render"
+SIZE = 384
+FRAME_LENGTH = SIZE * SIZE * 3
+
+
+class Portrait(QWidget):
+    """Fixed-depth render queue. Retains a static fallback on errors and hung children."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setAccessibleName("DJ Franky 2.0")
+        self._source = QImage()
+        self._image = QImage()
+        self._process: QProcess | None = None
+        self._pending: tuple[float, int] | None = None
+        self._last: tuple[float, ...] = ()
+        self._buffer = bytearray()
+        self._epoch = 0
+        self._broken = not RENDERER.is_file()
+        self.frames = 0
+
+    def sizeHint(self) -> QSize:
+        return QSize(self.maximumWidth(), self.maximumHeight())
+
+    @property
+    def fallback(self) -> bool:
+        return self._broken
+
+    def start(self) -> None:
+        if self._source.isNull():
+            self._source = QImage(str(ROOT / "art/Franky_v2.png")).convertToFormat(QImage.Format.Format_RGBA8888)
+            if self._source.width() != 1254 or self._source.height() != 1254:
+                self._broken = True
+            self._image = self._source
+        if self.fallback or self._process:
+            return
+        proc = self._process = QProcess(self)
+        proc.setProgram(str(RENDERER))
+        proc.setStandardErrorFile(QProcess.nullDevice())
+        proc.started.connect(lambda: self._send_texture(proc))
+        proc.errorOccurred.connect(lambda error: self._failure(proc))
+        proc.finished.connect(lambda *_: self._failure(proc))
+        proc.readyReadStandardOutput.connect(lambda: self._output(proc))
+        proc.start()
+
+    def _send_texture(self, proc: QProcess) -> None:
+        if proc is self._process:
+            if proc.write(bytes(self._source.constBits())) != self._source.sizeInBytes():
+                self._failure(proc)
+
+    def _failure(self, proc: QProcess) -> None:
+        if proc is self._process:
+            self._broken = True
+            self.stop()
+            self.update()
+
+    def stop(self, *, closing: bool = False) -> None:
+        proc, self._process = self._process, None
+        if proc is not None:
+            if proc.state() != QProcess.ProcessState.NotRunning:
+                proc.finished.connect(proc.deleteLater)
+                proc.kill()
+                if closing:
+                    proc.waitForFinished(300)
+            else:
+                proc.deleteLater()
+        self._pending = None
+        self._last = ()
+        self._image = self._source
+        self._buffer.clear()
+
+    def submit(self, pose: Pose, epoch: int, now: float) -> None:
+        self._epoch = epoch
+        proc = self._process
+        if proc is None or proc.state() != QProcess.ProcessState.Running:
+            return
+        if self._pending:
+            if now - self._pending[0] > 2:
+                self._failure(proc)
+            return
+        controls = pose.controls()
+        if controls == self._last:
+            return
+        self._last = controls
+        self._pending = now, epoch
+        payload = struct.pack("<26f", *controls)
+        if proc.write(payload) != len(payload):
+            self._failure(proc)
+
+    def _output(self, proc: QProcess) -> None:
+        if proc is not self._process:
+            return
+        self._buffer.extend(proc.readAllStandardOutput().data())
+        if len(self._buffer) < FRAME_LENGTH:
+            return
+        if self._pending is None or len(self._buffer) != FRAME_LENGTH:
+            self._failure(proc)
+            return
+        if self._epoch == self._pending[1]:
+            im = QImage(bytes(self._buffer), SIZE, SIZE, SIZE * 3, QImage.Format.Format_RGB888)
+            self._image = im.copy()
+            self.frames += 1
+            self.update()
+        else:
+            self._last = ()
+        self._buffer.clear()
+        self._pending = None
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            n = min(self.width(), self.height())
+            painter.drawImage(QRect((self.width() - n) // 2, (self.height() - n) // 2, n, n), self._image)
+        finally:
+            painter.end()
+
+
+class FrankyPanel(QWidget):
+    """Read-only observer. All engine state is mutated on this widget's thread."""
+
+    def __init__(self, vm: Any, likes: Any, prefs: Any, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._vm = vm
+        self._likes = likes
+        self._prefs = prefs
+        self._closed = False
+        self._active = False
+        self._unsubscribe: list[Callable[[], None]] = []
+        self._events: deque[tuple[str, str | None, float]] = deque(maxlen=128)
+        self._pending_like: tuple[int, str] | None = None
+        self._track: Any = None
+        self._pid: int | None = None
+        self.capture = Capture()
+        self.engine = FrankyEngine(monotonic(), automatic=prefs.franky_auto, reduced=prefs.franky_reduced)
+        self.engine.configure(monotonic(), visible=False)
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._timer.timeout.connect(self.advance)
+        box = QVBoxLayout(self)
+        box.setSpacing(4)
+        box.setContentsMargins(0, 0, 0, 0)
+        self.portrait = Portrait(self)
+        self.set_side(400)
+        box.addWidget(self.portrait, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._options_row = QWidget(self)
+        row = QHBoxLayout(self._options_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.auto = QCheckBox("Автоэмоции")
+        self.audio = QCheckBox("В ритм")
+        self.reduce = QCheckBox("Меньше движения")
+        self.audio.setToolTip("Анализировать только поток mpv этого плеера. Звук не сохраняется.")
+        row.addStretch()
+        for button, value in (
+            (self.auto, prefs.franky_auto),
+            (self.audio, prefs.franky_audio),
+            (self.reduce, prefs.franky_reduced),
+        ):
+            button.setChecked(value)
+            button.toggled.connect(self._options)
+            row.addWidget(button)
+        row.addStretch()
+        box.addWidget(self._options_row)
+        self.note = QLabel()
+        self.note.setObjectName("Muted")
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box.addWidget(self.note)
+        self._options()
+
+    def show_controls(self, visible: bool) -> None:
+        self._options_row.setVisible(visible)
+        self.note.setVisible(visible)
+
+    def set_side(self, side: int) -> None:
+        n = max(112, min(400, side))
+        self.portrait.setFixedWidth(n)
+        self.portrait.setMaximumHeight(n)
+        self.portrait.updateGeometry()
+
+    def _options(self) -> None:
+        p = self._prefs
+        p.franky_auto, p.franky_audio, p.franky_reduced = (
+            self.auto.isChecked(),
+            self.audio.isChecked(),
+            self.reduce.isChecked(),
+        )
+        self.audio.setEnabled(not p.franky_reduced)
+        self.auto.setEnabled(not p.franky_reduced)
+        self.engine.configure(
+            monotonic(),
+            automatic=p.franky_auto,
+            reduced=p.franky_reduced,
+            muted=not p.franky_audio or getattr(self, "_silent", False),
+        )
+        if self._active:
+            self.advance()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if self._closed or self._active:
+            return
+        self._active = True
+        self.portrait.start()
+        now = monotonic()
+        self.engine.configure(now, visible=True)
+        self._events = deque(maxlen=128)
+        if self._vm:
+            queue = self._events
+            self._unsubscribe.append(self._vm.observe_franky(lambda name, key, at: queue.append((name, key, at))))
+            snap = self._vm.snapshot()
+            self._track = snap.track
+            self._silent = snap.applied_volume == 0
+            self.engine.configure(now, muted=self._silent or not self.audio.isChecked())
+            if snap.is_playing:
+                self.engine.transport("track", now, getattr(self._track, "key", None))
+        if self._likes:
+            self._unsubscribe.append(self._likes.on_change(self._like_changed))
+        if self.engine.automatic and not self.engine.reduced and not self.engine.playing:
+            self.engine.wake(now)
+        self._timer.start()
+        self.advance()
+
+    def _like_changed(self) -> None:
+        if not self._active or not self._track:
+            return
+        self._drain()
+        key = self._track.key
+        if key != self.engine.track:
+            self._pending_like = None
+            return
+        view = self._likes.view(self._track)
+        token = (self.engine.generation, key)
+        if view.pending == "like":
+            if self._pending_like is None:
+                self._pending_like = token
+        elif view.pending is None:
+            if self._pending_like == token and view.liked and not view.retry:
+                now = monotonic()
+                self.engine.event("liked", now, token[0], now, key)
+            self._pending_like = None
+
+    def snapshot(self, snap: Any) -> None:
+        if not self._active:
+            return
+        self._drain()
+        self._track = snap.track
+        self._silent = snap.applied_volume == 0
+        self.engine.configure(monotonic(), muted=self._silent or not self.audio.isChecked())
+
+    def _drain(self) -> None:
+        for _ in range(128):
+            try:
+                name, key, at = self._events.popleft()
+            except IndexError:
+                return
+            now = monotonic()
+            if name == "next":
+                self.engine.event(name, now, self.engine.generation, at, key)
+            else:
+                if name in {"track", "finished", "stopped", "failed"}:
+                    self._pending_like = None
+                self.engine.transport(name, now, key, captured_at=at)
+
+    def feed_analysis(self, frame: AnalysisFrame) -> bool:
+        return self.engine.feed(frame, monotonic())
+
+    def advance(self) -> None:
+        if not self._active:
+            return
+        self._drain()
+        engine = self.engine
+        pid = self._vm.franky_audio_pid if self._vm and engine.accepts_audio and not self.portrait.fallback else None
+        if pid != self._pid:
+            if self._pid is not None and engine.accepts_audio:
+                engine.transport("output", monotonic())
+            self._pid = pid
+        self.capture.select(engine.generation, pid)
+        for frame in self.capture.drain():
+            self.feed_analysis(frame)
+        now = monotonic()
+        self.pose = engine.step(now)
+        self.portrait.submit(self.pose, engine.generation, now)
+        if self.portrait.fallback:
+            text = "Статичный портрет · соберите модуль анимации"
+        elif engine.reduced:
+            text = "Меньше движения"
+        elif self._vm and engine.accepts_audio:
+            text = self.capture.status if pid else "Нет отдельного потока mpv"
+        elif not self._vm:
+            text = "Демо · синтезированный звук"
+        else:
+            text = "Отдыхает" if not engine.playing else "Анализ музыки выключен"
+        if self.note.text() != text:
+            self.note.setText(text)
+
+    def _detach(self) -> None:
+        if not self._active:
+            return
+        self._active = False
+        self._timer.stop()
+        self._pending_like = None
+        self.engine.configure(monotonic(), visible=False)
+        self.engine.transport("stopped", monotonic())
+        for cancel in self._unsubscribe:
+            cancel()
+        self._unsubscribe.clear()
+        self._pid = None
+        self.capture.select(self.engine.generation, None)
+        self.portrait.stop(closing=self._closed)
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._detach()
+        super().hideEvent(event)
+
+    def shutdown(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._detach()
+        self.capture.close()

@@ -26,7 +26,8 @@ keyring = ["keyring>=24"]
 mpris = ["dbus-next>=0.2.3"]
 local = ["tinytag>=1.10"]
 ui = ["PySide6-Essentials>=6.6"]
-desktop = ["dbus-next>=0.2.3", "PySide6-Essentials>=6.6", "keyring>=24"]
+franky = ["PySide6-Essentials>=6.6", "numpy>=1.24"]
+desktop = ["dbus-next>=0.2.3", "PySide6-Essentials>=6.6", "keyring>=24", "numpy>=1.24"]
 dev = ["pytest>=8", "build>=1.2", "ruff>=0.6", "mypy>=1.10", "pre-commit>=3"]
 
 [project.scripts]
@@ -37,6 +38,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "neurowave.ui.franky" = ["art/franky-rig.json", "art/sprites/*.webp"]
+"neurowave.franky" = ["art/Franky_v2.png", "native/*.cpp", "native/*.h"]
 
 [tool.ruff]
 target-version = "py310"

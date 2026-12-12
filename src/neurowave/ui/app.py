@@ -818,6 +818,7 @@ def run_window(
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.
     app.aboutToQuit.connect(window._save_state)
+    app.aboutToQuit.connect(window._nowplaying.shutdown)
 
     # Qt-цикл выполняется в C++ и не даёт Python обработать сигнал: без
     # «сердцебиения» SIGTERM/SIGINT не закрывают окно, и процесс остаётся
