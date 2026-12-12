@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, cast
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -75,8 +75,8 @@ _STATUS_COLORS = {
 def _group_style() -> str:
     return (
         f"QGroupBox#SoundLabGroup {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
-        f"border-radius: 10px; margin-top: 12px; padding: 16px 12px 12px; }}"
-        f"QGroupBox#SoundLabGroup::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; "
+        "border-radius: 0; margin-top: 26px; padding: 12px 8px 9px; border-left: none; border-right: none; border-bottom: none; }"
+        f"QGroupBox#SoundLabGroup::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 0; top: 4px; padding: 4px 8px; "
         f"color: {DEEP_SPACE.ivory}; font-weight: 600; }}"
     )
 
@@ -86,7 +86,7 @@ def style_status(label: QLabel, kind: str) -> None:
     color = _STATUS_COLORS.get(kind, DEEP_SPACE.muted)
     label.setStyleSheet(
         f"font-size: 12px; color: {color}; background: {DEEP_SPACE.hover}; "
-        f"border-left: 3px solid {color}; border-radius: 8px; padding: 10px 12px;"
+        f"border-left: 3px solid {color}; border-radius: 2px; padding: 10px 9px;"
     )
 
 
@@ -112,6 +112,24 @@ def _ask_confirm(parent: QWidget | None, text: str) -> bool:
         QMessageBox.StandardButton.No,
     )
     return bool(answer == QMessageBox.StandardButton.Yes)
+
+
+class _EditorTabs(QTabWidget):
+    """A short profile form need not reserve a tall equalizer table's height."""
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        page = self.currentWidget()
+        if page is not None:
+            hint.setHeight(self.tabBar().sizeHint().height() + page.sizeHint().height() + 4)
+        return hint
+
+    def minimumSizeHint(self) -> QSize:
+        hint = super().minimumSizeHint()
+        page = self.currentWidget()
+        if page is not None:
+            hint.setHeight(self.tabBar().sizeHint().height() + page.minimumSizeHint().height() + 4)
+        return hint
 
 
 class SoundLabEditor(QWidget):
@@ -142,24 +160,33 @@ class SoundLabEditor(QWidget):
         self.listing = QListWidget()
         self.listing.setObjectName("SoundLabProfileList")
         self.listing.setMinimumWidth(168)
-        self.listing.setMaximumWidth(210)
+        self.listing.setMaximumWidth(232)
         self.listing.setStyleSheet(
-            f"QListWidget#SoundLabProfileList {{ background-color: {DEEP_SPACE.midnight}; "
-            f"border: 1px solid {DEEP_SPACE.border}; border-radius: 10px; padding: 6px; }}"
-            f"QListWidget#SoundLabProfileList::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
-            "border-radius: 7px; margin: 3px 1px; }"
+            f"QListWidget#SoundLabProfileList {{ font-size: 12px; background-color: {DEEP_SPACE.midnight}; "
+            f"border: 1px solid {DEEP_SPACE.border}; border-radius: 3px; padding: 4px; }}"
+            f"QListWidget#SoundLabProfileList::item {{ color: {DEEP_SPACE.muted}; padding: 11px 7px; "
+            "border-radius: 2px; margin: 3px 1px; }"
             f"QListWidget#SoundLabProfileList::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
             f"QListWidget#SoundLabProfileList::item:selected {{ color: {DEEP_SPACE.mint}; "
-            f"background-color: #252A1D; border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
+            f"background-color: #273022; border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 4px; }}"
         )
         # Длинные имена профилей обрезаются «…» (полное имя — в подсказке),
         # а не растягивают список горизонтальной прокруткой (U-01).
         self.listing.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.listing.setTextElideMode(Qt.TextElideMode.ElideRight)
-        root.addWidget(self.listing)
+        presets = QVBoxLayout()
+        presets.setSpacing(11)
+        preset_title = QLabel("ПРОФИЛИ")
+        preset_title.setObjectName("RackLabel")
+        presets.addWidget(preset_title)
+        presets.addWidget(self.listing, 1)
+        root.addLayout(presets)
 
         form = QVBoxLayout()
-        form.setSpacing(12)
+        form.setSpacing(11)
+        editor_title = QLabel("РЕДАКТОР")
+        editor_title.setObjectName("RackLabel")
+        form.addWidget(editor_title)
         root.addLayout(form, 1)
 
         profile_box = QGroupBox("Параметры профиля")
@@ -236,12 +263,13 @@ class SoundLabEditor(QWidget):
         limiter_form.addRow("Потолок", self.ceiling)
         limiter_form.addRow("Lookahead", self.lookahead)
         limiter_form.addRow("Release", self.release)
-        self.tabs = QTabWidget()
+        self.tabs = _EditorTabs()
+        self.tabs.currentChanged.connect(self.tabs.updateGeometry)
         self.tabs.setObjectName("SoundLabTabs")
         self.tabs.addTab(profile_box, "Профиль")
         self.tabs.addTab(eq_box, "Эквалайзер")
         self.tabs.addTab(limiter_box, "Лимитер")
-        form.addWidget(self.tabs, 1)
+        form.addWidget(self.tabs)
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
@@ -267,6 +295,9 @@ class SoundLabEditor(QWidget):
         self.action_row.addStretch(1)
         form.addLayout(primary_row)
         form.addLayout(self.action_row)
+        # Extra height should stay below the controls, not between the fields
+        # and Apply. The band table keeps its own scrolling.
+        form.addStretch(1)
 
         self.add_band.clicked.connect(lambda: self.add_row())
         self.remove_band.clicked.connect(self._remove_row)

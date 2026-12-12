@@ -36,7 +36,7 @@ def db_span(*curves: Sequence[float] | None) -> float:
 
 
 class EqGraph(QWidget):
-    """Кривая черновика (cyan) и пунктир эталона A (muted)."""
+    """Кривая черновика (лайм) и пунктир эталона A (светлый)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -99,12 +99,13 @@ class EqGraph(QWidget):
         span = db_span(self.draft_curve, self.reference_curve)
         painter.fillRect(self.rect(), QColor(DEEP_SPACE.panel))
         panel = QPainterPath()
-        panel.addRoundedRect(rect.adjusted(-0.5, -0.5, 0.5, 0.5), 8, 8)
+        panel.addRoundedRect(rect.adjusted(-0.5, -0.5, 0.5, 0.5), 2, 2)
         painter.fillPath(panel, QColor(DEEP_SPACE.midnight))
         painter.setPen(QPen(QColor(DEEP_SPACE.border), 1.0))
         painter.drawPath(panel)
         font = QFont(painter.font())
-        font.setPixelSize(DEEP_SPACE.font_meta - 2)
+        font.setPixelSize(DEEP_SPACE.font_meta - 1)
+        font.setFamily("DejaVu Sans Mono")
         painter.setFont(font)
         grid_color = QColor(DEEP_SPACE.border)
         grid_color.setAlpha(150)
@@ -141,32 +142,32 @@ class EqGraph(QWidget):
         painter.save()
         painter.setClipRect(rect)
         if self.reference_curve:
-            reference = QColor("#AA85FF")
+            reference = QColor(DEEP_SPACE.ivory)
             pen = QPen(reference)
             pen.setWidthF(1.8)
             pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.drawPath(self._path(rect, self.reference_curve, span))
         if self.draft_curve:
-            cyan = QColor(DEEP_SPACE.cyan)
+            signal = QColor(DEEP_SPACE.mint)
             fill = QLinearGradient(0, rect.top(), 0, rect.bottom())
-            top = QColor(cyan)
+            top = QColor(signal)
             top.setAlpha(64)
-            bottom = QColor(cyan)
+            bottom = QColor(signal)
             bottom.setAlpha(0)
             fill.setColorAt(0.0, top)
             fill.setColorAt(0.5, bottom)
             fill.setColorAt(1.0, top)
             painter.fillPath(self._fill_path(rect, self.draft_curve, span), fill)
-            glow = QColor(cyan)
-            glow.setAlpha(36)
+            glow = QColor(signal)
+            glow.setAlpha(14)
             glow_pen = QPen(glow)
             glow_pen.setWidthF(9.0)
             glow_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             glow_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(glow_pen)
             painter.drawPath(self._path(rect, self.draft_curve, span))
-            pen = QPen(cyan)
+            pen = QPen(signal)
             pen.setWidthF(2.3)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -175,8 +176,8 @@ class EqGraph(QWidget):
         painter.restore()
         # легенда
         legend_y = rect.top() + 6.0
-        painter.setPen(QColor(DEEP_SPACE.cyan))
+        painter.setPen(QColor(DEEP_SPACE.mint))
         painter.drawText(QPointF(rect.left() + 8.0, legend_y + 10.0), f"— {self.draft_label}")
-        painter.setPen(QColor("#AA85FF"))
+        painter.setPen(QColor(DEEP_SPACE.ivory))
         painter.drawText(QPointF(rect.left() + 150.0, legend_y + 10.0), f"- - {self.reference_label}")
         painter.end()

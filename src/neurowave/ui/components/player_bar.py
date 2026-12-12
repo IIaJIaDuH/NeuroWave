@@ -10,14 +10,16 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QPaintEvent, QPainter
+from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
-    QSlider,
+    QStyle,
+    QStyleOptionComboBox,
+    QStylePainter,
     QVBoxLayout,
     QWidget,
 )
@@ -29,7 +31,7 @@ from ..viewmodel import PlayerViewModel, UiState
 from .cover import CoverService, CoverView
 from .elided import ElidedLabel
 from .icons import icon
-from .transport import SLIDER_STYLE, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
+from .transport import ConsoleSlider, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
 
 STATUS_COLOR = DEEP_SPACE.muted
 ERROR_COLOR = DEEP_SPACE.error
@@ -46,8 +48,8 @@ class _SoundChoice(QComboBox):
         self.setMinimumContentsLength(minimum_characters)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setStyleSheet(f"""
-            QComboBox {{ background: {DEEP_SPACE.hover}; border: 1px solid transparent;
-                border-radius: 6px; color: {DEEP_SPACE.ivory}; font-size: 11px; padding: 3px 16px 3px 7px; }}
+            QComboBox {{ background: #111415; border: 1px solid #393F3D;
+                border-radius: 2px; color: {DEEP_SPACE.ivory}; font-size: 11px; padding: 3px 16px 3px 7px; }}
             QComboBox:hover {{ border-color: {DEEP_SPACE.disabled}; }}
             QComboBox:focus {{ border-color: {DEEP_SPACE.mint}; }}
             QComboBox::drop-down {{ border: none; width: 15px; }}
@@ -60,18 +62,24 @@ class _SoundChoice(QComboBox):
         self.setToolTip(self.currentData(Qt.ItemDataRole.ToolTipRole) or self.currentText() or self.accessibleName())
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        super().paintEvent(event)
-        painter = QPainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        opt.currentText = self.fontMetrics().elidedText(
+            opt.currentText, Qt.TextElideMode.ElideRight, max(0, self.width() - 29)
+        )
+        painter = QStylePainter(self)
         try:
+            painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, opt)
+            painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, opt)
             self._chevron.paint(painter, QRect(self.width() - 16, (self.height() - 12) // 2, 12, 12))
         finally:
             painter.end()
 
 
 class PlayerBar(QWidget):
-    HEIGHT = 96
+    HEIGHT = 104
     SIDE_MIN_WIDTH = 250
-    SIDE_MAX_WIDTH = 330
+    SIDE_MAX_WIDTH = 355
 
     def __init__(
         self,
@@ -85,6 +93,15 @@ class PlayerBar(QWidget):
         self.setObjectName("PlayerBar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setMinimumHeight(self.HEIGHT)
+        self.setStyleSheet(f"""
+            #PlayerBar {{
+                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #262B2B,stop:1 #191C1D);
+                border-top: 1px solid #494F4D;
+            }}
+            #DeckTrack {{ background: transparent; border-right: 1px solid #3D4341; }}
+            #DeckOutput {{ background: transparent; border-left: 1px solid #3D4341; }}
+            QCheckBox {{ background: transparent; color: {DEEP_SPACE.muted}; }}
+        """)
         self._vm = vm
         self._guarded = guarded
         self._state: dict[str, Any] = {
@@ -93,25 +110,26 @@ class PlayerBar(QWidget):
         }
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(20, 10, 20, 10)
-        root.setSpacing(20)
+        root.setContentsMargins(23, 10, 23, 10)
+        root.setSpacing(24)
 
         # --- слева: обложка (заглушка, пока её нет), название, исполнитель ---
         left = QWidget()
-        left.setObjectName("Transparent")
+        left.setObjectName("DeckTrack")
+        left.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         left.setMinimumWidth(self.SIDE_MIN_WIDTH)
         left.setMaximumWidth(self.SIDE_MAX_WIDTH)
         left_row = QHBoxLayout(left)
-        left_row.setContentsMargins(0, 0, 0, 0)
-        left_row.setSpacing(12)
-        self.cover = CoverView(56, service=covers, radius=10)
+        left_row.setContentsMargins(0, 0, 15, 0)
+        left_row.setSpacing(15)
+        self.cover = CoverView(56, service=covers, radius=3)
         texts = QVBoxLayout()
         texts.setSpacing(2)
         self.title = ElidedLabel("NeuroWave")
-        self.title.setStyleSheet("font-size: 15px; font-weight: 700;")
+        self.title.setStyleSheet("font-size: 17px; font-weight: 700; letter-spacing: -0.4px;")
         self.subtitle = ElidedLabel("")
         self.subtitle.setObjectName("Muted")
-        self.subtitle.setStyleSheet("font-size: 12px;")
+        self.subtitle.setStyleSheet("font-size: 13px;")
         texts.addStretch(1)
         texts.addWidget(self.title)
         texts.addWidget(self.subtitle)
@@ -125,18 +143,18 @@ class PlayerBar(QWidget):
         # --- центр: транспорт, перемотка, время ---------------------------
         center_panel = QWidget()
         center_panel.setObjectName("Transparent")
-        center_panel.setMaximumWidth(600)
+        center_panel.setMaximumWidth(900)
         center = QVBoxLayout(center_panel)
         center.setContentsMargins(0, 0, 0, 0)
-        center.setSpacing(5)
+        center.setSpacing(8)
         buttons = QHBoxLayout()
-        buttons.setSpacing(6)
-        self.transport = TransportRow(vm, guarded, size=36, play_size=46)
+        buttons.setSpacing(4)
+        self.transport = TransportRow(vm, guarded, size=42, play_size=46)
         self.prev_button = self.transport.prev_button
         self.play_button = self.transport.play_button
         self.next_button = self.transport.next_button
-        self.stop_button = IconButton("stop", "Стоп", glyph="⏹")
-        self.mini_button = IconButton("mini", "Мини-плеер", glyph="⧉")
+        self.stop_button = IconButton("stop", "Стоп", 40, glyph="⏹")
+        self.mini_button = IconButton("mini", "Мини-плеер", 40, glyph="⧉")
         buttons.addStretch(1)
         buttons.addWidget(self.stop_button)
         buttons.addWidget(self.transport)
@@ -155,24 +173,23 @@ class PlayerBar(QWidget):
 
         # --- справа: громкость, Pure, профиль, выход, статус --------------
         right = QWidget()
-        right.setObjectName("Transparent")
+        right.setObjectName("DeckOutput")
+        right.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         right.setMinimumWidth(self.SIDE_MIN_WIDTH)
         right.setMaximumWidth(self.SIDE_MAX_WIDTH)
         right_col = QVBoxLayout(right)
-        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setContentsMargins(15, 0, 0, 0)
         right_col.setSpacing(4)
 
         volume_row = QHBoxLayout()
         volume_row.setSpacing(8)
-        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume = ConsoleSlider(volume=True)
         self.volume.setRange(0, 130)
         self.volume.setValue(80)
         self.volume.setAccessibleName("Громкость")
-        self.volume.setMinimumHeight(16)
-        self.volume.setStyleSheet(SLIDER_STYLE)
         self.volume_label = QLabel("80 %")
         self.volume_label.setObjectName("Muted")
-        self.volume_label.setStyleSheet("font-size: 11px;")
+        self.volume_label.setStyleSheet(f"font: bold 12px 'DejaVu Sans Mono'; color: {DEEP_SPACE.ivory};")
         self.volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.limit_note = ElidedLabel("")
         self.limit_note.setObjectName("Warning")
@@ -194,7 +211,7 @@ class PlayerBar(QWidget):
         self.pure.setStyleSheet(f"""
             QCheckBox {{ font-size: 11px; spacing: 3px; color: {STATUS_COLOR}; }}
             QCheckBox:checked {{ color: {DEEP_SPACE.mint}; }}
-            QCheckBox::indicator {{ width: 6px; height: 6px; border-radius: 3px; background: {DEEP_SPACE.border}; }}
+            QCheckBox::indicator {{ width: 8px; height: 8px; border-radius: 1px; background: {DEEP_SPACE.border}; }}
             QCheckBox::indicator:checked {{ background: {DEEP_SPACE.mint}; }}
         """)
         self.profile = _SoundChoice("Профиль звука", 6)
@@ -202,8 +219,8 @@ class PlayerBar(QWidget):
             self.profile.addItem(item.name, profile_id)
         self.output = _SoundChoice("Аудиовыход", 2)
         sound_row.addWidget(self.pure)
-        sound_row.addWidget(self.profile, 7)
-        sound_row.addWidget(self.output, 5)
+        sound_row.addWidget(self.profile, 8)
+        sound_row.addWidget(self.output, 4)
         right_col.addLayout(sound_row)
 
         self.status = ElidedLabel()

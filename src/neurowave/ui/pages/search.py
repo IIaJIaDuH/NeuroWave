@@ -18,7 +18,6 @@ from ..data.debounce import Debouncer
 from ..data.like_controller import LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
-from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .common import NO_CATALOG, Guarded
 
@@ -64,7 +63,7 @@ class SearchPage:
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
         heading = QLabel("Поиск")
-        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        heading.setObjectName("PageTitle")
         layout.addWidget(heading)
         self.field = field if field is not None else QLineEdit()
         if field is None:

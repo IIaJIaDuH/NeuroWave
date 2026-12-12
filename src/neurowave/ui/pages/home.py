@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from neurowave.domain import Track
 
@@ -41,8 +41,8 @@ class HomePage:
         self._wave_intro = WAVE_INTRO if catalog is not None else NO_WAVE
         body = QWidget()
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(28, 24, 28, 22)
-        outer.setSpacing(20)
+        outer.setContentsMargins(26, 20, 26, 12)
+        outer.setSpacing(12)
 
         self.hero = WaveHero(self._wave_intro)
         self.source = self.hero.description
@@ -50,9 +50,20 @@ class HomePage:
         self.wave_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
         outer.addWidget(self.hero)
 
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 5, 0, 0)
+        row.setSpacing(14)
         heading = QLabel("Недавно слушали")
-        heading.setStyleSheet("color: #f7f7fa; font-size: 25px; font-weight: 750;")
-        outer.addWidget(heading)
+        heading.setStyleSheet("font-size: 24px; font-weight: 750; letter-spacing: -0.7px;")
+        row.addWidget(heading)
+        rule = QLabel()
+        rule.setFixedHeight(1)
+        rule.setStyleSheet("background: #303534;")
+        row.addWidget(rule, 1)
+        self._total = QLabel()
+        self._total.setStyleSheet("font: bold 11px 'DejaVu Sans Mono'; color: #ABB0AC; letter-spacing: 1px;")
+        row.addWidget(self._total)
+        outer.addLayout(row)
         self.recent = TrackTable(vm, guarded, likes=likes)
         self.recent_area = StatefulArea(self.recent, on_retry=self.reload)
         recent_status = self.recent_area.status_view
@@ -62,7 +73,7 @@ class HomePage:
             status_layout.setAlignment(recent_status.message, Qt.AlignmentFlag(0))
         recent_status.message.setMaximumWidth(self.recent_area.maximumWidth())
         recent_status.mark.setFixedSize(42, 42)
-        recent_status.mark.setStyleSheet("background: #20251c; color: #c1ff52; border-radius: 21px; font-size: 20px;")
+        recent_status.mark.setStyleSheet("background: #202522; color: #c1ff52; border-radius: 4px; font-size: 20px;")
         self.recent_area.setMinimumHeight(TABLE_MIN_HEIGHT)
         self.recent_area.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
         outer.addWidget(self.recent_area, 1)
@@ -99,10 +110,14 @@ class HomePage:
         self._show_recent_state(state)
 
     def _show_recent_state(self, state: PageState[Track]) -> None:
+        count = len(state.items)
+        self._total.setText(f"ТРЕКОВ   {count:02d}" if count else "")
+        self._total.setVisible(count > 0)
         self.recent_area.status_view.mark.setVisible(state.status is PageStatus.EMPTY)
         self.recent_area.show_state(state)
 
     def update_state(self, snap: UiState) -> None:
+        self.hero.snapshot(snap)
         text = "Волна играет" if snap.wave_active else self._wave_intro
         if self.source.text() != text:
             self.source.setText(text)

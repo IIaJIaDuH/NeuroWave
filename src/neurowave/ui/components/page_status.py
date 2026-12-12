@@ -41,13 +41,13 @@ class PageStatusView(QWidget):
         self.mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.mark.setFixedSize(56, 56)
         self.mark.setStyleSheet(
-            "color: #C1FF52; background: #20251C; border-radius: 28px; font-size: 23px;"
+            "color: #C1FF52; background: #202522; border: 1px solid #343A35; border-radius: 5px; font-size: 24px;"
         )
         layout.addWidget(self.mark, 0, Qt.AlignmentFlag.AlignHCenter)
         layout.addSpacing(8)
         self.title = QLabel("")
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title.setStyleSheet("font-size: 20px; font-weight: 600; color: #F7F7FA;")
+        self.title.setStyleSheet("font-size: 20px; font-weight: 600; color: #F5F1E7;")
         self.message = QLabel("")
         self.message.setObjectName("Muted")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)

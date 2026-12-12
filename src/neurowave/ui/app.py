@@ -59,10 +59,10 @@ EXTRA_QSS = (
     f"QTableView#TrackTable::item, QListWidget#RefList::item, QListWidget#QueueList::item {{ padding: 6px 8px; }}\n"
     f"QHeaderView::section {{ background-color: {DEEP_SPACE.midnight}; color: {DEEP_SPACE.muted}; border: none; "
     f"border-bottom: 1px solid {DEEP_SPACE.border}; padding: 6px 8px; }}\n"
-    f"QTabWidget::pane {{ border: none; }}\n"
-    f"QTabBar::tab {{ background: transparent; color: {DEEP_SPACE.muted}; padding: 8px 16px; border: none; }}\n"
-    f"QTabBar::tab:selected {{ color: {DEEP_SPACE.mint}; border-bottom: 2px solid {DEEP_SPACE.mint}; }}\n"
-    f"QTabBar::tab:disabled {{ color: {DEEP_SPACE.border}; }}\n"
+    f"QTabWidget::pane {{ border: none; background: {DEEP_SPACE.panel}; }}\n"
+    f"QTabBar::tab {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; padding: 9px 14px; font-size: 13px; font-weight: 600; border: none; border-bottom: 2px solid {DEEP_SPACE.border}; }}\n"
+    f"QTabBar::tab:selected {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; border-bottom: 2px solid {DEEP_SPACE.mint}; }}\n"
+    f"QTabBar::tab:disabled {{ color: {DEEP_SPACE.disabled}; }}\n"
     f"QMenu {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; }}\n"
     f"QMenu::item {{ padding: 6px 20px; }}\n"
     f"QMenu::item:selected {{ background-color: {DEEP_SPACE.hover}; }}\n"
@@ -71,44 +71,49 @@ EXTRA_QSS = (
     f"QSlider::groove:horizontal {{ height: 4px; background: {DEEP_SPACE.border}; border-radius: 2px; }}\n"
     f"QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.cyan}; border-radius: 2px; }}\n"
     f"QSlider::sub-page:horizontal:disabled {{ background: {DEEP_SPACE.border}; }}\n"
-    f"QSlider::handle:horizontal {{ background: {DEEP_SPACE.ivory}; width: 12px; margin: -4px 0; border-radius: 6px; }}\n"
+    f"QSlider::handle:horizontal {{ background: {DEEP_SPACE.ivory}; width: 12px; margin: -4px 0; border-radius: 2px; }}\n"
     f"QSlider::handle:horizontal:disabled {{ background: {DEEP_SPACE.muted}; }}\n"
 )
 
 EXTRA_QSS += f"""
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background: #1C1D25; color: {DEEP_SPACE.ivory}; border: 1px solid {DEEP_SPACE.border};
-    border-radius: 8px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
+    background: #131617; color: {DEEP_SPACE.ivory}; border: 1px solid {DEEP_SPACE.border};
+    border-radius: 3px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
     selection-color: {DEEP_SPACE.midnight};
 }}
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
     border: 1px solid {DEEP_SPACE.mint};
 }}
-QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: #555865; }}
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: #606865; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox QAbstractItemView {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.ivory};
     border: 1px solid {DEEP_SPACE.border}; selection-background-color: {DEEP_SPACE.hover};
     selection-color: {DEEP_SPACE.mint}; outline: none; padding: 4px; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #454754; min-height: 28px; border-radius: 3px; }}
-QScrollBar::handle:vertical:hover {{ background: #777A88; }}
+QScrollBar::handle:vertical {{ background: #424A49; min-height: 28px; border-radius: 3px; }}
+QScrollBar::handle:vertical:hover {{ background: #8B9390; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: #454754; min-width: 28px; border-radius: 3px; }}
+QScrollBar::handle:horizontal {{ background: #424A49; min-width: 28px; border-radius: 3px; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
 QTabBar::tab:hover {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover}; }}
-QMenu {{ border-radius: 8px; padding: 5px; }}
-QMenu::item {{ border-radius: 5px; }}
+QMenu {{ border-radius: 3px; padding: 5px; }}
+QMenu::item {{ border-radius: 2px; }}
+QTableView#TrackTable::item {{ padding: 5px 12px; border-bottom: 1px solid #212526; }}
+QTableView#TrackTable::item:hover, QListWidget#QueueList::item:hover, QListWidget#RefList::item:hover {{
+    background-color: #202526;
+}}
 QCheckBox {{ spacing: 7px; color: {DEEP_SPACE.muted}; }}
 QCheckBox:hover {{ color: {DEEP_SPACE.ivory}; }}
 QToolTip {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover};
     border: 1px solid {DEEP_SPACE.border}; padding: 6px; }}
 QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.mint}; }}
+QLabel#RackLabel {{ color: #C1C9C5; font-size: 11px; font-weight: 700; letter-spacing: 1.6px; }}
 #NowPlayingMode {{ background: transparent; border: 1px solid transparent; color: {DEEP_SPACE.muted};
-    border-radius: 8px; padding: 6px 12px; }}
+    border-radius: 3px; padding: 6px 12px; }}
 #NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}
 #NowPlayingMode:checked {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.mint};
     border: 1px solid {DEEP_SPACE.border}; font-weight: 600; }}
@@ -243,13 +248,13 @@ def _build_window(
             painter.save()
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             rect = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
-            fill = QColor(DEEP_SPACE.mint if checked and enabled else "#454754" if checked else "#1C1D25")
-            stroke = QColor(DEEP_SPACE.mint if checked and enabled else "#737687" if enabled else "#454754")
+            fill = QColor(DEEP_SPACE.mint if checked and enabled else "#424A49" if checked else "#131617")
+            stroke = QColor(DEEP_SPACE.mint if checked and enabled else "#76817D" if enabled else "#424A49")
             painter.setPen(QPen(stroke, 1))
             painter.setBrush(fill)
-            painter.drawRoundedRect(rect, 4, 4)
+            painter.drawRoundedRect(rect, 2, 2)
             if checked:
-                painter.setPen(QPen(QColor(DEEP_SPACE.midnight if enabled else "#A6A6B5"), 1.8,
+                painter.setPen(QPen(QColor(DEEP_SPACE.midnight if enabled else "#ABB0AC"), 1.8,
                                     Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                 painter.drawLine(QPointF(rect.left() + 3.3, rect.center().y()),
                                  QPointF(rect.left() + 6.3, rect.bottom() - 3.8))
@@ -473,6 +478,8 @@ def _build_window(
     page_index: dict[str, int] = {}
     home = HomePage(vm, guarded, catalog, page_loader, likes=likes)
     wave = WavePage(vm, guarded, catalog, page_loader)
+    for hero in (home.hero, wave.hero):
+        hero.attach(vm, prefs)
     playlists = PlaylistsPage(vm, guarded, catalog, page_loader, likes=likes)
     search = SearchPage(
         vm,

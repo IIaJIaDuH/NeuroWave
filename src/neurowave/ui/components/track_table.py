@@ -17,7 +17,7 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
 )
-from PySide6.QtGui import QBrush, QColor, QHideEvent, QKeyEvent, QMouseEvent, QPainter, QPixmap, QResizeEvent, QShowEvent
+from PySide6.QtGui import QBrush, QColor, QFont, QHideEvent, QKeyEvent, QMouseEvent, QPainter, QPixmap, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView
 
 from neurowave.domain import Track
@@ -46,7 +46,8 @@ ALBUM_HINT = "Страница альбома появится позже"
 UNAVAILABLE_HINT = "Трек недоступен у сервиса"
 SORT_ROLE = Qt.ItemDataRole.UserRole
 COVER_SIDE = 40
-COVER_RADIUS = 4
+COVER_RADIUS = 2
+_ACTIVE_ROW = "#202720"
 COVER_DEBOUNCE_MS = 40  # при быстрой прокрутке запросы идут не на каждый кадр
 ICON_CACHE_LIMIT = 600
 TRACK_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -214,7 +215,7 @@ class TrackTableModel(QAbstractTableModel):
         if role == TRACK_ROLE:
             return track
         if role == Qt.ItemDataRole.BackgroundRole and self.playing and track.key == self.current_key:
-            return QBrush(QColor("#1C211B"))
+            return QBrush(QColor(_ACTIVE_ROW))
         if role == Qt.ItemDataRole.DisplayRole:
             return self._text(track, column, index.row())
         if role == Qt.ItemDataRole.DecorationRole:
@@ -289,37 +290,84 @@ class _TrackHeader(QHeaderView):
             super().mouseReleaseEvent(event)
 
     def paintSection(self, painter: QPainter, rect: QRect, logical_index: int) -> None:  # noqa: N802
-        if logical_index in (COL_DURATION, COL_SOURCE):
-            painter.save()
-            painter.fillRect(rect, QColor("#0D0E12"))
-            if logical_index == COL_DURATION:
-                icon("clock", "#A6A6B5", 17).paint(painter, rect, Qt.AlignmentFlag.AlignCenter)
+        # Draw the actual visible columns. Sorting remains on QHeaderView and
+        # the underlying labels stay available to assistive technology.
+        painter.save()
+        try:
+            painter.setClipRect(rect)
+            painter.fillRect(rect, QColor(DEEP_SPACE.midnight))
+            painter.fillRect(rect.left(), rect.bottom(), rect.width(), 1, QColor(DEEP_SPACE.border))
+            font = QFont("DejaVu Sans")
+            font.setPixelSize(10)
+            font.setBold(True)
+            font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.4)
+            painter.setFont(font)
+            painter.setPen(QColor(DEEP_SPACE.muted))
+            sorted_here = self.isSortIndicatorShown() and self.sortIndicatorSection() == logical_index
+            box = rect.adjusted(0, 0, -14 if sorted_here else 0, 0)
+            if logical_index in (COL_SOURCE, COL_DURATION):
+                symbol = "heart" if logical_index == COL_SOURCE else "clock"
+                if logical_index == COL_DURATION:
+                    box = box.adjusted(0, 0, -14, 0)
+                align = Qt.AlignmentFlag.AlignHCenter if logical_index == COL_SOURCE else Qt.AlignmentFlag.AlignRight
+                icon(symbol, DEEP_SPACE.muted, 15).paint(painter, box, align | Qt.AlignmentFlag.AlignVCenter)
+            elif logical_index == COL_NUMBER:
+                painter.drawText(box, Qt.AlignmentFlag.AlignCenter, "№")
+            else:
+                text = STATUS_HEADER if logical_index == COL_STATUS else COLUMNS[logical_index]
+                box = box.adjusted(5 if logical_index == COL_TITLE else 12, 0, -2, 0)
+                painter.drawText(box, Qt.AlignmentFlag.AlignVCenter,
+                                 painter.fontMetrics().elidedText(text.upper(), Qt.TextElideMode.ElideRight, box.width()))
+            if sorted_here:
+                arrow = "up" if self.sortIndicatorOrder() == Qt.SortOrder.AscendingOrder else "down"
+                icon(arrow, DEEP_SPACE.mint, 14).paint(painter, rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        finally:
             painter.restore()
-            return
-        super().paintSection(painter, rect, logical_index)
 
 
 class _RowDelegate(QStyledItemDelegate):
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None:
-        table = cast("TrackTable", self.parent())
-        track = index.data(TRACK_ROLE)
-        active = isinstance(track, Track) and track.key == table._current_key and table._playing
-        opt = QStyleOptionViewItem(option)
-        if active:
-            opt.backgroundBrush = QBrush(QColor("#1C211B"))
-        if active and index.column() == COL_NUMBER:
-            self.initStyleOption(opt, index)
-            opt.text = ""
-            opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
-            painter.save()
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#C1FF52"))
-            x, y = option.rect.center().x() - 5, option.rect.center().y()
-            for offset, height in ((0, 6), (4, 14), (8, 9)):
-                painter.drawRoundedRect(x + offset, y - height // 2, 2, height, 1, 1)
+        col = index.column()
+        opt = self._base(painter, option, index)
+        r = option.rect
+        painter.save()
+        try:
+            painter.setClipRect(r)
+            font = opt.font
+            if col in (COL_NUMBER, COL_DURATION):
+                font = QFont("DejaVu Sans Mono")
+                font.setPixelSize(12 if col == COL_NUMBER else 13)
+            painter.setFont(font)
+            text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+            selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+            painter.setPen(QColor(DEEP_SPACE.ivory if selected or col == COL_DURATION else DEEP_SPACE.muted))
+            if col == COL_NUMBER:
+                if index.data(Qt.ItemDataRole.BackgroundRole) is not None:
+                    painter.fillRect(r.left(), r.top(), 3, r.height() - 1, QColor(DEEP_SPACE.mint))
+                    x = r.center().x() - 6
+                    for i, height in enumerate((6, 13, 9, 4)):
+                        painter.fillRect(x + 4 * i, r.center().y() - height // 2, 2, height, QColor(DEEP_SPACE.mint))
+                else:
+                    painter.drawText(r, Qt.AlignmentFlag.AlignCenter, text.zfill(2))
+            else:
+                box = r.adjusted(12, 0, -13, 0)
+                align = Qt.AlignmentFlag.AlignRight if col == COL_DURATION else Qt.AlignmentFlag.AlignLeft
+                painter.drawText(box, align | Qt.AlignmentFlag.AlignVCenter,
+                                 painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(0, box.width())))
+        finally:
             painter.restore()
-            return
-        super().paint(painter, opt, index)
+
+    def _base(self, painter: QPainter, option: QStyleOptionViewItem,
+              index: QModelIndex | QPersistentModelIndex) -> QStyleOptionViewItem:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.icon = type(opt.icon)()
+        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        # QSS item borders can swallow the model brush under Fusion.
+        if index.data(Qt.ItemDataRole.BackgroundRole) is not None and not opt.state & QStyle.StateFlag.State_Selected:
+            painter.fillRect(option.rect.adjusted(0, 0, 0, -1), QColor(_ACTIVE_ROW))
+        return opt
 
 
 class _HeartDelegate(_RowDelegate):
@@ -330,15 +378,10 @@ class _HeartDelegate(_RowDelegate):
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None:
         table = cast("TrackTable", self.parent())
         track = index.data(TRACK_ROLE)
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        opt.text = ""
-        if isinstance(track, Track) and track.key == table._current_key and table._playing:
-            opt.backgroundBrush = QBrush(QColor("#1C211B"))
-        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        self._base(painter, option, index)
         if isinstance(track, Track) and table._likes is not None:
             view = table._likes.view(track)
-            color = "#C1FF52" if view.liked else "#777985"
+            color = DEEP_SPACE.mint if view.liked else "#868D8C"
             icon("heart-fill" if view.liked else "heart", color, 18).paint(
                 painter, option.rect, Qt.AlignmentFlag.AlignCenter
             )
@@ -367,16 +410,11 @@ class _TrackTitleDelegate(_RowDelegate):
         if not isinstance(track, Track):
             super().paint(painter, option, index)
             return
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        opt.text = ""
-        opt.icon = type(opt.icon)()
         table = cast("TrackTable", self.parent())
-        if track.key == table._current_key and table._playing:
-            opt.backgroundBrush = QBrush(QColor("#1C211B"))
-        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        self._base(painter, option, index)
         painter.save()
         rect = option.rect
+        painter.setClipRect(rect)
         art = index.data(Qt.ItemDataRole.DecorationRole)
         covers = table._covers
         url = cover_url_for(track.cover_url, COVER_SIZE_SMALL)
@@ -385,20 +423,20 @@ class _TrackTitleDelegate(_RowDelegate):
         painter.drawPixmap(QRect(rect.left() + 4, rect.center().y() - COVER_SIDE // 2, COVER_SIDE, COVER_SIDE), art)
         x = rect.left() + COVER_SIDE + 15
         width = max(0, rect.right() - x - 8)
-        current = getattr(getattr(table._vm, "player", None), "current_track", None)
-        active = current is not None and current.key == track.key
+        active = table._current_key == track.key
         font = painter.font()
+        font.setPixelSize(14)
         font.setWeight(font.Weight.DemiBold)
         painter.setFont(font)
-        painter.setPen(QColor("#C1FF52" if active else "#F7F7FA"))
+        painter.setPen(QColor(DEEP_SPACE.mint if active else DEEP_SPACE.ivory if track.available else DEEP_SPACE.muted))
         title = track.title
-        painter.drawText(QRect(x, rect.top() + 9, width, 21), Qt.AlignmentFlag.AlignVCenter,
+        painter.drawText(QRect(x, rect.top() + 7, width, 21), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, width))
         font.setWeight(font.Weight.Normal)
-        font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
+        font.setPixelSize(12)
         painter.setFont(font)
-        painter.setPen(QColor("#A6A6B5"))
-        painter.drawText(QRect(x, rect.top() + 30, width, 18), Qt.AlignmentFlag.AlignVCenter,
+        painter.setPen(QColor(DEEP_SPACE.muted))
+        painter.drawText(QRect(x, rect.top() + 28, width, 18), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width))
         painter.restore()
 
@@ -437,10 +475,11 @@ class TrackTable(QTableView):
         self.verticalHeader().setDefaultSectionSize(56)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         header = self.horizontalHeader()
+        header.setFixedHeight(27)
         header.setStretchLastSection(False)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setMinimumSectionSize(40)
-        for column, width in ((COL_NUMBER, 40), (COL_ARTIST, 160), (COL_ALBUM, 150), (COL_DURATION, 90), (COL_SOURCE, 100)):
+        for column, width in ((COL_NUMBER, 44), (COL_ARTIST, 160), (COL_ALBUM, 150), (COL_DURATION, 90), (COL_SOURCE, 100)):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
             self.setColumnWidth(column, width)
         header.setSectionResizeMode(COL_TITLE, QHeaderView.ResizeMode.Interactive)

@@ -13,7 +13,6 @@ from ..data.like_controller import PENDING_TEXT, SECTION_FAVORITES, UNLIKE_TITLE
 from ..data.likes import LikeStatus
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
-from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .common import NO_CATALOG, Guarded
 
@@ -43,7 +42,7 @@ class FavoritesPage:
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
         title = QLabel("Избранное")
-        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        title.setObjectName("PageTitle")
         layout.addWidget(title)
 
         row = QHBoxLayout()

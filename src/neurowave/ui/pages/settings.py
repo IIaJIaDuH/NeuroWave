@@ -157,9 +157,9 @@ class SettingsPage:
         self.nav.setStyleSheet(
             f"QListWidget#SettingsNav {{ background-color: transparent; border: none; padding: 4px; }}"
             f"QListWidget#SettingsNav::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
-            "border-radius: 8px; margin: 2px 0; }"
+            "border-radius: 2px; margin: 2px 0; }"
             f"QListWidget#SettingsNav::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
-            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #252A1D; "
+            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #273022; "
             f"border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
         )
         self.nav.setAccessibleName("Разделы настроек")
@@ -204,6 +204,7 @@ class SettingsPage:
         outer.setContentsMargins(8, 8, 8, 8)
         card = QWidget()
         card.setObjectName("SettingsCard")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         card.setStyleSheet(
             f"#SettingsCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
             f"border-radius: {DEEP_SPACE.radius_card}px; }}"
@@ -214,7 +215,7 @@ class SettingsPage:
         layout.setSpacing(14)
         heading = QLabel(title)
         heading.setObjectName("SectionTitle")
-        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title + 6}px; font-weight: 700;")
+        heading.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(heading)
         return body, layout
 

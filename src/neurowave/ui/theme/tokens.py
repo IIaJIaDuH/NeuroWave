@@ -1,4 +1,4 @@
-"""Токены темы Deep Space и генерация QSS. Без Qt: только строки и числа.
+"""Токены студийной темы NeuroWave и генерация QSS. Без Qt: только строки и числа.
 
 Здесь задана палитра актуального интерфейса NeuroWave. Функции контраста
 используются в тестах для проверки сочетаний текста и фона.
@@ -16,24 +16,24 @@ _HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 class Tokens:
     """Цвета, радиусы, отступы и размеры шрифта одной темы."""
 
-    midnight: str = "#0D0E12"   # фон
-    panel: str = "#17181F"      # поверхности
+    midnight: str = "#101213"   # фон
+    panel: str = "#191C1D"      # поверхности
     mint: str = "#C1FF52"       # бренд, play, активный пункт
-    cyan: str = "#41E8F5"       # графики, звук
-    violet: str = "#9B6DE5"     # Franky
-    ivory: str = "#F7F7FA"      # основной текст
-    muted: str = "#A6A6B5"      # вторичный текст
+    cyan: str = "#B5DDD3"       # графики, звук
+    violet: str = "#958CB9"     # Franky
+    ivory: str = "#F5F1E7"      # основной текст
+    muted: str = "#ABB0AC"      # вторичный текст
     amber: str = "#E8B45B"      # предупреждения
     error: str = "#F87171"      # ошибки
-    border: str = "#2A2C36"     # разделители
-    hover: str = "#23252F"      # hover
-    disabled: str = "#717281"   # текст выключенных элементов (отличим от muted)
-    radius_card: int = 12
-    radius_button: int = 8
+    border: str = "#303534"     # разделители
+    hover: str = "#282D2E"      # hover
+    disabled: str = "#7C8381"   # текст выключенных элементов (отличим от muted)
+    radius_card: int = 4
+    radius_button: int = 3
     space: tuple[int, ...] = (4, 8, 12, 16, 24, 32)
     font_body: int = 14
     font_meta: int = 12
-    font_title: int = 22
+    font_title: int = 25
 
 
 DEEP_SPACE = Tokens()
@@ -74,7 +74,7 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
     """Правила QSS: (селектор, объявления). Скобки добавляет _render."""
     t = tokens
     return [
-        ("QMainWindow, QWidget", f"background-color: {t.midnight}; color: {t.ivory}; font-size: {t.font_body}px; font-family: DejaVu Sans;"),
+        ("QMainWindow, QWidget", f"background-color: {t.midnight}; color: {t.ivory}; font-size: {t.font_body}px; font-family: \"DejaVu Sans\";"),
         ("QLabel", "background: transparent;"),
         ("#Topbar", f"background-color: {t.panel}; border-bottom: 1px solid {t.border};"),
         ("#Sidebar", f"background-color: {t.panel};"),
@@ -88,32 +88,37 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
         ("#NavButton:checked", f"color: {t.mint}; background-color: {t.hover}; font-weight: bold;"),
         (
             "QPushButton",
-            f"background-color: {t.panel}; color: {t.ivory}; border: 1px solid {t.border}; "
-            f"border-radius: {t.radius_button}px; padding: 6px 12px;",
+            f"background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #303535,stop:1 #242829); "
+            f"color: {t.ivory}; border: 1px solid #3C4241; border-top-color: #505655; "
+            f"border-bottom: 2px solid #090B0C; border-radius: {t.radius_button}px; "
+            "font-size: 13px; font-weight: 600; padding: 7px 12px;",
         ),
-        ("QPushButton:hover", f"background-color: {t.hover}; border-color: #505360;"),
-        ("QPushButton:pressed", f"background-color: {t.border};"),
-        ("QPushButton:checked", f"background-color: {t.hover}; color: {t.mint}; border-color: {t.mint};"),
-        ("#PrimaryButton:hover", "background-color: #D2FF87;"),
-        ("#PrimaryButton:pressed", "background-color: #A6DB3C;"),
+        ("QPushButton:hover", "background: #373D3D; border-color: #69716E;"),
+        ("QPushButton:pressed", f"background: {t.midnight}; border-color: {t.border}; padding: 8px 12px 6px;"),
+        ("QPushButton:checked", f"background: {t.midnight}; color: {t.mint}; border-color: {t.border}; border-bottom: 2px solid {t.mint};"),
+        ("#PrimaryButton:hover", "background: #D2FF87; border-color: #D2FF87;"),
+        ("#PrimaryButton:pressed", "background: #A6DB3C; border-color: #A6DB3C; padding: 9px 16px 7px;"),
         # Квадратные кнопки-иконки (⚙, транспорт): отступы съели бы глиф.
         ("#IconButton", "padding: 0px;"),
         (
             "#PrimaryButton",
-            f"background-color: {t.mint}; color: {t.midnight}; border: none; "
+            f"background: {t.mint}; color: {t.midnight}; border: 1px solid {t.mint}; border-bottom: 2px solid #6F962C; "
             f"border-radius: {t.radius_button}px; padding: 8px 16px; font-weight: bold;",
         ),
-        ("#PrimaryButton:disabled", f"background-color: {t.hover}; color: {t.muted};"),
-        ("QPushButton:disabled", f"color: {t.disabled}; border-style: dashed;"),
+        ("#PrimaryButton:disabled", f"background: {t.hover}; color: {t.muted}; border-color: {t.border};"),
+        ("QPushButton:disabled", f"color: {t.disabled}; background: {t.panel}; border: 1px solid {t.border}; border-bottom-width: 2px;"),
         ("#NavButton:disabled", f"color: {t.disabled};"),
         # Фокус явный: рамка cyan (DESIGN-SYSTEM). Id-селекторы идут отдельно,
         # потому что их border из базового правила перебил бы общий селектор.
-        ("QPushButton:focus, #NavButton:focus, #PrimaryButton:focus", f"border: 2px solid {t.cyan};"),
+        ("QPushButton:focus, #NavButton:focus, #PrimaryButton:focus", f"border-color: {t.cyan};"),
         (
             "#Hero",
             f"background-color: {t.panel}; border-radius: {t.radius_card}px;",
         ),
         ("#Muted", f"color: {t.muted}; font-size: {t.font_meta}px;"),
+        ("#PageTitle, #SectionTitle", f"color: {t.ivory}; font-size: {t.font_title + 5}px; "
+         "font-weight: 800; letter-spacing: -1px;"),
+        ("#PrimaryButton:focus", f"border-color: {t.ivory};"),
         ("#StatusError", f"color: {t.error};"),
         ("#Warning", f"color: {t.amber};"),
     ]

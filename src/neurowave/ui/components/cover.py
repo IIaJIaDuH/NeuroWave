@@ -21,16 +21,13 @@ from typing import Any, Protocol
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
-    QBrush,
     QColor,
     QGuiApplication,
-    QLinearGradient,
     QPaintEvent,
     QPainter,
     QPainterPath,
     QPen,
     QPixmap,
-    QRadialGradient,
 )
 from PySide6.QtWidgets import QLabel
 
@@ -114,12 +111,14 @@ def render_cover(source: QPixmap, side: int, radius: int) -> QPixmap:
 
 _PLACEHOLDERS: OrderedDict[tuple[str, int, int, float], QPixmap] = OrderedDict()
 _PALETTES = (
-    ("#191538", "#6A4BF7", "#DBACFF", "#FF7DB8"),
-    ("#191E1A", "#347667", "#C5E780", "#42E5BA"),
-    ("#331A34", "#C24A50", "#FFAD84", "#E37BE9"),
-    ("#101B37", "#3158BA", "#8FE7F1", "#B5A2FF"),
-    ("#24213A", "#8861CD", "#F9D47C", "#FC8C79"),
-    ("#142A30", "#275D97", "#69E0AE", "#E9FF8C"),
+    ("#E3DCCE", "#201E1D", "#FA5229"),
+    ("#146351", "#E6E4C9", "#F7B25D"),
+    ("#D94F39", "#262527", "#F3DDC3"),
+    ("#CEE1D4", "#24477F", "#F05524"),
+    ("#232230", "#C5B3E4", "#FB806F"),
+    ("#D9AA49", "#211E24", "#EEE2C8"),
+    ("#263342", "#9AC6CD", "#E8DDC6"),
+    ("#9A282C", "#EDD29A", "#1B1B21"),
 )
 
 
@@ -149,62 +148,55 @@ def placeholder_pixmap(side: int, radius: int, key: str = "") -> QPixmap:
 
 
 def _paint_art(painter: QPainter, key: str) -> None:
+    """Procedural two-ink record sleeves; no downloads and no per-frame work."""
     palette, layout, phase, tilt = blake2b(key.encode(), digest_size=4).digest()
-    style = layout % 3
-    night, mid, light, accent = map(QColor, _PALETTES[(palette + style) % len(_PALETTES)])
-    field = QLinearGradient(2, 7, 95, 100)
-    field.setColorAt(0, mid.darker(165))
-    field.setColorAt(0.58, night)
-    field.setColorAt(1, mid)
-    painter.fillRect(QRectF(0, 0, 100, 100), QBrush(field))
-
-    painter.translate(50, 50)
-    painter.rotate(-37 + (tilt % 7) * 12 + style * 12)
-    painter.translate(-50, -50)
+    paper, ink, accent = map(QColor, _PALETTES[palette % len(_PALETTES)])
+    painter.fillRect(QRectF(0, 0, 100, 100), paper)
     painter.setPen(Qt.PenStyle.NoPen)
-    focus = QPointF(28 + phase % 39, 29 + tilt % 29)
-    bloom = QRadialGradient(focus, 33)
-    bloom.setColorAt(0, light.lighter(118))
-    bloom.setColorAt(0.55, accent)
-    bloom.setColorAt(1, mid.darker(130))
-    if style == 2:
-        painter.setBrush(QBrush(bloom))
-        painter.drawEllipse(focus, 41, 20)
-
-    for layer in range(4 + style):
-        y = 15 + phase % 19 + layer * (11 - 2 * style)
-        curve = QPainterPath(QPointF(-30, y + 41))
-        curve.cubicTo(10, y - 36, 58, y + 54, 131, y - 19)
-        curve.lineTo(142, y + 3)
-        curve.cubicTo(62, y + 72, 25, y - 9, -30, y + 55)
-        curve.closeSubpath()
-        sheen = QLinearGradient(-8, y + 39, 110, y - 10)
-        sheen.setColorAt(0, night)
-        sheen.setColorAt(0.44, accent if layer % 2 else light)
-        sheen.setColorAt(0.74, mid.lighter(108 + layer * 13))
-        sheen.setColorAt(1, night)
-        painter.fillPath(curve, QBrush(sheen))
-
+    painter.save()
+    painter.translate(50, 50)
+    painter.rotate((tilt % 4) * 90)
+    style = (layout + phase + tilt) % 5
     if style == 0:
-        painter.setBrush(QBrush(bloom))
-        painter.drawEllipse(focus, 34, 34)
-        line = QColor(light)
-        line.setAlpha(110)
+        # Die-cut spindle and offset concentric grooves.
+        center = QPointF(18, 8)
+        painter.setBrush(ink)
+        painter.drawEllipse(center, 55, 55)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(line, 0.65))
-        for radius in range(11, 33, 4):
-            painter.drawEllipse(focus, radius, radius)
-        painter.setBrush(night)
-        painter.drawEllipse(focus, 6, 6)
+        painter.setPen(QPen(paper, 1.4))
+        for r in range(25, 54, 5):
+            painter.drawEllipse(center, r, r)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(accent)
+        painter.drawEllipse(center, 20, 20)
+        painter.setBrush(paper)
+        painter.drawEllipse(center, 3, 3)
     elif style == 1:
-        line = QColor(light)
-        line.setAlpha(145)
-        painter.setPen(QPen(line, 0.8))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for scale in (1.0, 1.23, 1.47):
-            width, height = 44 * scale, 59 * scale
-            box = QRectF(focus.x() - width / 2, focus.y() - height / 2, width, height)
-            painter.drawRoundedRect(box, 16 * scale, 16 * scale)
+        # A hard-edged sun rising through opaque slats.
+        painter.setBrush(accent)
+        painter.drawEllipse(QPointF(6, -6), 35, 35)
+        for i in range(7):
+            painter.fillRect(QRectF(-50, -6 + 8 * i, 100, 1.6 + i), ink)
+    elif style == 2:
+        # Repeated, overprinted half-discs.
+        for row in range(3):
+            for col in range(3):
+                painter.setBrush(accent if col + 3 * row == phase % 9 else ink)
+                cell = QRectF(-47 + 32 * col, -47 + 32 * row, 31, 31)
+                painter.drawPie(cell, (row - col) * 90 * 16, 240 * 16)
+    elif style == 3:
+        painter.rotate(29)
+        for i in range(7):
+            painter.fillRect(QRectF(-61 + i * 18, -76, 10, 152), ink)
+        painter.setBrush(accent)
+        painter.drawEllipse(QPointF(0, 0), 24, 24)
+    else:
+        painter.rotate(45)
+        for i in range(7):
+            side = 113 - 13 * i
+            painter.fillRect(QRectF(-side / 2, -side / 2, side, side), ink if i % 2 == 0 else paper)
+        painter.fillRect(QRectF(-12, -12, 24, 24), accent)
+    painter.restore()
 
 
 def average_color(pixmap: QPixmap) -> QColor:

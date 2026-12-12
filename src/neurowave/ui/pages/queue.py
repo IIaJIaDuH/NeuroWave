@@ -60,14 +60,14 @@ class _QueueDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         opt.text = ""
         if current:
-            opt.backgroundBrush = QBrush(QColor("#1C211B"))
+            opt.backgroundBrush = QBrush(QColor("#222822"))
         opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
         painter.save()
         r = option.rect
         covers = getattr(opt.widget.window(), "_covers", None)
         url = cover_url_for(track.cover_url, COVER_SIZE_SMALL)
         source = covers.peek(url) if covers is not None and url else None
-        art = render_cover(source, 40, 6) if source is not None else placeholder_pixmap(40, 6, track.key)
+        art = render_cover(source, 40, 2) if source is not None else placeholder_pixmap(40, 2, track.key)
         painter.drawPixmap(r.left() + 8, r.center().y() - 20, art)
         x = r.left() + 60
         width = max(0, r.width() - 140)
@@ -75,14 +75,14 @@ class _QueueDelegate(QStyledItemDelegate):
         font.setWeight(font.Weight.DemiBold)
         painter.setFont(font)
         foreground = index.data(Qt.ItemDataRole.ForegroundRole)
-        color = foreground.color() if isinstance(foreground, QBrush) else QColor("#F7F7FA")
+        color = foreground.color() if isinstance(foreground, QBrush) else QColor("#F5F1E7")
         painter.setPen(QColor("#C1FF52") if current else color)
         painter.drawText(QRect(x, r.top() + 9, width, 21), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(track.title, Qt.TextElideMode.ElideRight, width))
         font.setWeight(font.Weight.Normal)
         font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
         painter.setFont(font)
-        painter.setPen(QColor("#A6A6B5"))
+        painter.setPen(QColor("#ABB0AC"))
         painter.drawText(QRect(x, r.top() + 30, width, 18), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width))
         painter.drawText(QRect(r.right() - 70, r.top(), 55, r.height()),
@@ -105,7 +105,7 @@ class QueuePage:
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
         title = QLabel("Очередь")
-        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        title.setObjectName("PageTitle")
         layout.addWidget(title)
         self.wave_note = QLabel(WAVE_NOTE)
         self.wave_note.setObjectName("Muted")

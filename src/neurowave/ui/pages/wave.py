@@ -49,7 +49,7 @@ class WavePage:
         layout.setContentsMargins(28, 24, 28, 22)
         layout.setSpacing(20)
 
-        hero = WaveHero(WAVE_OFF, height=310)
+        self.hero = hero = WaveHero(WAVE_OFF, height=310)
         self.status = hero.description
         self.start_button = hero.start_button
         self.start_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
@@ -58,14 +58,14 @@ class WavePage:
         details = QWidget()
         details.setObjectName("WaveDetails")
         details.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        details.setStyleSheet("#WaveDetails { background: #15161c; border: 1px solid #262832; border-radius: 18px; }")
+        details.setStyleSheet("#WaveDetails { background: #191c1d; border: 1px solid #303534; border-radius: 4px; }")
         details_layout = QVBoxLayout(details)
         details_layout.setContentsMargins(24, 20, 24, 20)
         details_layout.setSpacing(9)
 
         info = QHBoxLayout()
         self.heading = QLabel("О волне")
-        self.heading.setStyleSheet("color: #f7f7fa; font-size: 23px; font-weight: 750;")
+        self.heading.setStyleSheet("color: #f5f1e7; font-size: 23px; font-weight: 750;")
         info.addWidget(self.heading)
         info.addStretch(1)
         self.skip_button = QPushButton("Пропустить")
@@ -76,13 +76,13 @@ class WavePage:
         details_layout.addLayout(info)
 
         self.current_track = ElidedLabel()
-        self.current_track.setStyleSheet("color: #f7f7fa; font-size: 18px; font-weight: 650;")
+        self.current_track.setStyleSheet("color: #f5f1e7; font-size: 18px; font-weight: 650;")
         self.source = QLabel("")
         self.source.setTextFormat(Qt.TextFormat.PlainText)
-        self.source.setStyleSheet("color: #a6a6b5; font-size: 14px;")
+        self.source.setStyleSheet("color: #abb0ac; font-size: 14px;")
         self.source.setWordWrap(True)
         self.note = QLabel(NOTE)
-        self.note.setStyleSheet("color: #a6a6b5; font-size: 15px;")
+        self.note.setStyleSheet("color: #abb0ac; font-size: 15px;")
         self.note.setWordWrap(True)
         self.state_view = PageStatusView(on_retry=self.reload)
         self.state_view.setMinimumHeight(116)
@@ -130,6 +130,7 @@ class WavePage:
         self._set_state(result.state)
 
     def update_state(self, snap: UiState) -> None:
+        self.hero.snapshot(snap)
         live_track = snap.track if snap.wave_active else None
         if (self._wave_active, self._track) == (snap.wave_active, live_track):
             return

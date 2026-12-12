@@ -53,7 +53,7 @@ class MiniPlayer(QWidget):
         self.setFixedSize(WIDTH, HEIGHT)
         self.setStyleSheet(f"""{stylesheet}
             #MiniPlayer {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-                stop:0 #1B1E2A, stop:0.55 {colors.panel}, stop:1 {colors.midnight}); }}
+                stop:0 #262A2A, stop:0.55 {colors.panel}, stop:1 {colors.midnight}); }}
         """)
 
         root = QVBoxLayout(self)
@@ -62,7 +62,7 @@ class MiniPlayer(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(11)
-        self.cover = CoverView(56, service=covers, radius=10)
+        self.cover = CoverView(56, service=covers, radius=3)
         texts = QVBoxLayout()
         texts.setSpacing(2)
         self.title = ElidedLabel("NeuroWave")
@@ -80,7 +80,7 @@ class MiniPlayer(QWidget):
         self.error_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.error_badge.setFixedSize(24, 24)
         self.error_badge.setStyleSheet(
-            f"color: {colors.error}; background: #361F2B; border-radius: 12px; font-size: 13px;"
+            f"color: {colors.error}; background: #361F1F; border-radius: 12px; font-size: 13px;"
         )
         self.error_badge.setVisible(False)
         self.like_button = LikeButton(likes)

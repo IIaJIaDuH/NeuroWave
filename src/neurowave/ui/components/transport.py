@@ -11,8 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPaintEvent
+from PySide6.QtCore import QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPaintEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QStyle,
     QStyleOptionButton,
+    QStyleOptionSlider,
     QStylePainter,
     QWidget,
 )
@@ -34,14 +35,76 @@ from .icons import icon
 
 Guarded = Callable[[str, Callable[[], Any]], None]
 
-SLIDER_STYLE = f"""
-QSlider::groove:horizontal {{ height: 3px; background: {colors.border}; border-radius: 1px; }}
-QSlider::sub-page:horizontal {{ background: {colors.mint}; border-radius: 1px; }}
-QSlider::sub-page:horizontal:disabled {{ background: {colors.border}; }}
-QSlider::handle:horizontal {{ background: {colors.mint}; width: 8px; margin: -3px 0; border-radius: 4px; }}
-QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{ background: {colors.ivory}; }}
-QSlider::handle:horizontal:disabled {{ background: {colors.disabled}; }}
-"""
+
+class ConsoleSlider(QSlider):
+    """A calibrated seek rail or segmented gain fader, using Qt's actual handle geometry.
+
+    The ruler measures position, never implied audio intensity. Drag, keyboard,
+    wheel and accessibility stay with QSlider, including inverted layouts.
+    """
+
+    def __init__(self, *, volume: bool = False) -> None:
+        super().__init__(Qt.Orientation.Horizontal)
+        self._volume = volume
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(20)
+        self.setStyleSheet("""
+            QSlider { background: transparent; }
+            QSlider::groove:horizontal { height: 12px; background: transparent; }
+            QSlider::handle:horizontal { width: 10px; margin: -3px 0; background: transparent; }
+        """)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        thumb = self.style().subControlRect(
+            QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderHandle, self
+        )
+        p = QPainter(self)
+        try:
+            marker = thumb.center().x()
+            lo = thumb.width() // 2
+            hi = self.width() - lo - 1
+            if hi <= lo:
+                return
+            ink = QColor(colors.mint if self.isEnabled() else colors.disabled)
+            dim = QColor("#525B59")
+            if self._volume:
+                # Empty spaces between LED segments remain visible even at 100%.
+                for x in range(lo, hi, 6):
+                    lit = (x < marker) != option.upsideDown
+                    p.fillRect(x, 6, min(4, hi - x), 9, ink if lit else dim)
+            else:
+                p.fillRect(lo, 12, hi - lo, 3, dim)
+                if self.isEnabled():
+                    start, stop = (marker, hi) if option.upsideDown else (lo, marker)
+                    p.fillRect(start, 12, stop - start, 3, ink)
+                divisions = max(10, (hi - lo) // 75 * 10)
+                for i in range(divisions + 1):
+                    x = lo + round((hi - lo) * i / divisions)
+                    height = 7 if i % 10 == 0 else 4 if i % 5 == 0 else 2
+                    p.fillRect(x, 9 - height, 1, height, dim)
+            if self.isEnabled():
+                pick = QColor(colors.ivory if not self.isSliderDown() else colors.mint)
+                p.fillRect(marker - 3, 2, 6, 16, QColor(colors.midnight))
+                p.fillRect(marker - 1, 2, 3, 16, pick)
+                p.fillRect(marker - 3, 1, 7, 3, pick)
+            if self.hasFocus():
+                p.setPen(QColor(colors.ivory))
+                p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        finally:
+            p.end()
+
+
+def _deck_face(rect: QRectF, cut: float) -> QPainterPath:
+    path = QPainterPath()
+    path.moveTo(rect.left(), rect.top())
+    path.lineTo(rect.right() - cut, rect.top())
+    path.lineTo(rect.right(), rect.top() + cut)
+    path.lineTo(rect.right(), rect.bottom())
+    path.lineTo(rect.left(), rect.bottom())
+    path.closeSubpath()
+    return path
 
 
 def track_subtitle(snap: UiState) -> str:
@@ -55,10 +118,14 @@ class IconButton(QPushButton):
     def __init__(self, symbol: str, name: str, size: int = 34, *, primary: bool = False, glyph: str = "") -> None:
         super().__init__(glyph)
         self._appearance: tuple[str, str] | None = None
-        self._color = colors.midnight if primary else colors.muted
+        self._key = symbol in {"play", "previous", "next", "stop", "mini"}
+        self._primary = primary
+        self._color = colors.midnight if primary else colors.ivory if self._key else colors.muted
         self._icon_size = 22 if primary else 19
         self.setObjectName("PrimaryButton" if primary else "IconButton")
-        self.setFixedSize(size, size)
+        # Wide transport keys recall the stop/play/skip bank of a physical deck.
+        width = round(size * 1.85) if primary else round(size * 1.32) if symbol in {"previous", "next"} else size
+        self.setFixedSize(width, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(name)
         self.setToolTip(name)
@@ -69,7 +136,7 @@ class IconButton(QPushButton):
         pressed = "#AEE343" if primary else colors.border
         self.setStyleSheet(f"""
             QPushButton {{ background: {background}; border: 1px solid transparent;
-                border-radius: {size // 2}px; padding: 0; }}
+                border-radius: {colors.radius_button}px; padding: 0; }}
             QPushButton:hover {{ background: {hover}; }}
             QPushButton:pressed {{ background: {pressed}; }}
             QPushButton:checked {{ background: {colors.border}; }}
@@ -84,6 +151,9 @@ class IconButton(QPushButton):
             self.setIcon(icon(*appearance, self._icon_size))
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        if self._key:
+            self._draw_key()
+            return
         option = QStyleOptionButton()
         self.initStyleOption(option)
         option.text = ""
@@ -92,6 +162,43 @@ class IconButton(QPushButton):
             painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
         finally:
             painter.end()
+
+    def _draw_key(self) -> None:
+        p = QPainter(self)
+        try:
+            p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+            enabled = self.isEnabled()
+            pressed, primary = self.isDown() and enabled, self._primary
+            box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            cut = 8.0 if primary else 3.0
+            p.fillPath(_deck_face(box, cut), QColor("#080A09"))
+            key = box.adjusted(1, 3 if pressed else 1, -1, -2 if pressed else -4)
+            face = _deck_face(key, cut)
+            top = QColor(colors.mint if primary else "#3D4343")
+            if not enabled:
+                top = QColor(colors.hover)
+            elif self.underMouse():
+                top = top.lighter(116)
+            if pressed:
+                top = top.darker(119)
+            gradient = QLinearGradient(0, key.top(), 0, key.bottom())
+            gradient.setColorAt(0, top)
+            gradient.setColorAt(1, top.darker(110 if primary else 132))
+            p.fillPath(face, gradient)
+            edge = "#9BC647" if primary else "#4C5351"
+            highlight = "#E6FFAC" if primary else "#666B69"
+            p.setPen(QPen(QColor(edge if enabled else colors.border), 1))
+            p.drawPath(face)
+            p.fillRect(QRectF(key.left(), key.top(), key.width() - cut, 1), QColor(highlight if enabled else colors.border))
+            if self.hasFocus():
+                p.setPen(QPen(QColor(colors.ivory if primary else colors.mint), 1.7))
+                p.drawPath(face)
+            size = self._icon_size
+            x, y = key.center().x() - size / 2, key.center().y() - size / 2
+            mode = QIcon.Mode.Normal if enabled else QIcon.Mode.Disabled
+            self.icon().paint(p, QRect(round(x), round(y), size, size), Qt.AlignmentFlag.AlignCenter, mode)
+        finally:
+            p.end()
 
 
 class ProgressControl(QWidget):
@@ -113,14 +220,12 @@ class ProgressControl(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        self.seek = QSlider(Qt.Orientation.Horizontal)
+        self.seek = ConsoleSlider()
         self.seek.setRange(0, resolution)
-        self.seek.setMinimumHeight(14)
-        self.seek.setStyleSheet(SLIDER_STYLE)
         self.seek.setAccessibleName("Перемотка")
         self.time_label = QLabel("0:00 / 0:00")
         self.time_label.setObjectName("Muted")
-        self.time_label.setStyleSheet(f"font-size: {colors.font_meta}px;")
+        self.time_label.setStyleSheet(f"font: bold 12px 'DejaVu Sans Mono'; color: {colors.ivory};")
         self.time_label.setMinimumWidth(85)
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.seek, 1)
@@ -222,7 +327,7 @@ class TransportRow(QWidget):
         self.setObjectName("Transparent")
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        row.setSpacing(3)
         self.prev_button = IconButton("previous", "Предыдущий трек", size, glyph="⏮")
         self.play_button = IconButton("play", "Воспроизвести", play_size or size + 8, primary=True, glyph="▶")
         self.next_button = IconButton("next", "Следующий трек", size, glyph="⏭")
@@ -243,6 +348,7 @@ class TransportRow(QWidget):
 
 
 __all__ = [
+    "ConsoleSlider",
     "Guarded",
     "IconButton",
     "LikeButton",

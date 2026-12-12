@@ -57,7 +57,7 @@ class PlaylistsPage:
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
         heading = QLabel("Плейлисты")
-        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        heading.setObjectName("PageTitle")
         left_layout.addWidget(heading)
         self.refs = RefList(on_activate=self._on_pick, accessible_name="Плейлисты")
         self.list_area = StatefulArea(self.refs, on_retry=self.reload)

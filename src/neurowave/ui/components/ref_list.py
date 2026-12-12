@@ -31,13 +31,13 @@ class _RefDelegate(QStyledItemDelegate):
         opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
         painter.save()
         rect = option.rect
-        painter.drawPixmap(rect.left() + 8, rect.center().y() - 20, placeholder_pixmap(40, 6, ref.id))
+        painter.drawPixmap(rect.left() + 8, rect.center().y() - 20, placeholder_pixmap(40, 2, ref.id))
         x = rect.left() + 60
         width = max(0, rect.right() - x - 10)
         font = painter.font()
         font.setWeight(font.Weight.DemiBold)
         painter.setFont(font)
-        painter.setPen(QColor("#F7F7FA"))
+        painter.setPen(QColor("#F5F1E7"))
         y = rect.top() + (9 if ref.subtitle else 19)
         painter.drawText(QRect(x, y, width, 21), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(ref.name, Qt.TextElideMode.ElideRight, width))
@@ -45,7 +45,7 @@ class _RefDelegate(QStyledItemDelegate):
             font.setWeight(font.Weight.Normal)
             font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
             painter.setFont(font)
-            painter.setPen(QColor("#A6A6B5"))
+            painter.setPen(QColor("#ABB0AC"))
             painter.drawText(QRect(x, rect.top() + 31, width, 18), Qt.AlignmentFlag.AlignVCenter,
                              painter.fontMetrics().elidedText(ref.subtitle, Qt.TextElideMode.ElideRight, width))
         painter.restore()
