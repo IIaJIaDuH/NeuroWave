@@ -1,7 +1,7 @@
 {
   "prog": "neurowave",
   "description": "NeuroWave — музыкальное ядро для Linux (Яндекс Музыка).",
-  "help": "usage: neurowave [-h] [--version] [--home DIR] [--backend {mpv,null}] [--provider ID] [--json] {login,logout,me,search,wave,play,devices,connect,remote,library,playlists,playlist,tray,like,unlike,cache,sound,output,status,doctor,providers,app} ... NeuroWave — музыкальное ядро для Linux (Яндекс Музыка). positional arguments: {login,logout,me,search,wave,play,devices,connect,remote,library,playlists,playlist,tray,like,unlike,cache,sound,output,status,doctor,providers,app} login вход: OAuth Device Flow или API-ключ провайдера logout удалить сохранённый токен me аккаунт и статус подписки search поиск треков, артистов, альбомов wave включить «Мою волну» play воспроизвести найденные треки devices устройства Spotify Connect (режим «пульт») connect перенести воспроизведение на устройство remote управление чужим плеером (Spotify Connect) library понравившиеся треки playlists список плейлистов playlist воспроизвести плейлист tray трей и MPRIS поверх «Моей волны» like поставить лайк треку unlike убрать лайк cache управление дисковым кешем sound профиль звука: Pure/Enhanced, EQ, лимитер output аудиовыходы: Bluetooth/HDMI, кодек, выбор status состояние конфигурации и локальных данных doctor диагностика окружения (без токенов) providers провайдеры музыки: что подключено и что умеет app графическое окно (Qt): транспорт, громкость, звук, выход options: -h, --help show this help message and exit --version show program's version number and exit --home DIR изолированный каталог состояния (по умолчанию XDG- пути) --backend {mpv,null} аудиовыход; null — без звука (тесты/диагностика) --provider ID музыкальный провайдер (по умолчанию из настроек: yandex) --json машиночитаемый вывод",
+  "help": "usage: neurowave [-h] [--version] [--home DIR] [--backend {mpv,null}] [--provider ID] [--json] [--verbose] {login,logout,me,search,wave,play,devices,connect,remote,library,playlists,playlist,tray,like,unlike,cache,sound,output,status,doctor,providers,app} ... NeuroWave — музыкальное ядро для Linux (Яндекс Музыка). positional arguments: {login,logout,me,search,wave,play,devices,connect,remote,library,playlists,playlist,tray,like,unlike,cache,sound,output,status,doctor,providers,app} login вход: OAuth Device Flow или API-ключ провайдера logout удалить сохранённый токен me аккаунт и статус подписки search поиск треков, артистов, альбомов wave включить «Мою волну» play воспроизвести найденные треки devices устройства Spotify Connect (режим «пульт») connect перенести воспроизведение на устройство remote управление чужим плеером (Spotify Connect) library понравившиеся треки playlists список плейлистов playlist воспроизвести плейлист tray трей и MPRIS поверх «Моей волны» like поставить лайк треку unlike убрать лайк cache управление дисковым кешем sound профиль звука: Pure/Enhanced, EQ, лимитер output аудиовыходы: Bluetooth/HDMI, кодек, выбор status состояние конфигурации и локальных данных doctor диагностика окружения (без токенов) providers провайдеры музыки: что подключено и что умеет app графическое окно (Qt): транспорт, громкость, звук, выход options: -h, --help show this help message and exit --version show program's version number and exit --home DIR изолированный каталог состояния (по умолчанию XDG- пути) --backend {mpv,null} аудиовыход; null — без звука (тесты/диагностика) --provider ID музыкальный провайдер (по умолчанию из настроек: yandex) --json машиночитаемый вывод --verbose подробный журнал: то же, что NEUROWAVE_LOG=debug",
   "global_options": [
     {
       "dest": "help",
@@ -84,6 +84,19 @@
       "type": null,
       "action": "_StoreTrueAction",
       "help": "машиночитаемый вывод"
+    },
+    {
+      "dest": "verbose",
+      "option_strings": [
+        "--verbose"
+      ],
+      "required": false,
+      "nargs": 0,
+      "choices": null,
+      "default": false,
+      "type": null,
+      "action": "_StoreTrueAction",
+      "help": "подробный журнал: то же, что NEUROWAVE_LOG=debug"
     }
   ],
   "commands": {
@@ -902,7 +915,7 @@
     },
     "doctor": {
       "help": "",
-      "option_help": "usage: neurowave doctor [-h] options: -h, --help show this help message and exit",
+      "option_help": "usage: neurowave doctor [-h] [--report] options: -h, --help show this help message and exit --report архив для баг-репорта: журнал и снимок состояния без личных данных",
       "options": [
         {
           "dest": "help",
@@ -917,6 +930,19 @@
           "type": null,
           "action": "_HelpAction",
           "help": "show this help message and exit"
+        },
+        {
+          "dest": "report",
+          "option_strings": [
+            "--report"
+          ],
+          "required": false,
+          "nargs": 0,
+          "choices": null,
+          "default": false,
+          "type": null,
+          "action": "_StoreTrueAction",
+          "help": "архив для баг-репорта: журнал и снимок состояния без личных данных"
         }
       ]
     },

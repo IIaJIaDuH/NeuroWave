@@ -130,8 +130,14 @@ def level_from_env(env: Mapping[str, str] | None = None) -> int | None:
 def configure_logging(
     log_dir: Path,
     env: Mapping[str, str] | None = None,
+    *,
+    debug: bool = False,
 ) -> Path | None:
     """Включить журнал в ``log_dir``. Возвращает путь файла или ``None``.
+
+    ``debug`` (флаг ``--verbose``) включает уровень debug и важнее
+    ``NEUROWAVE_LOG``: флаг задан в этом запуске, а переменная могла остаться
+    в окружении.
 
     Повторный вызов заменяет прежние обработчики (разные ``--home`` в одном
     процессе, тесты). Если каталог недоступен, приложение работает без
@@ -139,6 +145,8 @@ def configure_logging(
     """
     env = os.environ if env is None else env
     level = level_from_env(env)
+    if debug:
+        level = logging.DEBUG
     with _configure_lock:
         _remove_handlers()
         if level is None:

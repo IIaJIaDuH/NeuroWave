@@ -21,6 +21,7 @@ from ..providers.yandex import _version_pair as _version_pair
 from ..storage import TokenStore, keyring_disabled
 from .context import _resolve_provider_id
 from .render import render_doctor_text
+from .report import collect_snapshot, write_report
 
 log = logging.getLogger(__name__)
 
@@ -137,11 +138,16 @@ def collect_doctor(requested_provider: str | None) -> list[DoctorCheck]:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
-    checks = collect_doctor(getattr(args, "provider", None))
+    provider = getattr(args, "provider", None)
+    checks = collect_doctor(provider)
     if args.json:
         print(json.dumps([c.to_dict() for c in checks], ensure_ascii=False, indent=2))
     else:
         render_doctor_text(checks)
+    if args.report:
+        report = write_report(collect_snapshot(provider, checks), Paths.resolve())
+        # Путь — в stderr: stdout остаётся тем же, что без --report (и JSON в том числе).
+        print(f"Отчёт для баг-репорта: {report}", file=sys.stderr)
     return 0 if all(c.ok for c in checks) else 1
 
 

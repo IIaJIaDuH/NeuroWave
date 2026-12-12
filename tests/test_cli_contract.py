@@ -3,6 +3,11 @@
 Baseline (`tests/cli_snapshot.json`) снят с `main` 7a82119 **до** выделения
 парсера в отдельный модуль. Тесты фиксируют пользовательское поведение, а не
 внутреннее расположение кода: перенос `build_parser()` не должен их менять.
+
+Снимок меняется только сознательно, вместе с решением менять публичный контракт.
+Последний раз — WO-08b (12.12.2026): глобальный `--verbose` и `doctor --report`.
+Регенерация: `_describe_parser(build_parser())` при `COLUMNS=80`,
+`json.dumps(…, ensure_ascii=False, indent=2)` и перевод строки в конце.
 """
 
 from __future__ import annotations
@@ -154,6 +159,7 @@ def test_minimal_invocation_defaults() -> None:
         "backend": None,
         "provider": None,
         "json": False,
+        "verbose": False,
         "command": "status",
     }
 

@@ -107,7 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.home:
         os.environ["NEUROWAVE_HOME"] = args.home
     _install_signal_handlers()
-    log_file = configure_logging(Paths.resolve().log_dir)
+    log_file = configure_logging(Paths.resolve().log_dir, debug=args.verbose)
     log.info(
         "neurowave %s: команда %s, провайдер %s, журнал %s",
         __version__,
