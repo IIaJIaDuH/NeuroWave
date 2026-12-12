@@ -5,7 +5,9 @@ on:
     paths:
       - 'src/neurowave/franky/**'
       - 'src/neurowave/ui/franky/**'
+      - 'src/neurowave/ui/components/wave_*.py'
       - 'tests/test_franky*.py'
+      - 'tests/test_ui_wave_art.py'
       - 'tools/build_franky.py'
       - 'tools/check_franky_audio.sh'
       - '.github/workflows/franky.yml'
@@ -13,7 +15,9 @@ on:
     paths:
       - 'src/neurowave/franky/**'
       - 'src/neurowave/ui/franky/**'
+      - 'src/neurowave/ui/components/wave_*.py'
       - 'tests/test_franky*.py'
+      - 'tests/test_ui_wave_art.py'
       - 'tools/build_franky.py'
       - 'tools/check_franky_audio.sh'
       - '.github/workflows/franky.yml'
