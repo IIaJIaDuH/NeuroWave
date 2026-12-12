@@ -940,16 +940,18 @@ def test_idle_timer_stops_outside_fullscreen(make) -> None:
     rig.window._enter_fullscreen()
     assert page._timer.isActive()
     rig.window._exit_fullscreen()
-    assert not page._timer.isActive() and not page.controls.isHidden()
+    assert not page._timer.isActive() and page.controls.isHidden()
+    assert rig.window._player_bar.isVisible()
 
 
-def test_controls_never_hide_outside_fullscreen(make) -> None:
+def test_external_controls_remain_hidden_outside_fullscreen(make) -> None:
     clock = Clock()
     rig = make(clock=clock)
     page = rig.window._nowplaying
     clock.now += 60_000
     page.tick()
-    assert not page.controls.isHidden()
+    assert page.controls.isHidden()
+    assert not rig.window._player_bar.isHidden()
 
 
 def test_state_update_works_with_plain_ui_state(make) -> None:
@@ -1066,3 +1068,94 @@ def test_franky_small_window_and_global_motion_preference(make) -> None:
     assert panel._options_row.isHidden() and not panel.portrait.isHidden()
     page._show_controls(True)
     assert panel.auto.isVisible() and not page.mode_note.isVisible()
+
+
+def test_franky_navigation_reuses_nowplaying_and_fullscreen_controls(make) -> None:
+    rig = make()
+    window = rig.window
+    _show(window, 900, 600)
+    page = window._nowplaying
+    window._sidebar.select("franky")
+    _process()
+    panel = page.franky
+    assert panel is not None and panel.isVisible()
+    assert page.mode_buttons["franky"].isChecked()
+    assert page.controls.isHidden() and window._player_bar.isVisible()
+    assert page.rect().contains(panel.mapTo(page, panel.rect().center()))
+    window._sidebar.select("home")
+    _process()
+    assert not panel._timer.isActive()
+    window._sidebar.select("franky")
+    _process()
+    assert page.franky is panel and panel._timer.isActive()
+    page.mode_buttons["album"].click()
+    assert window._sidebar.buttons["nowplaying"].isChecked()
+    assert panel.isHidden() and page.mode_buttons["album"].isChecked()
+    window._sidebar.select("franky")
+    assert page.franky is panel and panel.isVisible()
+    window._enter_fullscreen()
+    _process()
+    assert page.controls.isVisible() and window._player_bar.isHidden()
+    window._exit_fullscreen()
+    _process()
+    assert page.controls.isHidden() and window._player_bar.isVisible()
+
+
+def test_franky_checkbox_draws_checkmark_and_disabled_state(make) -> None:
+    rig = make(prefs=UiPreferences(nowplaying_mode="franky"))
+    window = rig.window
+    _show(window)
+    window._sidebar.select("nowplaying")
+    _process()
+    check = window._nowplaying.franky.auto
+    check.setChecked(True)
+    _process()
+    checked = check.grab().toImage()
+    # The indicator has both a lime surface and a dark checkmark inside it.
+    scale = checked.devicePixelRatio()
+    colors = [checked.pixelColor(int(x * scale), int(y * scale)) for x in range(3, 13) for y in range(3, 13)]
+    assert any(c.green() > 220 and c.red() > 140 and c.blue() < 130 for c in colors)
+    assert any(c.red() < 80 and c.green() < 100 and c.blue() < 80 for c in colors)
+    check.setEnabled(False)
+    _process()
+    disabled = check.grab().toImage()
+    assert disabled != checked
+
+
+def test_startup_focus_preserves_space_and_search_is_keyboard_accessible(make) -> None:
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    rig = make()
+    window = rig.window
+    calls = []
+    rig.model.toggle = lambda: calls.append("toggle")
+    _show(window)
+    window.activateWindow()
+    _process()
+    assert QApplication.focusWidget() is window
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert calls == ["toggle"]
+    search = window._topbar.search
+    search.setFocus()
+    _process()
+    assert QApplication.focusWidget() is search
+    QTest.keyClick(search, Qt.Key.Key_Space)
+    assert calls == ["toggle"]
+
+
+def test_nowplaying_suppresses_duplicate_playing_status_only(make) -> None:
+    page = make().window._nowplaying
+    page.show_status("Играет · Rammstein — Sonne")
+    assert page.status.full_text() == ""
+    page.show_status("Играет")
+    assert page.status.full_text() == ""
+    for text in ("Пауза · Rammstein — Sonne", "Загрузка", "Аудиовыход · Наушники", "Ошибка: недоступно"):
+        page.show_status(text, error=text.startswith("Ошибка"))
+        assert page.status.full_text() == text
+    page.show_status("Играет · ошибка", error=True)
+    assert page.status.full_text() == "Играет · ошибка"
+    assert "F11" in page.mode_note.text() and "UI-07" not in page.mode_note.text()
+    spectrum = page.mode_buttons["spectrum"]
+    assert not spectrum.isEnabled() and "скоро" in spectrum.text().lower()
+    assert "UI-07" in spectrum.toolTip()

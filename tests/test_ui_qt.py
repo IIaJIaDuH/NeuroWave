@@ -165,14 +165,11 @@ def test_soundlab_collects_and_applies_profile(window) -> None:
 
 
 def test_soundlab_rejects_invalid_profile(window) -> None:
-    from PySide6.QtWidgets import QLineEdit
-
     from neurowave.ui.soundlab import _build_dialog
 
     window, player, backend, model = window
     dialog = _build_dialog(model)
-    name = dialog.findChildren(QLineEdit)[0]
-    name.setText("   ")  # пустое имя — невалидный профиль
+    dialog._editor.name_edit.setText("   ")  # пустое имя — невалидный профиль
     dialog._on_apply()
     assert model.dispatcher.wait_idle(1)
     assert "Проверьте параметры" in dialog._status.text()
@@ -181,15 +178,12 @@ def test_soundlab_rejects_invalid_profile(window) -> None:
 
 
 def test_soundlab_saves_custom_profile(window) -> None:
-    from PySide6.QtWidgets import QLineEdit
-
     from neurowave.ui.soundlab import _build_dialog
 
     window, player, _backend, model = window
     dialog = _build_dialog(model)
-    edits = dialog.findChildren(QLineEdit)
-    edits[0].setText("Свой пресет")
-    edits[1].setText("my-preset")
+    dialog._editor.name_edit.setText("Свой пресет")
+    dialog._editor.id_edit.setText("my-preset")
     dialog._on_save()
     assert model.dispatcher.wait_idle(3)
     saved = {item["id"] for item in player.settings.custom_profiles}

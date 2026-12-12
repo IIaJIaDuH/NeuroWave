@@ -57,7 +57,7 @@ EXTRA_QSS = (
     f"border: none; outline: none; selection-background-color: {DEEP_SPACE.hover}; "
     f"selection-color: {DEEP_SPACE.mint}; }}\n"
     f"QTableView#TrackTable::item, QListWidget#RefList::item, QListWidget#QueueList::item {{ padding: 6px 8px; }}\n"
-    f"QHeaderView::section {{ background-color: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; border: none; "
+    f"QHeaderView::section {{ background-color: {DEEP_SPACE.midnight}; color: {DEEP_SPACE.muted}; border: none; "
     f"border-bottom: 1px solid {DEEP_SPACE.border}; padding: 6px 8px; }}\n"
     f"QTabWidget::pane {{ border: none; }}\n"
     f"QTabBar::tab {{ background: transparent; color: {DEEP_SPACE.muted}; padding: 8px 16px; border: none; }}\n"
@@ -74,6 +74,45 @@ EXTRA_QSS = (
     f"QSlider::handle:horizontal {{ background: {DEEP_SPACE.ivory}; width: 12px; margin: -4px 0; border-radius: 6px; }}\n"
     f"QSlider::handle:horizontal:disabled {{ background: {DEEP_SPACE.muted}; }}\n"
 )
+
+EXTRA_QSS += f"""
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background: #1C1D25; color: {DEEP_SPACE.ivory}; border: 1px solid {DEEP_SPACE.border};
+    border-radius: 8px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
+    selection-color: {DEEP_SPACE.midnight};
+}}
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
+    border: 1px solid {DEEP_SPACE.mint};
+}}
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: #555865; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox QAbstractItemView {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.ivory};
+    border: 1px solid {DEEP_SPACE.border}; selection-background-color: {DEEP_SPACE.hover};
+    selection-color: {DEEP_SPACE.mint}; outline: none; padding: 4px; }}
+QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: #454754; min-height: 28px; border-radius: 3px; }}
+QScrollBar::handle:vertical:hover {{ background: #777A88; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: #454754; min-width: 28px; border-radius: 3px; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
+QTabBar::tab:hover {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover}; }}
+QMenu {{ border-radius: 8px; padding: 5px; }}
+QMenu::item {{ border-radius: 5px; }}
+QCheckBox {{ spacing: 7px; color: {DEEP_SPACE.muted}; }}
+QCheckBox:hover {{ color: {DEEP_SPACE.ivory}; }}
+QToolTip {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover};
+    border: 1px solid {DEEP_SPACE.border}; padding: 6px; }}
+QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.mint}; }}
+#NowPlayingMode {{ background: transparent; border: 1px solid transparent; color: {DEEP_SPACE.muted};
+    border-radius: 8px; padding: 6px 12px; }}
+#NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}
+#NowPlayingMode:checked {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.mint};
+    border: 1px solid {DEEP_SPACE.border}; font-weight: 600; }}
+"""
 
 #: Подписи событий ядра для строки статуса: служебные имена пользователю не показываем.
 EVENT_LABELS = {
@@ -167,8 +206,8 @@ def _build_window(
     from .data.loader import Loader as _Loader
     from .data.shell_policy import close_action
 
-    from PySide6.QtCore import Qt, QTimer
-    from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+    from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+    from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
     from PySide6.QtWidgets import (
         QAbstractButton,
         QApplication,
@@ -177,11 +216,51 @@ def _build_window(
         QLineEdit,
         QMainWindow,
         QMessageBox,
+        QProxyStyle,
+        QStyle,
         QStackedWidget,
         QSystemTrayIcon,
         QVBoxLayout,
         QWidget,
     )
+
+    class StudioStyle(QProxyStyle):
+        """Draw accessible check marks consistently across the studio theme."""
+
+        def __init__(self) -> None:
+            super().__init__("Fusion")
+
+        def pixelMetric(self, metric, option=None, widget=None):
+            if metric in (QStyle.PixelMetric.PM_IndicatorWidth, QStyle.PixelMetric.PM_IndicatorHeight):
+                return 16
+            return super().pixelMetric(metric, option, widget)
+
+        def drawPrimitive(self, element, option, painter, widget=None):
+            if element != QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+                return super().drawPrimitive(element, option, painter, widget)
+            enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+            checked = bool(option.state & QStyle.StateFlag.State_On)
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            rect = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
+            fill = QColor(DEEP_SPACE.mint if checked and enabled else "#454754" if checked else "#1C1D25")
+            stroke = QColor(DEEP_SPACE.mint if checked and enabled else "#737687" if enabled else "#454754")
+            painter.setPen(QPen(stroke, 1))
+            painter.setBrush(fill)
+            painter.drawRoundedRect(rect, 4, 4)
+            if checked:
+                painter.setPen(QPen(QColor(DEEP_SPACE.midnight if enabled else "#A6A6B5"), 1.8,
+                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                painter.drawLine(QPointF(rect.left() + 3.3, rect.center().y()),
+                                 QPointF(rect.left() + 6.3, rect.bottom() - 3.8))
+                painter.drawLine(QPointF(rect.left() + 6.3, rect.bottom() - 3.8),
+                                 QPointF(rect.right() - 3.0, rect.top() + 4.0))
+            painter.restore()
+
+    app_instance = cast(QApplication | None, QApplication.instance())
+    if app_instance is not None and not getattr(app_instance, "_neurowave_studio_style", False):
+        app_instance.setStyle(StudioStyle())
+        app_instance._neurowave_studio_style = True  # type: ignore[attr-defined]
 
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
@@ -389,12 +468,21 @@ def _build_window(
     likes: LikeController = LikeController(
         LikeBook(), catalog, page_loader, confirm_unlike if confirm_unlike is not None else ask_unlike
     )
+    topbar = Topbar(lambda: sidebar.select("settings"))
     pages = QStackedWidget()
     page_index: dict[str, int] = {}
     home = HomePage(vm, guarded, catalog, page_loader, likes=likes)
     wave = WavePage(vm, guarded, catalog, page_loader)
     playlists = PlaylistsPage(vm, guarded, catalog, page_loader, likes=likes)
-    search = SearchPage(vm, guarded, catalog, page_loader, open_playlist=lambda ref: open_playlist(ref), likes=likes)
+    search = SearchPage(
+        vm,
+        guarded,
+        catalog,
+        page_loader,
+        open_playlist=lambda ref: open_playlist(ref),
+        likes=likes,
+        field=topbar.search,
+    )
     library = LibraryPage(vm, guarded, catalog, page_loader, likes=likes)
     favorites = FavoritesPage(vm, guarded, catalog, page_loader, likes=likes)
     queue_page = QueuePage(vm, guarded)
@@ -407,6 +495,7 @@ def _build_window(
         tick_ms=idle_tick_ms,
         clock=clock,
         covers=covers,
+        external_transport=True,
     )
     soundlab = soundlab_page(vm, confirm=lambda text: ask_confirm(window, text))
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
@@ -423,7 +512,9 @@ def _build_window(
     def go(section_id: str) -> None:
         item = section(section_id)
         current["section"] = item.id
-        pages.setCurrentIndex(page_index[item.id])
+        if item.id == "franky":
+            nowplaying.mode_buttons["franky"].setChecked(True)
+        pages.setCurrentIndex(page_index["nowplaying" if item.id == "franky" else item.id])
         queue_page.active = item.id == "queue"
         if item.id == "settings":
             settings_page.on_show()
@@ -508,6 +599,10 @@ def _build_window(
 
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
+    for mode in ("minimal", "album"):
+        nowplaying.mode_buttons[mode].toggled.connect(
+            lambda checked: sidebar.select("nowplaying") if checked and current["section"] == "franky" else None
+        )
     for item in SECTIONS:
         if item.id in music:
             widget = music[item.id].widget
@@ -521,18 +616,12 @@ def _build_window(
             widget = placeholder_page(item)
         page_index[item.id] = pages.addWidget(widget)
     player_bar = PlayerBar(vm, guarded, likes=likes, on_mini=lambda: open_mini(), covers=covers)
-    topbar = Topbar(lambda: sidebar.select("settings"), on_search=lambda text: topbar_search(text))
-    search.on_query_changed = lambda text: mirror_to_topbar(text)
 
-    def topbar_search(text: str) -> None:
-        # Ввод в верхней панели открывает «Поиск» и передаёт текст странице.
-        search.set_query(text)
+    def open_search_for_query(text: str) -> None:
         if text.strip() and current["section"] != "search":
             sidebar.select("search")
 
-    def mirror_to_topbar(text: str) -> None:
-        if topbar.search.text() != text:
-            topbar.search.setText(text)
+    search.on_query_changed = open_search_for_query
 
     central = QWidget()
     outer = QVBoxLayout(central)
@@ -597,6 +686,7 @@ def _build_window(
         player_bar.pure,
         player_bar.profile,
         player_bar.output,
+        topbar.search,
         topbar.settings_button,
     ]
     for first, second in zip(chain, chain[1:], strict=False):
@@ -630,7 +720,8 @@ def _build_window(
         guarded("Пауза", vm.toggle)
 
     def focus_search() -> None:
-        # Ctrl+F открывает «Поиск» и ставит фокус в поле страницы.
+        # Ctrl+F открывает «Поиск», включая поле в верхней панели.
+        exit_fullscreen()
         sidebar.select("search")
         search.focus()
 
@@ -740,6 +831,8 @@ def _build_window(
     likes.on_change(show_like_error)
     likes.start()
     refresh()
+    window.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    window.setFocus(Qt.FocusReason.OtherFocusReason)
     # Для тестов: один кадр обновления без запуска таймера.
     window._refresh = refresh  # type: ignore[attr-defined]
     window._status = player_bar.status  # type: ignore[attr-defined]

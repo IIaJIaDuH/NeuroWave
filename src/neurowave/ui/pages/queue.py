@@ -7,8 +7,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -16,13 +16,18 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QVBoxLayout,
     QWidget,
 )
 
 from neurowave.domain import Track
 
+from ..components.cover import COVER_SIZE_SMALL, placeholder_pixmap, render_cover
 from ..components.page_status import StatefulArea
+from ..data.covers import cover_url_for
 from ..data.loader import LoadResult
 from ..data.page_state import PageState, PageStatus
 from ..theme import DEEP_SPACE
@@ -37,6 +42,52 @@ CURRENT_HINT = "Текущий трек удалить нельзя"
 NOTHING_SELECTED = "Выберите трек в очереди"
 NO_UPCOMING = "После текущего трека ничего нет"
 POSITION_ROLE = Qt.ItemDataRole.UserRole
+TRACK_ROLE = Qt.ItemDataRole.UserRole + 1
+CURRENT_ROLE = Qt.ItemDataRole.UserRole + 2
+
+
+class _QueueDelegate(QStyledItemDelegate):
+    def sizeHint(self, option, index):  # noqa: N802
+        return QSize(super().sizeHint(option, index).width(), 58)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        track = index.data(TRACK_ROLE)
+        if not isinstance(track, Track):
+            super().paint(painter, option, index)
+            return
+        current = bool(index.data(CURRENT_ROLE))
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        if current:
+            opt.backgroundBrush = QBrush(QColor("#1C211B"))
+        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        painter.save()
+        r = option.rect
+        covers = getattr(opt.widget.window(), "_covers", None)
+        url = cover_url_for(track.cover_url, COVER_SIZE_SMALL)
+        source = covers.peek(url) if covers is not None and url else None
+        art = render_cover(source, 40, 6) if source is not None else placeholder_pixmap(40, 6, track.key)
+        painter.drawPixmap(r.left() + 8, r.center().y() - 20, art)
+        x = r.left() + 60
+        width = max(0, r.width() - 140)
+        font = painter.font()
+        font.setWeight(font.Weight.DemiBold)
+        painter.setFont(font)
+        foreground = index.data(Qt.ItemDataRole.ForegroundRole)
+        color = foreground.color() if isinstance(foreground, QBrush) else QColor("#F7F7FA")
+        painter.setPen(QColor("#C1FF52") if current else color)
+        painter.drawText(QRect(x, r.top() + 9, width, 21), Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(track.title, Qt.TextElideMode.ElideRight, width))
+        font.setWeight(font.Weight.Normal)
+        font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
+        painter.setFont(font)
+        painter.setPen(QColor("#A6A6B5"))
+        painter.drawText(QRect(x, r.top() + 30, width, 18), Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width))
+        painter.drawText(QRect(r.right() - 70, r.top(), 55, r.height()),
+                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, track.duration_text)
+        painter.restore()
 
 
 class QueuePage:
@@ -67,6 +118,7 @@ class QueuePage:
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.list.setUniformItemSizes(True)
+        self.list.setItemDelegate(_QueueDelegate(self.list))
         self.list.itemSelectionChanged.connect(self._sync_buttons)
         self.list.itemDoubleClicked.connect(lambda item: self._play_row(self.list.row(item)))
         self.area = StatefulArea(self.list)
@@ -148,6 +200,8 @@ class QueuePage:
             text = f"{marker} {index + 1}.  {track.artists_line} — {track.title}   {track.duration_text}"
             item = QListWidgetItem(text)
             item.setData(POSITION_ROLE, index)
+            item.setData(TRACK_ROLE, track)
+            item.setData(CURRENT_ROLE, index == self._position)
             tip = text if track.available else f"{text}\nТрек недоступен у сервиса"
             item.setToolTip(tip)
             if index == self._position:

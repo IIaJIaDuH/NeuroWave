@@ -3,26 +3,27 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from neurowave.domain import Track
 
 from ..components.page_status import StatefulArea
 from ..components.track_table import TrackTable
+from ..components.wave_art import WaveHero
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
-from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .common import NO_CATALOG, Guarded
 from .scroll import scrollable
 
 NO_WAVE = "Волна ещё не запущена"
+WAVE_INTRO = "Музыка по вашему вкусу"
 RECENT_KEY = "recent"
 RECENT_LIMIT = 20
 RECENT_EMPTY = "Здесь появятся треки, которые вы слушали"
-TABLE_HEIGHT = 320
+TABLE_MIN_HEIGHT = 148
 
 
 class HomePage:
@@ -37,51 +38,36 @@ class HomePage:
         self._catalog = catalog
         self._loader = loader
         self._generation = 0
+        self._wave_intro = WAVE_INTRO if catalog is not None else NO_WAVE
         body = QWidget()
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.setSpacing(16)
+        outer.setContentsMargins(28, 24, 28, 22)
+        outer.setSpacing(20)
 
-        self.hero = QWidget()
-        self.hero.setObjectName("Hero")
-        self.hero.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        hero_layout = QVBoxLayout(self.hero)
-        hero_layout.setContentsMargins(32, 32, 32, 32)
-        hero_layout.setSpacing(8)
-        tagline = QLabel("ТВОЯ ВОЛНА. ТВОЙ БИТ.")
-        tagline.setStyleSheet(f"color: {DEEP_SPACE.mint}; font-size: {DEEP_SPACE.font_meta}px; letter-spacing: 2px;")
-        title = QLabel("Моя волна")
-        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title + 10}px; font-weight: 600;")
-        self.source = QLabel(NO_WAVE)
-        self.source.setObjectName("Muted")
-        self.source.setWordWrap(True)
-        self.wave_button = QPushButton("Волна")
-        self.wave_button.setObjectName("PrimaryButton")
-        self.wave_button.setMinimumHeight(40)
-        self.wave_button.setMaximumWidth(200)
-        self.wave_button.setAccessibleName("Запустить волну")
+        self.hero = WaveHero(self._wave_intro)
+        self.source = self.hero.description
+        self.wave_button = self.hero.start_button
         self.wave_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
-        hero_layout.addWidget(tagline)
-        hero_layout.addWidget(title)
-        hero_layout.addWidget(self.source)
-        row = QHBoxLayout()
-        row.addWidget(self.wave_button)
-        row.addStretch(1)
-        hero_layout.addSpacing(8)
-        hero_layout.addLayout(row)
         outer.addWidget(self.hero)
 
         heading = QLabel("Недавно слушали")
-        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 4}px; font-weight: 600;")
+        heading.setStyleSheet("color: #f7f7fa; font-size: 25px; font-weight: 750;")
         outer.addWidget(heading)
         self.recent = TrackTable(vm, guarded, likes=likes)
         self.recent_area = StatefulArea(self.recent, on_retry=self.reload)
-        if catalog is None or loader is None:
-            self.recent_area.show_state(PageState.unsupported(NO_CATALOG))
-        self.recent_area.setFixedHeight(TABLE_HEIGHT)
-        outer.addWidget(self.recent_area)
-        outer.addStretch(1)
+        recent_status = self.recent_area.status_view
+        if status_layout := recent_status.layout():
+            status_layout.setContentsMargins(16, 10, 16, 10)
+            status_layout.setSpacing(5)
+            status_layout.setAlignment(recent_status.message, Qt.AlignmentFlag(0))
+        recent_status.message.setMaximumWidth(self.recent_area.maximumWidth())
+        recent_status.mark.setFixedSize(42, 42)
+        recent_status.mark.setStyleSheet("background: #20251c; color: #c1ff52; border-radius: 21px; font-size: 20px;")
+        self.recent_area.setMinimumHeight(TABLE_MIN_HEIGHT)
+        self.recent_area.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        outer.addWidget(self.recent_area, 1)
         self.widget: QScrollArea = scrollable(body)
+        self.hero.follow_viewport(self.widget.viewport())
         self.reload()
 
     # --- данные ---------------------------------------------------------
@@ -89,10 +75,10 @@ class HomePage:
         catalog = self._catalog
         loader = self._loader
         if catalog is None or loader is None:
-            self.recent_area.show_state(PageState.unsupported(NO_CATALOG))
+            self._show_recent_state(PageState.unsupported(NO_CATALOG))
             return
         if show_loading:
-            self.recent_area.show_state(PageState.loading())
+            self._show_recent_state(PageState.loading())
         self._generation = loader.request(
             RECENT_KEY, lambda: catalog.recent(RECENT_LIMIT), "загрузить историю", RECENT_EMPTY
         )
@@ -110,7 +96,13 @@ class HomePage:
             return
         state: PageState[Track] = result.state
         self.recent.set_tracks(state.items)
+        self._show_recent_state(state)
+
+    def _show_recent_state(self, state: PageState[Track]) -> None:
+        self.recent_area.status_view.mark.setVisible(state.status is PageStatus.EMPTY)
         self.recent_area.show_state(state)
 
     def update_state(self, snap: UiState) -> None:
-        self.source.setText("Источник: " + snap.quality if snap.quality else NO_WAVE)
+        text = "Волна играет" if snap.wave_active else self._wave_intro
+        if self.source.text() != text:
+            self.source.setText(text)

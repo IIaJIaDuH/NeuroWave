@@ -49,8 +49,8 @@ def env(qapp, tmp_path, monkeypatch):
     model = PlayerViewModel(player, dispatcher=CommandDispatcher())
     windows = []
 
-    def build(prefs: UiPreferences | None = None):
-        window = _build_window(model, prefs)
+    def build(prefs: UiPreferences | None = None, **kwargs):
+        window = _build_window(model, prefs, **kwargs)
         windows.append(window)
         return window
 
@@ -131,11 +131,11 @@ def test_long_title_is_elided_with_tooltip(env) -> None:
 def test_navigation_between_sections(env) -> None:
     build, *_ = env
     window = build()
-    assert "Волна ещё не запущена" in _visible_page_text(window)
+    assert "Моя волна" in _visible_page_text(window)
     window._nav_buttons["search"].click()
     assert "Каталог недоступен" in _visible_page_text(window)
     window._nav_buttons["home"].click()
-    assert "ТВОЯ ВОЛНА. ТВОЙ БИТ." in _visible_page_text(window)
+    assert "Недавно слушали" in _visible_page_text(window)
     window._topbar.settings_button.click()
     assert "Настройки" in _visible_page_text(window)
     assert "UI-09" not in _visible_page_text(window)  # UI-09a: настоящая страница, не заглушка
@@ -149,6 +149,55 @@ def test_topbar_search_is_enabled_and_has_no_stage_stub(env) -> None:
     assert search.isEnabled() is True
     assert "UI-02" not in search.placeholderText()
     assert "UI-02" not in search.toolTip()
+
+
+def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QLineEdit
+
+    from neurowave.ui.pages.search import IDLE_MESSAGE
+    from tests.test_ui_music_pages import FakeCatalog, ManualLoader
+
+    build, *_ = env
+    loader = ManualLoader(auto=True)
+    window = build(catalog=FakeCatalog(), loader=loader)
+    _show(window, 1200, 800)
+    window.activateWindow()
+    QApplication.processEvents()
+
+    field = window._topbar.search
+    page = window._music_pages["search"]
+    assert page.field is field
+    assert not page.widget.findChildren(QLineEdit)
+    assert field.isClearButtonEnabled()
+
+    field.setText("que")
+    field.setText("queen")
+    assert window._nav_buttons["search"].isChecked()
+    assert "Поиск" in _visible_page_text(window)
+    QTest.qWait(400)
+    assert [item for item in loader.requests if item[0] == "search"] == [("search", 1)]
+
+    window._nav_buttons["home"].click()
+    QTest.keySequence(window, QKeySequence(QKeySequence.StandardKey.Find))
+    assert window._nav_buttons["search"].isChecked()
+    assert QApplication.focusWidget() is field
+    assert field.selectedText() == "queen"
+
+    window._enter_fullscreen()
+    QApplication.processEvents()
+    assert not field.isVisible()
+    QTest.keySequence(window, QKeySequence(QKeySequence.StandardKey.Find))
+    QApplication.processEvents()
+    assert not window._is_fullscreen()
+    assert window._nav_buttons["search"].isChecked()
+    assert QApplication.focusWidget() is field
+
+    field.clear()
+    QTest.qWait(400)
+    assert page.area.state.message == IDLE_MESSAGE
+    assert [item for item in loader.requests if item[0] == "search"] == [("search", 1)]
 
 
 @pytest.mark.parametrize(("saved", "expected"), [("soundlab", 9), ("nonsense", 0), ("settings", 12)])
@@ -212,7 +261,8 @@ def test_wave_button_sends_start_wave(env) -> None:
     window = build()
     calls: list[int] = []
     player.start_wave = lambda *a, **k: calls.append(1)  # type: ignore[method-assign]
-    button = next(b for b in window.findChildren(QPushButton) if b.text() == "Волна")
+    home = window._pages.currentWidget()
+    button = next(b for b in home.findChildren(QPushButton) if b.text() == "Запустить волну")
     assert button.objectName() == "PrimaryButton"
     button.click()
     assert model.dispatcher.wait_idle(3)

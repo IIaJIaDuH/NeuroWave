@@ -8,8 +8,8 @@ from pathlib import Path
 from time import monotonic
 from typing import Any, Callable
 
-from PySide6.QtCore import QProcess, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QHideEvent, QImage, QPaintEvent, QPainter, QShowEvent
+from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QHideEvent, QImage, QPaintEvent, QPainter, QPainterPath, QPen, QShowEvent
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .capture import Capture
@@ -26,6 +26,7 @@ class Portrait(QWidget):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
+        self.setObjectName("Transparent")
         self.setAccessibleName("DJ Franky 2.0")
         self._source = QImage()
         self._image = QImage()
@@ -128,8 +129,18 @@ class Portrait(QWidget):
         painter = QPainter(self)
         try:
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             n = min(self.width(), self.height())
-            painter.drawImage(QRect((self.width() - n) // 2, (self.height() - n) // 2, n, n), self._image)
+            rect = QRectF((self.width() - n) / 2 + 1, (self.height() - n) / 2 + 1, n - 2, n - 2)
+            radius = min(22.0, n * 0.07)
+            path = QPainterPath()
+            path.addRoundedRect(rect, radius, radius)
+            painter.save()
+            painter.setClipPath(path)
+            painter.drawImage(rect, self._image)
+            painter.restore()
+            painter.setPen(QPen(QColor(160, 221, 224, 80), 1.0))
+            painter.drawPath(path)
         finally:
             painter.end()
 
@@ -139,6 +150,7 @@ class FrankyPanel(QWidget):
 
     def __init__(self, vm: Any, likes: Any, prefs: Any, parent: QWidget | None = None):
         super().__init__(parent)
+        self.setObjectName("Transparent")
         self._vm = vm
         self._likes = likes
         self._prefs = prefs
@@ -158,12 +170,13 @@ class FrankyPanel(QWidget):
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self.advance)
         box = QVBoxLayout(self)
-        box.setSpacing(4)
+        box.setSpacing(10)
         box.setContentsMargins(0, 0, 0, 0)
         self.portrait = Portrait(self)
         self.set_side(400)
         box.addWidget(self.portrait, 0, Qt.AlignmentFlag.AlignHCenter)
         self._options_row = QWidget(self)
+        self._options_row.setObjectName("Transparent")
         row = QHBoxLayout(self._options_row)
         row.setContentsMargins(0, 0, 0, 0)
         self.auto = QCheckBox("Автоэмоции")

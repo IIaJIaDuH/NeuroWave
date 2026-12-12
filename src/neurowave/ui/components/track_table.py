@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import (
     QAbstractTableModel,
+    QEvent,
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
+    QRect,
     QSize,
     QSortFilterProxyModel,
     Qt,
     QTimer,
 )
-from PySide6.QtGui import QBrush, QColor, QKeyEvent, QPixmap, QResizeEvent, QShowEvent
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QTableView
+from PySide6.QtGui import QBrush, QColor, QHideEvent, QKeyEvent, QMouseEvent, QPainter, QPixmap, QResizeEvent, QShowEvent
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView
 
 from neurowave.domain import Track
 
@@ -26,6 +28,7 @@ from ..data.likes import LikeStatus, LikeView
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel
 from .cover import COVER_SIZE_SMALL, CoverService, placeholder_pixmap, render_cover
+from .icons import icon
 
 Guarded = Callable[[str, Callable[[], Any]], None]
 
@@ -42,10 +45,11 @@ ARTIST_HINT = "Страница исполнителя появится позж
 ALBUM_HINT = "Страница альбома появится позже"
 UNAVAILABLE_HINT = "Трек недоступен у сервиса"
 SORT_ROLE = Qt.ItemDataRole.UserRole
-COVER_SIDE = 32  # обложка в ячейке названия: строка (36 px) от неё не растёт
+COVER_SIDE = 40
 COVER_RADIUS = 4
 COVER_DEBOUNCE_MS = 40  # при быстрой прокрутке запросы идут не на каждый кадр
 ICON_CACHE_LIMIT = 600
+TRACK_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 def status_text(view: LikeView) -> str:
@@ -86,6 +90,8 @@ class TrackTableModel(QAbstractTableModel):
         self._covers: CoverService | None = None
         self._icons: dict[str, QPixmap] = {}
         self._cover_rows: dict[str, tuple[int, int]] = {}  # адрес → (первая, последняя) строка
+        self.current_key: str | None = None
+        self.playing = False
 
     def set_covers(self, covers: CoverService | None) -> None:
         """Подключить сервис обложек: ячейки названия получают заглушку, затем картинку."""
@@ -169,7 +175,26 @@ class TrackTableModel(QAbstractTableModel):
     def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return STATUS_HEADER if section == COL_STATUS else COLUMNS[section]
+        if orientation == Qt.Orientation.Horizontal and section == COL_SOURCE and role in (
+            Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole
+        ):
+            return "Избранное"
         return None
+
+    def _like_description(self, track: Track) -> str:
+        if self._likes is None:
+            return LIKE_HINT
+        view = self._likes.view(track)
+        action = UNLIKE_TITLE if self._likes.next_op(track) == "unlike" else LIKE_TITLE
+        allowed, reason = self._likes.can_like(track)
+        state = "В избранном" if view.liked else "Не в избранном" if view.liked is False else "Статус неизвестен"
+        if view.pending:
+            state += "; операция выполняется"
+        if view.status is LikeStatus.FAILED and view.message:
+            state += f"; {view.message}"
+        if not allowed and reason:
+            state += f"; {reason}"
+        return f"{action}: {track.title}. {state}"
 
     def _text(self, track: Track, column: int, row: int) -> str:
         view = self._view(track)
@@ -186,12 +211,22 @@ class TrackTableModel(QAbstractTableModel):
             return None
         track = self._tracks[index.row()]
         column = index.column()
+        if role == TRACK_ROLE:
+            return track
+        if role == Qt.ItemDataRole.BackgroundRole and self.playing and track.key == self.current_key:
+            return QBrush(QColor("#1C211B"))
         if role == Qt.ItemDataRole.DisplayRole:
             return self._text(track, column, index.row())
         if role == Qt.ItemDataRole.DecorationRole:
             return self._cover_icon(track) if column == COL_TITLE else None
+        if column == COL_SOURCE and role in (
+            Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole, Qt.ItemDataRole.AccessibleDescriptionRole
+        ):
+            return self._like_description(track)
         if role == Qt.ItemDataRole.ToolTipRole:
             text = self._text(track, column, index.row())
+            if column == COL_TITLE and track.provider:
+                text += f"\nИсточник: {track.provider}"
             view = self._view(track)
             if view is not None and view.status is LikeStatus.FAILED and view.message:
                 text = f"{text}\n{view.message}"
@@ -244,6 +279,130 @@ class _FilterProxy(QSortFilterProxyModel):
         return self._needle in haystack
 
 
+class _TrackHeader(QHeaderView):
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self.logicalIndexAt(event.pos()) != COL_SOURCE:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self.logicalIndexAt(event.pos()) != COL_SOURCE:
+            super().mouseReleaseEvent(event)
+
+    def paintSection(self, painter: QPainter, rect: QRect, logical_index: int) -> None:  # noqa: N802
+        if logical_index in (COL_DURATION, COL_SOURCE):
+            painter.save()
+            painter.fillRect(rect, QColor("#0D0E12"))
+            if logical_index == COL_DURATION:
+                icon("clock", "#A6A6B5", 17).paint(painter, rect, Qt.AlignmentFlag.AlignCenter)
+            painter.restore()
+            return
+        super().paintSection(painter, rect, logical_index)
+
+
+class _RowDelegate(QStyledItemDelegate):
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None:
+        table = cast("TrackTable", self.parent())
+        track = index.data(TRACK_ROLE)
+        active = isinstance(track, Track) and track.key == table._current_key and table._playing
+        opt = QStyleOptionViewItem(option)
+        if active:
+            opt.backgroundBrush = QBrush(QColor("#1C211B"))
+        if active and index.column() == COL_NUMBER:
+            self.initStyleOption(opt, index)
+            opt.text = ""
+            opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+            painter.save()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#C1FF52"))
+            x, y = option.rect.center().x() - 5, option.rect.center().y()
+            for offset, height in ((0, 6), (4, 14), (8, 9)):
+                painter.drawRoundedRect(x + offset, y - height // 2, 2, height, 1, 1)
+            painter.restore()
+            return
+        super().paint(painter, opt, index)
+
+
+class _HeartDelegate(_RowDelegate):
+    def __init__(self, parent: Any) -> None:
+        super().__init__(parent)
+        self._double_click = False
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None:
+        table = cast("TrackTable", self.parent())
+        track = index.data(TRACK_ROLE)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        if isinstance(track, Track) and track.key == table._current_key and table._playing:
+            opt.backgroundBrush = QBrush(QColor("#1C211B"))
+        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        if isinstance(track, Track) and table._likes is not None:
+            view = table._likes.view(track)
+            color = "#C1FF52" if view.liked else "#777985"
+            icon("heart-fill" if view.liked else "heart", color, 18).paint(
+                painter, option.rect, Qt.AlignmentFlag.AlignCenter
+            )
+
+    def editorEvent(self, event, model, option, index):  # noqa: N802
+        table = cast("TrackTable", self.parent())
+        track = index.data(TRACK_ROLE)
+        if event.type() == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+            self._double_click = True
+            return True
+        if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            if self._double_click:
+                self._double_click = False
+                return True
+            if isinstance(track, Track) and table._likes is not None and table._likes.can_like(track)[0]:
+                table._likes.toggle(track)
+                return True
+        return False
+
+
+class _TrackTitleDelegate(_RowDelegate):
+    """Artwork and two lines of metadata, while the model keeps its accessible text."""
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None:
+        track = index.data(TRACK_ROLE)
+        if not isinstance(track, Track):
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.icon = type(opt.icon)()
+        table = cast("TrackTable", self.parent())
+        if track.key == table._current_key and table._playing:
+            opt.backgroundBrush = QBrush(QColor("#1C211B"))
+        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        painter.save()
+        rect = option.rect
+        art = index.data(Qt.ItemDataRole.DecorationRole)
+        covers = table._covers
+        url = cover_url_for(track.cover_url, COVER_SIZE_SMALL)
+        if covers is None or url is None or covers.peek(url) is None:
+            art = placeholder_pixmap(COVER_SIDE, COVER_RADIUS, track.key)
+        painter.drawPixmap(QRect(rect.left() + 4, rect.center().y() - COVER_SIDE // 2, COVER_SIDE, COVER_SIDE), art)
+        x = rect.left() + COVER_SIDE + 15
+        width = max(0, rect.right() - x - 8)
+        current = getattr(getattr(table._vm, "player", None), "current_track", None)
+        active = current is not None and current.key == track.key
+        font = painter.font()
+        font.setWeight(font.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(QColor("#C1FF52" if active else "#F7F7FA"))
+        title = track.title
+        painter.drawText(QRect(x, rect.top() + 9, width, 21), Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, width))
+        font.setWeight(font.Weight.Normal)
+        font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
+        painter.setFont(font)
+        painter.setPen(QColor("#A6A6B5"))
+        painter.drawText(QRect(x, rect.top() + 30, width, 18), Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width))
+        painter.restore()
+
+
 class TrackTable(QTableView):
     def __init__(
         self,
@@ -265,6 +424,7 @@ class TrackTable(QTableView):
         self._proxy.setSourceModel(self._model)
         self.setModel(self._proxy)
         self.setObjectName("TrackTable")
+        self.setHorizontalHeader(_TrackHeader(Qt.Orientation.Horizontal, self))
         self.setAccessibleName("Список треков")
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -274,28 +434,44 @@ class TrackTable(QTableView):
         self.setShowGrid(False)
         self.setWordWrap(False)
         self.verticalHeader().setVisible(False)
-        self.verticalHeader().setDefaultSectionSize(36)
+        self.verticalHeader().setDefaultSectionSize(56)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         header = self.horizontalHeader()
         header.setStretchLastSection(False)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setMinimumSectionSize(40)
-        for column, width in ((COL_NUMBER, 56), (COL_ARTIST, 200), (COL_ALBUM, 200), (COL_DURATION, 120), (COL_SOURCE, 110)):
+        for column, width in ((COL_NUMBER, 40), (COL_ARTIST, 160), (COL_ALBUM, 150), (COL_DURATION, 90), (COL_SOURCE, 100)):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
             self.setColumnWidth(column, width)
-        header.setSectionResizeMode(COL_TITLE, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(COL_TITLE, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(COL_ALBUM, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(COL_SOURCE, QHeaderView.ResizeMode.Fixed)
+        self.setColumnWidth(COL_SOURCE, 44)
+        header.moveSection(header.visualIndex(COL_SOURCE), header.visualIndex(COL_DURATION))
+        self.setColumnHidden(COL_ARTIST, True)
+        self.setItemDelegate(_RowDelegate(self))
+        self.setItemDelegateForColumn(COL_TITLE, _TrackTitleDelegate(self))
+        self.setItemDelegateForColumn(COL_SOURCE, _HeartDelegate(self))
+        self._current_key: str | None = None
+        self._playing = False
+        self._current_timer = QTimer(self)
+        self._current_timer.setInterval(500)
+        self._current_timer.timeout.connect(self._refresh_current)
         if show_status:
             header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeMode.Interactive)
-            self.setColumnWidth(COL_STATUS, 130)
+            self.setColumnWidth(COL_STATUS, 150)
         header.setSectionsClickable(sortable)
         self.setSortingEnabled(sortable)
         if sortable:
             # Исходный порядок сервиса — пока пользователь не выбрал сортировку.
             header.setSortIndicatorShown(True)
             self.sortByColumn(COL_NUMBER, Qt.SortOrder.AscendingOrder)
+            header.setToolTip("Правая кнопка мыши: сортировка по исполнителю или источнику")
+            header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            header.customContextMenuRequested.connect(self._show_sort_menu)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
-        self.doubleClicked.connect(lambda index: self.play_row(index.row()))
+        self.doubleClicked.connect(self._on_double_click)
         self._cover_timer = QTimer(self)
         self._cover_timer.setSingleShot(True)
         self._cover_timer.setInterval(COVER_DEBOUNCE_MS)
@@ -313,6 +489,19 @@ class TrackTable(QTableView):
             self.destroyed.connect(likes.on_change(self._model.refresh_likes))
 
     # --- обложки --------------------------------------------------------
+    def _refresh_current(self) -> None:
+        player = getattr(self._vm, "player", None)
+        current = getattr(player, "current_track", None)
+        key = getattr(current, "key", None)
+        status = getattr(getattr(player, "state", None), "status", None)
+        playing = getattr(status, "value", status) == "playing"
+        if key != self._current_key or playing != self._playing:
+            self._current_key = key
+            self._playing = playing
+            self._model.current_key = key
+            self._model.playing = playing
+            self.viewport().update()
+
     @property
     def has_covers(self) -> bool:
         return self._covers is not None
@@ -349,11 +538,35 @@ class TrackTable(QTableView):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
+        status_offset = 20 if self._model.columnCount() > COL_STATUS else 0
+        self.setColumnWidth(COL_TITLE, max(170, self.viewport().width() // 2 - self.columnWidth(COL_NUMBER) - status_offset))
         self._schedule_covers()
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         super().showEvent(event)
+        self._refresh_current()
+        self._current_timer.start()
         self._schedule_covers()
+
+    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
+        self._current_timer.stop()
+        super().hideEvent(event)
+
+    def sort_menu(self) -> QMenu:
+        menu = QMenu(self)
+        for label, column in (("Исполнитель", COL_ARTIST), ("Источник", COL_SOURCE)):
+            for suffix, order in (("по возрастанию", Qt.SortOrder.AscendingOrder),
+                                  ("по убыванию", Qt.SortOrder.DescendingOrder)):
+                action = menu.addAction(f"{label}: {suffix}")
+                action.triggered.connect(lambda checked=False, c=column, o=order: self.sortByColumn(c, o))
+        return menu
+
+    def _show_sort_menu(self, pos: QPoint) -> None:
+        self.sort_menu().exec(self.horizontalHeader().viewport().mapToGlobal(pos))
+
+    def _on_double_click(self, index: QModelIndex) -> None:
+        if index.column() != COL_SOURCE:
+            self.play_row(index.row())
 
     # --- данные ---------------------------------------------------------
     def set_tracks(self, tracks: Sequence[Track]) -> None:

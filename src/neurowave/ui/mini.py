@@ -12,13 +12,14 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMoveEvent
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .components.cover import CoverService, CoverView
 from .components.elided import ElidedLabel
-from .components.transport import Guarded, LikeButton, ProgressControl, TransportRow
+from .components.transport import Guarded, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
 from .data.like_controller import LikeController
 from .state import UiPreferences, clamp_geometry
+from .theme import DEEP_SPACE as colors
 from .viewmodel import PlayerViewModel, UiState
 
 WIDTH = 420
@@ -50,22 +51,25 @@ class MiniPlayer(QWidget):
         self.setObjectName("MiniPlayer")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedSize(WIDTH, HEIGHT)
-        if stylesheet:
-            self.setStyleSheet(stylesheet)
+        self.setStyleSheet(f"""{stylesheet}
+            #MiniPlayer {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 #1B1E2A, stop:0.55 {colors.panel}, stop:1 {colors.midnight}); }}
+        """)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 10)
-        root.setSpacing(6)
+        root.setContentsMargins(15, 11, 15, 11)
+        root.setSpacing(7)
 
         top = QHBoxLayout()
-        top.setSpacing(10)
-        self.cover = CoverView(56, service=covers)
+        top.setSpacing(11)
+        self.cover = CoverView(56, service=covers, radius=10)
         texts = QVBoxLayout()
         texts.setSpacing(2)
         self.title = ElidedLabel("NeuroWave")
-        self.title.setStyleSheet("font-weight: 600;")
+        self.title.setStyleSheet("font-size: 18px; font-weight: 700;")
         self.subtitle = ElidedLabel("")
         self.subtitle.setObjectName("Muted")
+        self.subtitle.setStyleSheet("font-size: 12px;")
         texts.addStretch(1)
         texts.addWidget(self.title)
         texts.addWidget(self.subtitle)
@@ -73,6 +77,11 @@ class MiniPlayer(QWidget):
         self.error_badge = QLabel("⚠")
         self.error_badge.setObjectName("StatusError")
         self.error_badge.setAccessibleName("Ошибка команды")
+        self.error_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.error_badge.setFixedSize(24, 24)
+        self.error_badge.setStyleSheet(
+            f"color: {colors.error}; background: #361F2B; border-radius: 12px; font-size: 13px;"
+        )
         self.error_badge.setVisible(False)
         self.like_button = LikeButton(likes)
         top.addWidget(self.cover)
@@ -83,23 +92,16 @@ class MiniPlayer(QWidget):
 
         middle = QHBoxLayout()
         middle.setSpacing(8)
-        self.pin_button = QPushButton("⤒")
-        self.pin_button.setObjectName("IconButton")
-        self.pin_button.setFixedSize(32, 32)
+        self.pin_button = IconButton("pin", PIN_TIP, size=32, glyph="⤒")
         self.pin_button.setCheckable(True)
         self.pin_button.setChecked(prefs.mini_pinned)
-        self.pin_button.setAccessibleName(PIN_TIP)
-        self.pin_button.setToolTip(PIN_TIP)
+        self.pin_button.set_symbol("pin", colors.mint if prefs.mini_pinned else None)
         self.pin_button.toggled.connect(self.set_pinned)
-        self.transport = TransportRow(vm, guarded, size=32)
+        self.transport = TransportRow(vm, guarded, size=32, play_size=42)
         self.prev_button = self.transport.prev_button
         self.play_button = self.transport.play_button
         self.next_button = self.transport.next_button
-        self.restore_button = QPushButton("⤢")
-        self.restore_button.setObjectName("IconButton")
-        self.restore_button.setFixedSize(32, 32)
-        self.restore_button.setAccessibleName(RESTORE_TIP)
-        self.restore_button.setToolTip(RESTORE_TIP)
+        self.restore_button = IconButton("expand", RESTORE_TIP, size=32, glyph="⤢")
         self.restore_button.clicked.connect(self.close)
         middle.addWidget(self.pin_button)
         middle.addStretch(1)
@@ -123,7 +125,7 @@ class MiniPlayer(QWidget):
         self.like_button.set_track(snap.track)
         self.cover.show_track(snap.track)
         self.title.set_full_text(snap.title)
-        self.subtitle.set_full_text(snap.subtitle or ("Источник: " + snap.quality if snap.quality else ""))
+        self.subtitle.set_full_text(track_subtitle(snap))
         self.transport.update_state(snap)
         self.progress.update_state(snap)
 
@@ -135,6 +137,7 @@ class MiniPlayer(QWidget):
     # --- закрепление поверх окон -------------------------------------------------
     def set_pinned(self, pinned: bool) -> None:
         self._prefs.mini_pinned = pinned
+        self.pin_button.set_symbol("pin", colors.mint if pinned else None)
         if self.pin_button.isChecked() != pinned:
             self.pin_button.setChecked(pinned)
             return

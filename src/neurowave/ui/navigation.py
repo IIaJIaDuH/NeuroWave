@@ -29,7 +29,7 @@ SECTIONS: tuple[Section, ...] = (
     Section("podcasts", "Подкасты", "music", "◉", False, "после беты"),
     Section("soundlab", "Sound Lab", "tools", "♬", True),
     Section("usb", "USB Mixtape", "tools", "⏏", False, "UI-06"),
-    Section("franky", "DJ Franky", "tools", "☺", False, "UI-08"),
+    Section("franky", "DJ Franky", "tools", "☺", True),
     Section("settings", "Настройки", "tools", "⚙", True),
 )
 

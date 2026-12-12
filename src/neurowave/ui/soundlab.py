@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QTabWidget,
     QTableWidget,
     QVBoxLayout,
     QWidget,
@@ -50,6 +51,7 @@ from ..audio.dsp_profiles import (
     EqBand,
     Limiter,
 )
+from .components.icons import icon
 from .theme import DEEP_SPACE
 from .viewmodel import PlayerViewModel
 
@@ -70,9 +72,22 @@ _STATUS_COLORS = {
 }
 
 
+def _group_style() -> str:
+    return (
+        f"QGroupBox#SoundLabGroup {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+        f"border-radius: 10px; margin-top: 12px; padding: 16px 12px 12px; }}"
+        f"QGroupBox#SoundLabGroup::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; "
+        f"color: {DEEP_SPACE.ivory}; font-weight: 600; }}"
+    )
+
+
 def style_status(label: QLabel, kind: str) -> None:
     """Цвет строки статуса: muted / ok / error / warning."""
-    label.setStyleSheet(f"font-size: 12px; color: {_STATUS_COLORS.get(kind, DEEP_SPACE.muted)};")
+    color = _STATUS_COLORS.get(kind, DEEP_SPACE.muted)
+    label.setStyleSheet(
+        f"font-size: 12px; color: {color}; background: {DEEP_SPACE.hover}; "
+        f"border-left: 3px solid {color}; border-radius: 8px; padding: 10px 12px;"
+    )
 
 
 def sentence(text: str) -> str:
@@ -119,13 +134,24 @@ class SoundLabEditor(QWidget):
         self._pending: dict[int, _Pending] = {}
         self._selected = "flat"
         self._loading = False
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(16)
         self.listing = QListWidget()
-        self.listing.setObjectName("RefList")
-        self.listing.setMinimumWidth(190)
-        self.listing.setMaximumWidth(240)
+        self.listing.setObjectName("SoundLabProfileList")
+        self.listing.setMinimumWidth(168)
+        self.listing.setMaximumWidth(210)
+        self.listing.setStyleSheet(
+            f"QListWidget#SoundLabProfileList {{ background-color: {DEEP_SPACE.midnight}; "
+            f"border: 1px solid {DEEP_SPACE.border}; border-radius: 10px; padding: 6px; }}"
+            f"QListWidget#SoundLabProfileList::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
+            "border-radius: 7px; margin: 3px 1px; }"
+            f"QListWidget#SoundLabProfileList::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
+            f"QListWidget#SoundLabProfileList::item:selected {{ color: {DEEP_SPACE.mint}; "
+            f"background-color: #252A1D; border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
+        )
         # Длинные имена профилей обрезаются «…» (полное имя — в подсказке),
         # а не растягивают список горизонтальной прокруткой (U-01).
         self.listing.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -133,9 +159,15 @@ class SoundLabEditor(QWidget):
         root.addWidget(self.listing)
 
         form = QVBoxLayout()
+        form.setSpacing(12)
         root.addLayout(form, 1)
 
+        profile_box = QGroupBox("Параметры профиля")
+        profile_box.setObjectName("SoundLabGroup")
+        profile_box.setStyleSheet(_group_style())
         meta = QFormLayout()
+        meta.setHorizontalSpacing(16)
+        meta.setVerticalSpacing(10)
         self.name_edit = QLineEdit()
         self.id_edit = QLineEdit()
         self.id_edit.setPlaceholderText("латиница, цифры, - и _")
@@ -146,9 +178,22 @@ class SoundLabEditor(QWidget):
         meta.addRow("Название", self.name_edit)
         meta.addRow("id", self.id_edit)
         meta.addRow("Preamp", self.preamp)
-        form.addLayout(meta)
+        profile_box.setLayout(meta)
 
+        eq_box = QGroupBox("Параметры эквалайзера")
+        eq_box.setObjectName("SoundLabGroup")
+        eq_box.setStyleSheet(_group_style())
+        eq_layout = QVBoxLayout(eq_box)
+        eq_layout.setSpacing(10)
         self.bands = QTableWidget(0, 4)
+        self.bands.setObjectName("EqBandTable")
+        self.bands.setStyleSheet(
+            f"QTableWidget {{ background-color: {DEEP_SPACE.midnight}; color: {DEEP_SPACE.ivory}; "
+            f"gridline-color: {DEEP_SPACE.border}; border: 1px solid {DEEP_SPACE.border}; "
+            f"selection-background-color: {DEEP_SPACE.hover}; selection-color: {DEEP_SPACE.ivory}; }}"
+            f"QHeaderView::section {{ background-color: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; "
+            f"border: none; border-bottom: 1px solid {DEEP_SPACE.border}; padding: 8px; }}"
+        )
         # Короткие заголовки помещаются в узкую колонку; полные — в подсказке.
         self.bands.setHorizontalHeaderLabels(["Тип", "Гц", "дБ", "Q"])
         for column, hint in enumerate(("Тип фильтра", "Частота, Гц", "Усиление, дБ", "Добротность Q")):
@@ -157,20 +202,25 @@ class SoundLabEditor(QWidget):
                 header_item.setToolTip(hint)
         self.bands.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.bands.verticalHeader().setVisible(False)
-        self.bands.setMinimumHeight(160)
-        form.addWidget(QLabel("Полосы эквалайзера"))
-        form.addWidget(self.bands, 1)
+        self.bands.setMinimumHeight(140)
+        eq_layout.addWidget(self.bands, 1)
 
         band_buttons = QHBoxLayout()
-        self.add_band = QPushButton("+ полоса")
-        self.remove_band = QPushButton("− полоса")
+        self.add_band = QPushButton("Добавить полосу")
+        self.add_band.setIcon(icon("plus", DEEP_SPACE.mint, 18))
+        self.remove_band = QPushButton("Удалить выбранную")
+        self.remove_band.setIcon(icon("trash", DEEP_SPACE.muted, 18))
         band_buttons.addWidget(self.add_band)
         band_buttons.addWidget(self.remove_band)
         band_buttons.addStretch(1)
-        form.addLayout(band_buttons)
+        eq_layout.addLayout(band_buttons)
 
-        limiter_box = QGroupBox("Лимитер (защита от клиппинга)")
+        limiter_box = QGroupBox("Защита выхода")
+        limiter_box.setObjectName("SoundLabGroup")
+        limiter_box.setStyleSheet(_group_style())
         limiter_form = QFormLayout(limiter_box)
+        limiter_form.setHorizontalSpacing(16)
+        limiter_form.setVerticalSpacing(8)
         self.limiter_on = QCheckBox("включён")
         self.ceiling = QDoubleSpinBox()
         self.ceiling.setRange(-60.0, 0.0)
@@ -186,7 +236,12 @@ class SoundLabEditor(QWidget):
         limiter_form.addRow("Потолок", self.ceiling)
         limiter_form.addRow("Lookahead", self.lookahead)
         limiter_form.addRow("Release", self.release)
-        form.addWidget(limiter_box)
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("SoundLabTabs")
+        self.tabs.addTab(profile_box, "Профиль")
+        self.tabs.addTab(eq_box, "Эквалайзер")
+        self.tabs.addTab(limiter_box, "Лимитер")
+        form.addWidget(self.tabs, 1)
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
@@ -197,9 +252,13 @@ class SoundLabEditor(QWidget):
         self.action_row = QHBoxLayout()
         self.apply_button = QPushButton("Применить")
         self.apply_button.setObjectName("PrimaryButton")
+        self.apply_button.setIcon(icon("check", DEEP_SPACE.midnight, 18))
         self.bypass_button = QPushButton("Обход (Pure)")
+        self.bypass_button.setIcon(icon("wave", DEEP_SPACE.cyan, 18))
         self.save_button = QPushButton("Сохранить свой")
+        self.save_button.setIcon(icon("check", DEEP_SPACE.mint, 18))
         self.delete_button = QPushButton("Удалить")
+        self.delete_button.setIcon(icon("trash", DEEP_SPACE.muted, 18))
         primary_row.addWidget(self.apply_button)
         primary_row.addWidget(self.bypass_button)
         primary_row.addStretch(1)
@@ -218,7 +277,7 @@ class SoundLabEditor(QWidget):
         self.listing.currentItemChanged.connect(self._on_current_changed)
         self.preamp.valueChanged.connect(self._emit_draft_changed)
 
-        self.fill_list()
+        self.fill_list(select=vm.player.settings.dsp_profile)
         self.load_profile(vm.player.settings.dsp_profile)
 
     # --- состояние ------------------------------------------------------
@@ -469,7 +528,8 @@ def _build_dialog(vm: PlayerViewModel, confirm: Callable[[str], bool] | None = N
     """Модальный диалог вокруг `SoundLabEditor` (гейт 5: тестовые атрибуты прежние)."""
     dialog = QDialog()
     dialog.setWindowTitle("Sound Lab")
-    dialog.resize(760, 520)
+    dialog.setObjectName("SoundLabDialog")
+    dialog.resize(1040, 760)
     layout = QVBoxLayout(dialog)
     editor = SoundLabEditor(vm, confirm=confirm)
     layout.addWidget(editor, 1)

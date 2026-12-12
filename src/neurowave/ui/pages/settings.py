@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -43,6 +44,7 @@ from ..data.catalog import Capability
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageStatus
 from ..data.settings_model import DiagRow, diagnostic_report, doctor_rows, sanitize, save_error_text, validate_change
+from ..components.icons import icon
 from ..soundlab import PENDING_TIMEOUT_S, sentence
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
@@ -142,14 +144,27 @@ class SettingsPage:
         self._provider_loaded = False
 
         self.widget = QWidget()
+        self.widget.setObjectName("SettingsPage")
         outer = QHBoxLayout(self.widget)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
+        outer.setContentsMargins(12, 16, 20, 16)
+        outer.setSpacing(16)
         self.nav = QListWidget()
-        self.nav.setObjectName("RefList")
-        self.nav.setFixedWidth(200)
+        self.nav.setObjectName("SettingsNav")
+        self.nav.setMinimumWidth(208)
+        self.nav.setMaximumWidth(240)
+        self.nav.setSpacing(5)
+        self.nav.setUniformItemSizes(True)
+        self.nav.setStyleSheet(
+            f"QListWidget#SettingsNav {{ background-color: transparent; border: none; padding: 4px; }}"
+            f"QListWidget#SettingsNav::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
+            "border-radius: 8px; margin: 2px 0; }"
+            f"QListWidget#SettingsNav::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
+            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #252A1D; "
+            f"border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
+        )
         self.nav.setAccessibleName("Разделы настроек")
         self.stack = QStackedWidget()
+        self.stack.setObjectName("SettingsContent")
         outer.addWidget(self.nav)
         outer.addWidget(self.stack, 1)
         self.section_ids: list[str] = [item_id for item_id, _title in SECTION_TITLES]
@@ -163,8 +178,19 @@ class SettingsPage:
             "diagnostics": self._build_diagnostics,
             "about": self._build_about,
         }
+        section_icons = {
+            "general": "settings",
+            "sound": "soundlab",
+            "sources": "library",
+            "cache": "clock",
+            "privacy": "mute",
+            "diagnostics": "wave",
+            "about": "brand",
+        }
         for item_id, title in SECTION_TITLES:
-            self.nav.addItem(title)
+            item = QListWidgetItem(icon(section_icons[item_id], DEEP_SPACE.muted, 18), title)
+            item.setSizeHint(QSize(188, 42))
+            self.nav.addItem(item)
             self.stack.addWidget(scrollable(builders[item_id]()))
         self.nav.currentRowChanged.connect(self._on_row)
         self.nav.setCurrentRow(0)
@@ -173,11 +199,22 @@ class SettingsPage:
     # --- каркас -------------------------------------------------------------
     def _section(self, title: str) -> tuple[QWidget, QVBoxLayout]:
         body = QWidget()
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(10)
+        body.setObjectName("SettingsSection")
+        outer = QVBoxLayout(body)
+        outer.setContentsMargins(8, 8, 8, 8)
+        card = QWidget()
+        card.setObjectName("SettingsCard")
+        card.setStyleSheet(
+            f"#SettingsCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
+        )
+        outer.addWidget(card, 1)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setSpacing(14)
         heading = QLabel(title)
-        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        heading.setObjectName("SectionTitle")
+        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title + 6}px; font-weight: 700;")
         layout.addWidget(heading)
         return body, layout
 
@@ -252,7 +289,10 @@ class SettingsPage:
         layout.addWidget(self.output_label)
         layout.addWidget(self.profile_label)
         self.soundlab_button = QPushButton("Открыть Sound Lab")
-        self.soundlab_button.setMaximumWidth(220)
+        self.soundlab_button.setObjectName("PrimaryButton")
+        self.soundlab_button.setIcon(icon("soundlab", DEEP_SPACE.midnight, 18))
+        self.soundlab_button.setMinimumHeight(42)
+        self.soundlab_button.setMaximumWidth(250)
         self.soundlab_button.clicked.connect(self._open_sound_lab)
         layout.addWidget(self.soundlab_button)
         layout.addSpacing(8)

@@ -15,8 +15,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QColor, QResizeEvent
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen, QRadialGradient, QResizeEvent
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..components.cover import COVER_SIZE_LARGE, CoverService, CoverView
@@ -70,6 +70,7 @@ class NowPlayingPage(QWidget):
         tick_ms: int = TICK_MS,
         clock: Callable[[], int] | None = None,
         covers: CoverService | None = None,
+        external_transport: bool = False,
     ) -> None:
         super().__init__()
         self._vm = vm
@@ -81,6 +82,7 @@ class NowPlayingPage(QWidget):
         self._hider = IdleHider(idle_ms)
         self._track: Any = None
         self._fullscreen = False
+        self._external_transport = external_transport
         self._album_on = False
         self.backdrop_color: QColor | None = None
         self.setObjectName("NowPlaying")
@@ -105,10 +107,19 @@ class NowPlayingPage(QWidget):
         for mode, (label, reason) in MODES.items():
             button = QPushButton(label)
             button.setCheckable(True)
+            button.setObjectName("NowPlayingMode")
             button.setAccessibleName(label)
             ready = not reason
             button.setEnabled(ready)
+            if not ready:
+                button.setText(f"{label} · скоро")
+                button.setAccessibleName(f"{label} — скоро")
+                button.setStyleSheet("QPushButton:disabled { color: #6F717F; background: transparent; border: none; }")
             button.setToolTip(reason or MODE_TIPS.get(mode, label))
+            bold_font = button.font()
+            bold_font.setBold(True)
+            bold_font.setPixelSize(DEEP_SPACE.font_body)
+            button.setMinimumWidth(QFontMetrics(bold_font).horizontalAdvance(button.text()) + 36)
             button.setChecked(mode == active)
             self.mode_buttons[mode] = button
             group.addButton(button)
@@ -122,7 +133,7 @@ class NowPlayingPage(QWidget):
         self.fullscreen_button.clicked.connect(self._toggle_fullscreen)
         header.addWidget(self.fullscreen_button)
         root.addWidget(self.header)
-        self.mode_note = QLabel("Spectrum — этап UI-07")
+        self.mode_note = QLabel("F11 — полный экран")
         self.mode_note.setObjectName("Muted")
         root.addWidget(self.mode_note)
 
@@ -183,6 +194,7 @@ class NowPlayingPage(QWidget):
             widget.setMouseTracking(True)
             widget.installEventFilter(self)
         self._apply_mode(active)
+        self.controls.setVisible(not self._external_transport)
 
     @property
     def widget(self) -> QWidget:
@@ -203,7 +215,8 @@ class NowPlayingPage(QWidget):
 
     def show_status(self, text: str, *, error: bool = False) -> None:
         """Строка статуса видна и в полном экране: ошибки не прячутся вместе с управлением."""
-        self.status.set_full_text(text)
+        duplicate_track = not error and (text == "Играет" or text.startswith("Играет · "))
+        self.status.set_full_text("" if duplicate_track else text)
         self.status.setObjectName("StatusError" if error else "Muted")
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
@@ -237,6 +250,30 @@ class NowPlayingPage(QWidget):
             self.album_cover.show_track(self._track)
             self._fit_album()
         self._sync_album()
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self.franky is None or self.franky.isHidden():
+            return
+        painter = QPainter(self)
+        center = self.franky.mapTo(self, self.franky.portrait.geometry().center())
+        radius = max(180.0, min(self.width() * 0.55, self.height() * 0.65))
+        glow = QRadialGradient(QPointF(center), radius)
+        glow.setColorAt(0.0, QColor(65, 232, 245, 35))
+        glow.setColorAt(0.45, QColor(122, 82, 217, 18))
+        glow.setColorAt(1.0, QColor(13, 14, 18, 0))
+        painter.fillRect(self.rect(), glow)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for offset, color in ((0.0, QColor(65, 232, 245, 16)), (0.08, QColor(163, 101, 235, 12))):
+            pen = QPen(color, 1.2)
+            painter.setPen(pen)
+            y = center.y() + self.height() * offset
+            painter.drawArc(int(center.x() - radius * 1.05), int(y - radius * 0.42),
+                            int(radius * 2.1), int(radius * 0.84), 12 * 16, 156 * 16)
+            painter.drawArc(int(center.x() - radius * 1.05), int(y - radius * 0.42),
+                            int(radius * 2.1), int(radius * 0.84), 192 * 16, 156 * 16)
+        painter.end()
 
     def _sync_album(self) -> None:
         """Текст «нет обложки» и приглушённый фон по состоянию обложки."""
@@ -289,7 +326,7 @@ class NowPlayingPage(QWidget):
         self._show_controls(True)
 
     def _show_controls(self, visible: bool) -> None:
-        self.controls.setVisible(visible)
+        self.controls.setVisible(visible and (self._fullscreen or not self._external_transport))
         self.header.setVisible(visible)
         showing_franky = self.franky is not None and not self.franky.isHidden()
         self.mode_note.setVisible(visible and not showing_franky)

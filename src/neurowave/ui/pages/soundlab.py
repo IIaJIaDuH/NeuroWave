@@ -14,8 +14,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QGridLayout,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
 from ...audio.dsp_profiles import AudioProfile, DspError
 from ..components.dsp_status import DspStatusPanel
 from ..components.eq_graph import CAPTION, POINTS, EqGraph
+from ..components.icons import icon
 from ..data.eq_curve import level_match_preamp, log_frequencies
 from ..soundlab import PENDING_TIMEOUT_S, SoundLabEditor, sentence
 from ..theme import DEEP_SPACE
@@ -55,6 +58,62 @@ def _short(name: str, limit: int = BUTTON_NAME_LIMIT) -> str:
     return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
 
 
+class _ResponsiveColumns(QWidget):
+    """Keep the graph and editor side by side on wide windows and stack them on narrow ones."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("SoundLabColumns")
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(18)
+        self._grid.setVerticalSpacing(18)
+        self._first: QWidget | None = None
+        self._second: QWidget | None = None
+        self._stacked: bool | None = None
+        self._viewport: QWidget | None = None
+
+    def watch_viewport(self, viewport: QWidget) -> None:
+        self._viewport = viewport
+        viewport.installEventFilter(self)
+        self._arrange(viewport.width() < 1200)
+
+    def eventFilter(self, watched: Any, event: QEvent) -> bool:
+        if watched is self._viewport and event.type() == QEvent.Type.Resize:
+            self._arrange(self._viewport.width() < 1200)
+        return super().eventFilter(watched, event)
+
+    def set_content(self, first: QWidget, second: QWidget) -> None:
+        self._first, self._second = first, second
+        viewport_width = self._viewport.width() if self._viewport is not None else self.width()
+        self._arrange(viewport_width < 1200)
+
+    def _arrange(self, stacked: bool) -> None:
+        if self._first is None or self._second is None or stacked == self._stacked:
+            return
+        self._grid.removeWidget(self._first)
+        self._grid.removeWidget(self._second)
+        if stacked:
+            self._grid.addWidget(self._first, 0, 0)
+            self._grid.addWidget(self._second, 1, 0)
+            self._grid.setColumnStretch(0, 1)
+            self._grid.setColumnStretch(1, 0)
+            self._grid.setRowStretch(0, 0)
+            self._grid.setRowStretch(1, 1)
+        else:
+            self._grid.addWidget(self._first, 0, 0)
+            self._grid.addWidget(self._second, 0, 1)
+            self._grid.setColumnStretch(0, 5)
+            self._grid.setColumnStretch(1, 7)
+            self._grid.setRowStretch(0, 1)
+            self._grid.setRowStretch(1, 0)
+        self._stacked = stacked
+        self.updateGeometry()
+        parent = self.parentWidget()
+        if parent is not None:
+            parent.updateGeometry()
+
+
 class SoundLabPage:
     """Раздел окна; `widget` — прокручиваемая обёртка для QStackedWidget."""
 
@@ -67,23 +126,35 @@ class SoundLabPage:
         self._freqs = log_frequencies(POINTS)
 
         body = QWidget()
+        body.setObjectName("SoundLabPage")
         layout = QVBoxLayout(body)
         layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
+        layout.setSpacing(18)
         title = QLabel("Sound Lab")
-        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        title.setObjectName("PageTitle")
+        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title + 10}px; font-weight: 700;")
         layout.addWidget(title)
+        intro = QLabel("Настройте характер звучания и сравните профили на ходу.")
+        intro.setObjectName("Muted")
+        layout.addWidget(intro)
 
         self.panel = DspStatusPanel()
         layout.addWidget(self.panel)
 
-        columns = QHBoxLayout()
-        columns.setSpacing(16)
-        layout.addLayout(columns, 1)
+        columns = _ResponsiveColumns()
+        layout.addWidget(columns, 1)
 
         left = QVBoxLayout()
-        left.setSpacing(8)
-        columns.addLayout(left, 4)
+        left.setSpacing(12)
+        left_card = QWidget()
+        left_card.setObjectName("SoundLabCard")
+        left_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        left_card.setStyleSheet(
+            f"#SoundLabCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
+        )
+        left_card.setLayout(left)
+        left.setContentsMargins(18, 18, 18, 18)
         self.caption = QLabel(CAPTION)
         self.caption.setObjectName("Muted")
         self.graph = EqGraph()
@@ -95,7 +166,8 @@ class SoundLabPage:
         self.b_button = QPushButton("B: черновик")
         for button in (self.a_button, self.b_button):
             button.setCheckable(True)
-            button.setMinimumHeight(36)
+            button.setMinimumHeight(42)
+            button.setObjectName("SegmentedTab")
             ab.addWidget(button)
         ab.addStretch(1)
         left.addLayout(ab)
@@ -103,9 +175,11 @@ class SoundLabPage:
         # распирало колонку графика и выдавливало редактор за край.
         match = QHBoxLayout()
         self.revert_button = QPushButton()
-        self.revert_button.setMinimumHeight(36)
+        self.revert_button.setMinimumHeight(40)
+        self.revert_button.setIcon(icon("back", DEEP_SPACE.ivory, 18))
         match.addWidget(self.revert_button)
         self.match_button = QPushButton("Выровнять уровень B")
+        self.match_button.setIcon(icon("wave", DEEP_SPACE.cyan, 18))
         match.addWidget(self.match_button)
         match.addStretch(1)
         left.addLayout(match)
@@ -119,8 +193,14 @@ class SoundLabPage:
         left.addWidget(self.ab_status)
 
         self.editor = SoundLabEditor(vm, confirm=confirm)
-        self.editor.setMinimumWidth(600)
-        columns.addWidget(self.editor, 7)
+        self.editor.setMinimumWidth(0)
+        self.editor.setObjectName("SoundLabEditorCard")
+        self.editor.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.editor.setStyleSheet(
+            f"#SoundLabEditorCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
+        )
+        columns.set_content(left_card, self.editor)
 
         self.a_button.clicked.connect(lambda: self.switch("A"))
         self.b_button.clicked.connect(lambda: self.switch("B"))
@@ -130,6 +210,9 @@ class SoundLabPage:
         self.editor.profile_applied.connect(self._on_applied)
 
         self.widget: QScrollArea = scrollable(body)
+        self.widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body.setMinimumWidth(0)
+        columns.watch_viewport(self.widget.viewport())
         self._refresh_labels()
         self._redraw()
 

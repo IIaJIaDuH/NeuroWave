@@ -339,6 +339,27 @@ def test_panel_colors_use_theme_object_names(lab) -> None:
     assert panel.label.objectName() == ""
 
 
+def test_soundlab_reflows_to_viewport_after_live_resize(lab, qapp) -> None:
+    item = lab()
+    item.window.show()
+    for width, height in (
+        (1440, 900),
+        (900, 600),
+        (1180, 720),
+        (1320, 750),
+        (1380, 740),
+        (1420, 790),
+        (1550, 850),
+        (1366, 768),
+    ):
+        item.window.resize(width, height)
+        qapp.processEvents()
+        qapp.processEvents()
+        area = item.page.widget
+        assert area.horizontalScrollBar().maximum() == 0
+        assert area.widget().width() <= area.viewport().width()
+
+
 def test_panel_shows_real_fallback_after_refused_apply(lab) -> None:
     item = lab(RefusingBackend())
     item.editor.load_profile("hifi")

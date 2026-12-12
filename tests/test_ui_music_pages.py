@@ -279,6 +279,82 @@ def test_double_click_plays_from_row(core) -> None:
     table.deleteLater()
 
 
+def test_heart_click_accessibility_and_double_click_do_not_play(core, qapp) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from neurowave.ui.components.track_table import COL_SOURCE, COL_TITLE, TrackTable
+    from neurowave.ui.data.likes import LikeStatus, LikeView
+
+    class Likes:
+        def __init__(self):
+            self.toggled = []
+
+        def seed(self, items): pass
+        def on_change(self, callback): return lambda: None
+        def view(self, track): return LikeView(LikeStatus.NOT_LIKED, False, None)
+        def next_op(self, track): return "like"
+        def can_like(self, track): return True, ""
+        def toggle(self, track): self.toggled.append(track.key)
+
+    player, model = core
+    likes = Likes()
+    table = TrackTable(model, guarded_direct, likes=likes)
+    table.resize(700, 300)
+    table.set_tracks([make_track(1, provider="yandex")])
+    table.show()
+    qapp.processEvents()
+    heart = table.model().index(0, COL_SOURCE)
+    assert "Не в избранном" in heart.data(Qt.ItemDataRole.AccessibleTextRole)
+    assert "Источник: yandex" in table.model().index(0, COL_TITLE).data(Qt.ItemDataRole.ToolTipRole)
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualRect(heart).center())
+    assert likes.toggled == ["yandex:1"]
+    QTest.mouseDClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualRect(heart).center())
+    table.doubleClicked.emit(heart)
+    assert model.dispatcher.wait_idle(3)
+    assert player.current_track is None
+    table.deleteLater()
+
+
+def test_header_menu_sorts_hidden_artist_and_source(core) -> None:
+    from neurowave.ui.components.track_table import TrackTable
+
+    _, model = core
+    table = TrackTable(model, guarded_direct, sortable=True)
+    table.set_tracks([make_track(1, artists=("Zed",), provider="a"),
+                      make_track(2, artists=("Ada",), provider="z")])
+    menu = table.sort_menu()
+    next(a for a in menu.actions() if a.text() == "Исполнитель: по возрастанию").trigger()
+    assert [track.id for track in table.displayed_tracks()] == ["2", "1"]
+    next(a for a in menu.actions() if a.text() == "Источник: по возрастанию").trigger()
+    assert [track.id for track in table.displayed_tracks()] == ["1", "2"]
+    table.deleteLater()
+
+
+def test_current_highlight_refreshes_after_show(core, qapp) -> None:
+    from PySide6.QtCore import Qt
+
+    from neurowave.ui.components.track_table import TrackTable
+
+    player, model = core
+    items = tracks(2)
+    player.play_tracks(items, 0)
+    table = TrackTable(model, guarded_direct)
+    table.set_tracks(items)
+    table.show()
+    qapp.processEvents()
+    assert table.model().index(0, 0).data(Qt.ItemDataRole.BackgroundRole) is not None
+    table.hide()
+    assert not table._current_timer.isActive()
+    player.play_tracks(items, 1)
+    table.show()
+    qapp.processEvents()
+    assert table._current_timer.isActive()
+    assert table.model().index(0, 0).data(Qt.ItemDataRole.BackgroundRole) is None
+    assert table.model().index(1, 0).data(Qt.ItemDataRole.BackgroundRole) is not None
+    table.deleteLater()
+
+
 def test_enter_plays_current_row(core) -> None:
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -923,6 +999,8 @@ def select_row(page, row: int) -> None:
 
 
 def test_queue_ready_marks_past_current_next(make_window, core) -> None:
+    from neurowave.ui.theme import DEEP_SPACE
+
     player, model = core
     player.play_tracks(tracks(4), start=1)
     window = make_window(FakeCatalog())
@@ -934,8 +1012,9 @@ def test_queue_ready_marks_past_current_next(make_window, core) -> None:
     muted = page.list.item(0).foreground().color().name().lower()
     current = page.list.item(1).foreground().color().name().lower()
     upcoming = page.list.item(2).foreground().style().name
-    assert current == "#81f2b1"  # mint
-    assert muted == "#a9b5c2"
+    assert current == DEEP_SPACE.mint.lower()
+    assert muted == DEEP_SPACE.muted.lower()
+    assert current != muted
     assert upcoming == "NoBrush"  # следующие — обычным цветом
     assert page.list.item(1).font().bold()
 

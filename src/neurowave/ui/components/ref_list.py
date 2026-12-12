@@ -5,12 +5,50 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QListWidget, QListWidgetItem
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 from neurowave.domain import NamedRef
 
+from .cover import placeholder_pixmap
+
 REF_ROLE = Qt.ItemDataRole.UserRole
+
+
+class _RefDelegate(QStyledItemDelegate):
+    def sizeHint(self, option, index):  # noqa: N802
+        return QSize(super().sizeHint(option, index).width(), 60)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        ref = index.data(REF_ROLE)
+        if not isinstance(ref, NamedRef):
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        painter.save()
+        rect = option.rect
+        painter.drawPixmap(rect.left() + 8, rect.center().y() - 20, placeholder_pixmap(40, 6, ref.id))
+        x = rect.left() + 60
+        width = max(0, rect.right() - x - 10)
+        font = painter.font()
+        font.setWeight(font.Weight.DemiBold)
+        painter.setFont(font)
+        painter.setPen(QColor("#F7F7FA"))
+        y = rect.top() + (9 if ref.subtitle else 19)
+        painter.drawText(QRect(x, y, width, 21), Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(ref.name, Qt.TextElideMode.ElideRight, width))
+        if ref.subtitle:
+            font.setWeight(font.Weight.Normal)
+            font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
+            painter.setFont(font)
+            painter.setPen(QColor("#A6A6B5"))
+            painter.drawText(QRect(x, rect.top() + 31, width, 18), Qt.AlignmentFlag.AlignVCenter,
+                             painter.fontMetrics().elidedText(ref.subtitle, Qt.TextElideMode.ElideRight, width))
+        painter.restore()
 
 
 class RefList(QListWidget):
@@ -31,6 +69,7 @@ class RefList(QListWidget):
         self.setAccessibleName(accessible_name)
         self.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.setUniformItemSizes(True)
+        self.setItemDelegate(_RefDelegate(self))
         self._refs: tuple[NamedRef, ...] = ()
         self._hint = hint
         self._on_activate = on_activate

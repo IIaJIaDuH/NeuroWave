@@ -8,8 +8,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
 
+from .icons import icon
+from ..theme import DEEP_SPACE
 from ..viewmodel import UiState
 
 MODE_LABELS = {"pure": "Pure", "enhanced": "Enhanced"}
@@ -39,12 +42,24 @@ class DspStatusPanel(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.setObjectName("DspStatusPanel")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(
+            f"#DspStatusPanel {{ background: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
+        )
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(16, 10, 16, 10)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.glyph = QLabel()
+        self.glyph.setFixedSize(24, 24)
+        row.addWidget(self.glyph)
         self.label = QLabel("")
         self.label.setWordWrap(True)
         self.label.setAccessibleName("Состояние цепи DSP")
-        layout.addWidget(self.label)
+        row.addWidget(self.label, 1)
+        layout.addLayout(row)
         self._kind = ""
 
     @property
@@ -57,6 +72,9 @@ class DspStatusPanel(QWidget):
             self.label.setText(text)
         if kind != self._kind:
             self._kind = kind
+            names = {"ok": ("check", DEEP_SPACE.mint), "warning": ("refresh", DEEP_SPACE.amber), "unknown": ("close", DEEP_SPACE.error)}
+            name, color = names.get(kind, ("wave", DEEP_SPACE.cyan))
+            self.glyph.setPixmap(icon(name, color, 20).pixmap(24, 24))
             self.label.setObjectName({"warning": "Warning", "unknown": "StatusError"}.get(kind, ""))
             style = self.label.style()
             style.unpolish(self.label)

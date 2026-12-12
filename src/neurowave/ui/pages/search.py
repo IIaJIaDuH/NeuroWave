@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QLineEdit, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit, QTabWidget, QVBoxLayout, QWidget
 
 from neurowave.domain import NamedRef, SearchResults
 
@@ -18,6 +18,7 @@ from ..data.debounce import Debouncer
 from ..data.like_controller import LikeController
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
+from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .common import NO_CATALOG, Guarded
 
@@ -47,6 +48,8 @@ class SearchPage:
         open_playlist: Callable[[NamedRef], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         likes: LikeController | None = None,
+        *,
+        field: QLineEdit | None = None,
     ) -> None:
         self._catalog = catalog
         self._loader = loader
@@ -60,12 +63,16 @@ class SearchPage:
         layout = QVBoxLayout(body)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
-        self.field = QLineEdit()
-        self.field.setPlaceholderText("Поиск треков, исполнителей, альбомов")
-        self.field.setAccessibleName("Поиск")
-        self.field.setClearButtonEnabled(True)
+        heading = QLabel("Поиск")
+        heading.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
+        layout.addWidget(heading)
+        self.field = field if field is not None else QLineEdit()
+        if field is None:
+            self.field.setPlaceholderText("Поиск треков, исполнителей, альбомов")
+            self.field.setAccessibleName("Поиск")
+            self.field.setClearButtonEnabled(True)
+            layout.addWidget(self.field)
         self.field.textChanged.connect(self._on_text)
-        layout.addWidget(self.field)
 
         self.tabs = QTabWidget()
         self.tracks = TrackTable(vm, guarded, likes=likes)
@@ -82,6 +89,8 @@ class SearchPage:
             self.area.show_state(PageState.unsupported(NO_CATALOG))
         else:
             self._show_idle()
+        if self.field.text():
+            self._on_text(self.field.text())
         self._timer = QTimer(body)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self.tick)
@@ -93,7 +102,7 @@ class SearchPage:
         self.field.selectAll()
 
     def set_query(self, text: str) -> None:
-        """Текст пришёл снаружи (поле в верхней панели): страница ведёт себя как при вводе."""
+        """Запустить поиск по тексту так же, как при вводе в поле."""
         if self.field.text() != text:
             self.field.setText(text)
 

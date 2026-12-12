@@ -458,16 +458,16 @@ def test_table_cover_arrives_without_changing_row_size(table_rig) -> None:
     hint_before = table.sizeHintForRow(0)
     placeholder = table.model().data(index, Qt.ItemDataRole.DecorationRole)
     assert placeholder is not None
-    assert placeholder.deviceIndependentSize().toSize() == QSize(32, 32)
+    assert placeholder.deviceIndependentSize().toSize() == QSize(40, 40)
     rig.loader.flush()
     drain_into(rig.service, rig.loader)
     process()
     real = table.model().data(index, Qt.ItemDataRole.DecorationRole)
     assert real is not None and real.cacheKey() != placeholder.cacheKey()
-    assert real.deviceIndependentSize().toSize() == QSize(32, 32)
-    assert table.rowHeight(0) == height_before == 36
+    assert real.deviceIndependentSize().toSize() == QSize(40, 40)
+    assert table.rowHeight(0) == height_before == 56
     assert table.sizeHintForRow(0) == hint_before
-    assert table.iconSize() == QSize(32, 32)
+    assert table.iconSize() == QSize(40, 40)
 
 
 def test_table_no_cover_and_failed_cover_keep_placeholder(table_rig) -> None:

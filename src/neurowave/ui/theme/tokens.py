@@ -1,7 +1,7 @@
 """Токены темы Deep Space и генерация QSS. Без Qt: только строки и числа.
 
-Цвета взяты из DESIGN-SYSTEM и утверждены владельцем для UI-01. Если пара
-не проходит контраст AA, цвет не меняется: тесты помечают её xfail.
+Здесь задана палитра актуального интерфейса NeuroWave. Функции контраста
+используются в тестах для проверки сочетаний текста и фона.
 """
 
 from __future__ import annotations
@@ -16,18 +16,18 @@ _HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 class Tokens:
     """Цвета, радиусы, отступы и размеры шрифта одной темы."""
 
-    midnight: str = "#0B101A"   # фон
-    panel: str = "#151F2B"      # поверхности
-    mint: str = "#81F2B1"       # бренд, play, активный пункт
-    cyan: str = "#37D7E8"       # графики, звук
+    midnight: str = "#0D0E12"   # фон
+    panel: str = "#17181F"      # поверхности
+    mint: str = "#C1FF52"       # бренд, play, активный пункт
+    cyan: str = "#41E8F5"       # графики, звук
     violet: str = "#9B6DE5"     # Franky
-    ivory: str = "#F2F4F0"      # основной текст
-    muted: str = "#A9B5C2"      # вторичный текст
+    ivory: str = "#F7F7FA"      # основной текст
+    muted: str = "#A6A6B5"      # вторичный текст
     amber: str = "#E8B45B"      # предупреждения
     error: str = "#F87171"      # ошибки
-    border: str = "#263344"     # разделители
-    hover: str = "#1C2938"      # hover
-    disabled: str = "#6B7787"   # текст выключенных элементов (отличим от muted)
+    border: str = "#2A2C36"     # разделители
+    hover: str = "#23252F"      # hover
+    disabled: str = "#717281"   # текст выключенных элементов (отличим от muted)
     radius_card: int = 12
     radius_button: int = 8
     space: tuple[int, ...] = (4, 8, 12, 16, 24, 32)
@@ -74,7 +74,7 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
     """Правила QSS: (селектор, объявления). Скобки добавляет _render."""
     t = tokens
     return [
-        ("QMainWindow, QWidget", f"background-color: {t.midnight}; color: {t.ivory}; font-size: {t.font_body}px;"),
+        ("QMainWindow, QWidget", f"background-color: {t.midnight}; color: {t.ivory}; font-size: {t.font_body}px; font-family: DejaVu Sans;"),
         ("QLabel", "background: transparent;"),
         ("#Topbar", f"background-color: {t.panel}; border-bottom: 1px solid {t.border};"),
         ("#Sidebar", f"background-color: {t.panel};"),
@@ -91,7 +91,11 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
             f"background-color: {t.panel}; color: {t.ivory}; border: 1px solid {t.border}; "
             f"border-radius: {t.radius_button}px; padding: 6px 12px;",
         ),
-        ("QPushButton:hover", f"background-color: {t.hover};"),
+        ("QPushButton:hover", f"background-color: {t.hover}; border-color: #505360;"),
+        ("QPushButton:pressed", f"background-color: {t.border};"),
+        ("QPushButton:checked", f"background-color: {t.hover}; color: {t.mint}; border-color: {t.mint};"),
+        ("#PrimaryButton:hover", "background-color: #D2FF87;"),
+        ("#PrimaryButton:pressed", "background-color: #A6DB3C;"),
         # Квадратные кнопки-иконки (⚙, транспорт): отступы съели бы глиф.
         ("#IconButton", "padding: 0px;"),
         (

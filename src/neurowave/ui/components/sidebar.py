@@ -1,16 +1,92 @@
-"""Левая панель навигации (#Sidebar): 220 px или свёрнутая 64 px."""
+"""Боковая навигация NeuroWave."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QButtonGroup, QFrame, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPaintEvent, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QPushButton,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ..navigation import SECTIONS, Section, stage_text
+from ..navigation import SECTIONS
+from ..theme import DEEP_SPACE
+from .icons import icon
 
 EXPANDED_WIDTH = 220
 COLLAPSED_WIDTH = 64
+ICON_SIZE = 20
+PORTRAIT_SIZE = 24
+_PENDING_COLOR = "#858695"
+
+_NAV_ICONS = {"favorites": "heart"}
+_FRANKY_PORTRAIT = Path(__file__).parents[2] / "franky" / "art" / "Franky_v2.png"
+
+
+def _portrait() -> QIcon:
+    source = QPixmap(str(_FRANKY_PORTRAIT))
+    if source.isNull():
+        return icon("headphones", DEEP_SPACE.muted, PORTRAIT_SIZE)
+    face = source.copy(320, 120, 740, 740)
+    result = QIcon()
+    for density in (1, 2, 3):
+        side = PORTRAIT_SIZE * density
+        circle = QPixmap(side, side)
+        circle.fill(Qt.GlobalColor.transparent)
+        bounds = QRectF(0, 0, side, side)
+        thumbnail = face.scaled(
+            side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+        painter = QPainter(circle)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(Qt.GlobalColor.white)
+        painter.drawEllipse(bounds)
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        painter.drawPixmap(0, 0, thumbnail)
+        painter.end()
+        circle.setDevicePixelRatio(density)
+        result.addPixmap(circle)
+    return result
+
+
+class _NavigationButton(QPushButton):
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QStylePainter(self)
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.icon = QIcon()
+        option.text = ""
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+
+        title = self.text()
+        size = self.iconSize().width()
+        # Text and icons share a column in expanded mode, including Franky's larger portrait.
+        left = 12 + (PORTRAIT_SIZE - size) // 2 if title else (self.width() - size) // 2
+        self.icon().paint(painter, QRect(left, (self.height() - size) // 2, size, size))
+        tones = DEEP_SPACE
+        ink = tones.mint if self.isChecked() else _PENDING_COLOR if self.property("pending") else tones.muted
+        painter.setPen(QColor(ink))
+        if title:
+            text_left = 12 + PORTRAIT_SIZE + 9
+            painter.drawText(
+                QRect(text_left, 0, self.width() - text_left, self.height()), Qt.AlignmentFlag.AlignVCenter, title
+            )
+        if self.isChecked():
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(tones.mint))
+            painter.drawRoundedRect(QRectF(1, 6, 3, self.height() - 12), 1.5, 1.5)
+        painter.end()
 
 
 class Sidebar(QWidget):
@@ -24,31 +100,42 @@ class Sidebar(QWidget):
         self._group.setExclusive(True)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 12, 8, 12)
-        layout.setSpacing(4)
+        layout.setContentsMargins(10, 8, 10, 6)
+        layout.setSpacing(2)
         previous_group = ""
         for item in SECTIONS:
             if previous_group and item.group != previous_group:
                 separator = QFrame()
-                separator.setFrameShape(QFrame.Shape.HLine)
-                separator.setObjectName("Separator")
+                separator.setObjectName("SidebarDivider")
                 separator.setFixedHeight(1)
-                layout.addSpacing(8)
+                layout.addSpacing(5)
                 layout.addWidget(separator)
-                layout.addSpacing(8)
+                layout.addSpacing(5)
             previous_group = item.group
-            button = QPushButton()
+            button = _NavigationButton()
             button.setObjectName("NavButton")
+            button.setProperty("pending", not item.ready)
             button.setCheckable(True)
-            button.setMinimumHeight(40)
+            button.setMinimumHeight(29)
+            button.setMaximumHeight(46)
+            size = PORTRAIT_SIZE if item.id == "franky" else ICON_SIZE
+            button.setIconSize(QSize(size, size))
             button.setAccessibleName(item.title)
-            button.setToolTip(item.title if self._collapsed else "")
+            if item.id == "franky":
+                regular = selected = _portrait()
+            else:
+                glyph = _NAV_ICONS.get(item.id, item.id)
+                regular = icon(glyph, DEEP_SPACE.muted if item.ready else _PENDING_COLOR)
+                selected = icon(glyph, DEEP_SPACE.mint)
+            button.setIcon(regular)
+            button.toggled.connect(lambda checked, b=button, a=regular, s=selected: b.setIcon(s if checked else a))
+            button.toggled.connect(lambda checked, sid=item.id: on_select(sid) if checked else None)
             self._group.addButton(button)
             self.buttons[item.id] = button
-            button.toggled.connect(lambda checked, sid=item.id: on_select(sid) if checked else None)
-            layout.addWidget(button)
+            layout.addWidget(button, 1)
         layout.addStretch(1)
         self.set_collapsed(False)
+        self._style_navigation()
 
     @property
     def collapsed(self) -> bool:
@@ -61,14 +148,24 @@ class Sidebar(QWidget):
         self._collapsed = collapsed
         self.setFixedWidth(COLLAPSED_WIDTH if collapsed else EXPANDED_WIDTH)
         for item in SECTIONS:
-            self._label(self.buttons[item.id], item)
+            button = self.buttons[item.id]
+            button.setText("" if collapsed else item.title)
+            button.setToolTip(item.title if collapsed or not item.ready else "")
 
-    def _label(self, button: QPushButton, item: Section) -> None:
-        if self._collapsed:
-            button.setText(item.icon)
-            button.setToolTip(item.title)
-            button.setStyleSheet("text-align: center; padding: 8px 0;")
-        else:
-            button.setText(f"{item.icon}  {item.title}")
-            button.setToolTip("" if item.ready else f"{item.title} — появится {stage_text(item)}")
-            button.setStyleSheet("")
+    def _style_navigation(self) -> None:
+        t = DEEP_SPACE
+        self.setStyleSheet(
+            f"""
+            #Sidebar {{ background: {t.panel}; border-right: 1px solid {t.border}; }}
+            #SidebarDivider {{ background: {t.border}; }}
+            QPushButton#NavButton {{
+                background: transparent; color: {t.muted}; border: 1px solid transparent;
+                border-radius: 7px; font-size: 13px; padding: 0;
+            }}
+            QPushButton#NavButton:hover {{ background: {t.hover}; }}
+            QPushButton#NavButton:checked {{
+                background: #252C1D; border-color: #39442B; color: {t.mint}; font-weight: 600;
+            }}
+            QPushButton#NavButton:focus {{ border-color: {t.mint}; }}
+            """
+        )

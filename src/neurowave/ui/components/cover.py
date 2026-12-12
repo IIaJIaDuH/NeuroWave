@@ -7,8 +7,8 @@
 виджеты и таблица перерисовываются. Сетевых и дисковых вызовов в GUI-потоке
 нет; ``QPixmap`` создаётся только здесь, из байтов, в GUI-потоке.
 
-Пустой, битый или чужой по формату ответ — не картинка: остаётся заглушка ♪
-того же размера, поэтому макет не прыгает.
+Пока оригинал недоступен, виджет показывает абстрактный рисунок, связанный
+с ключом трека. Размер обложки сохраняется при загрузке и при отказе.
 """
 
 from __future__ import annotations
@@ -16,10 +16,22 @@ from __future__ import annotations
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from hashlib import blake2b
 from typing import Any, Protocol
 
-from PySide6.QtCore import QObject, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QGuiApplication,
+    QLinearGradient,
+    QPaintEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import QLabel
 
 from neurowave.domain import Track
@@ -100,30 +112,99 @@ def render_cover(source: QPixmap, side: int, radius: int) -> QPixmap:
     return canvas
 
 
-_PLACEHOLDERS: dict[tuple[int, int, float], QPixmap] = {}
+_PLACEHOLDERS: OrderedDict[tuple[str, int, int, float], QPixmap] = OrderedDict()
+_PALETTES = (
+    ("#191538", "#6A4BF7", "#DBACFF", "#FF7DB8"),
+    ("#191E1A", "#347667", "#C5E780", "#42E5BA"),
+    ("#331A34", "#C24A50", "#FFAD84", "#E37BE9"),
+    ("#101B37", "#3158BA", "#8FE7F1", "#B5A2FF"),
+    ("#24213A", "#8861CD", "#F9D47C", "#FC8C79"),
+    ("#142A30", "#275D97", "#69E0AE", "#E9FF8C"),
+)
 
 
-def placeholder_pixmap(side: int, radius: int) -> QPixmap:
-    """Заглушка ♪ нужного размера (для таблицы); одна и та же на все строки."""
+def placeholder_pixmap(side: int, radius: int, key: str = "") -> QPixmap:
+    """Абстрактная обложка; ключ трека определяет палитру и композицию."""
     ratio = _device_ratio()
-    key = (side, radius, ratio)
-    cached = _PLACEHOLDERS.get(key)
+    cache_key = (key, side, radius, ratio)
+    cached = _PLACEHOLDERS.get(cache_key)
     if cached is not None:
+        _PLACEHOLDERS.move_to_end(cache_key)
         return cached
     physical = max(1, round(side * ratio))
     canvas = QPixmap(physical, physical)
     canvas.setDevicePixelRatio(ratio)
     canvas.fill(Qt.GlobalColor.transparent)
     painter = _rounded(canvas, radius)
-    painter.fillRect(QRectF(0, 0, side, side), QColor(DEEP_SPACE.hover))
-    painter.setPen(QColor(DEEP_SPACE.muted))
-    font = QFont(painter.font())
-    font.setPixelSize(max(8, side // 2))
-    painter.setFont(font)
-    painter.drawText(QRectF(0, 0, side, side), int(Qt.AlignmentFlag.AlignCenter), PLACEHOLDER)
-    painter.end()
-    _PLACEHOLDERS[key] = canvas
+    try:
+        painter.scale(side / 100, side / 100)
+        _paint_art(painter, key)
+    finally:
+        painter.end()
+    if side <= 96:
+        _PLACEHOLDERS[cache_key] = canvas
+        if len(_PLACEHOLDERS) > MEMORY_LIMIT:
+            _PLACEHOLDERS.popitem(last=False)
     return canvas
+
+
+def _paint_art(painter: QPainter, key: str) -> None:
+    palette, layout, phase, tilt = blake2b(key.encode(), digest_size=4).digest()
+    style = layout % 3
+    night, mid, light, accent = map(QColor, _PALETTES[(palette + style) % len(_PALETTES)])
+    field = QLinearGradient(2, 7, 95, 100)
+    field.setColorAt(0, mid.darker(165))
+    field.setColorAt(0.58, night)
+    field.setColorAt(1, mid)
+    painter.fillRect(QRectF(0, 0, 100, 100), QBrush(field))
+
+    painter.translate(50, 50)
+    painter.rotate(-37 + (tilt % 7) * 12 + style * 12)
+    painter.translate(-50, -50)
+    painter.setPen(Qt.PenStyle.NoPen)
+    focus = QPointF(28 + phase % 39, 29 + tilt % 29)
+    bloom = QRadialGradient(focus, 33)
+    bloom.setColorAt(0, light.lighter(118))
+    bloom.setColorAt(0.55, accent)
+    bloom.setColorAt(1, mid.darker(130))
+    if style == 2:
+        painter.setBrush(QBrush(bloom))
+        painter.drawEllipse(focus, 41, 20)
+
+    for layer in range(4 + style):
+        y = 15 + phase % 19 + layer * (11 - 2 * style)
+        curve = QPainterPath(QPointF(-30, y + 41))
+        curve.cubicTo(10, y - 36, 58, y + 54, 131, y - 19)
+        curve.lineTo(142, y + 3)
+        curve.cubicTo(62, y + 72, 25, y - 9, -30, y + 55)
+        curve.closeSubpath()
+        sheen = QLinearGradient(-8, y + 39, 110, y - 10)
+        sheen.setColorAt(0, night)
+        sheen.setColorAt(0.44, accent if layer % 2 else light)
+        sheen.setColorAt(0.74, mid.lighter(108 + layer * 13))
+        sheen.setColorAt(1, night)
+        painter.fillPath(curve, QBrush(sheen))
+
+    if style == 0:
+        painter.setBrush(QBrush(bloom))
+        painter.drawEllipse(focus, 34, 34)
+        line = QColor(light)
+        line.setAlpha(110)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(line, 0.65))
+        for radius in range(11, 33, 4):
+            painter.drawEllipse(focus, radius, radius)
+        painter.setBrush(night)
+        painter.drawEllipse(focus, 6, 6)
+    elif style == 1:
+        line = QColor(light)
+        line.setAlpha(145)
+        painter.setPen(QPen(line, 0.8))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for scale in (1.0, 1.23, 1.47):
+            width, height = 44 * scale, 59 * scale
+            box = QRectF(focus.x() - width / 2, focus.y() - height / 2, width, height)
+            painter.drawRoundedRect(box, 16 * scale, 16 * scale)
 
 
 def average_color(pixmap: QPixmap) -> QColor:
@@ -241,7 +322,7 @@ def _as_items(data: bytes | None) -> list[bytes]:
 
 
 class CoverView(QLabel):
-    """Обложка фиксированного размера: заглушка ♪, пока картинки нет.
+    """Обложка фиксированного размера с абстрактным рисунком до загрузки.
 
     Размер не меняется ни при загрузке, ни при отказе. Ответ для прежнего
     трека игнорируется: виджет помнит только адрес нынешнего.
@@ -268,6 +349,8 @@ class CoverView(QLabel):
         self._request_size = request_size
         self._service: CoverService | None = None
         self._url: str | None = None
+        self._track_key = ""
+        self._placeholder: QPixmap | None = None
         self._source: QPixmap | None = None
         self._state = STATE_EMPTY
         if service is not None:
@@ -292,8 +375,11 @@ class CoverView(QLabel):
     def show_track(self, track: Track | None) -> None:
         """Обложка трека; вызывается каждый кадр, при том же адресе ничего не делает."""
         url = cover_url_for(track.cover_url if track is not None else None, self._request_size)
-        if url == self._url:
+        key = track.key if track is not None else ""
+        if url == self._url and key == self._track_key:
             return
+        self._track_key = key
+        self._placeholder = None
         self._url = url
         service = self._service
         if url is None or service is None:
@@ -312,6 +398,7 @@ class CoverView(QLabel):
         if side == self._side:
             return
         self._side = side
+        self._placeholder = None
         self.setFixedSize(side, side)
         if self._state == STATE_IMAGE and self._source is not None:
             self._set_image(self._source)
@@ -339,6 +426,19 @@ class CoverView(QLabel):
         self.clear()
         self.setText(PLACEHOLDER)
         self._set_state(state)
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if self._source is not None:
+            super().paintEvent(event)
+            return
+        if self._placeholder is None:
+            self._placeholder = placeholder_pixmap(self._side, self._radius, self._track_key)
+        painter = QPainter(self)
+        try:
+            painter.drawPixmap(0, 0, self._placeholder)
+        finally:
+            painter.end()
 
     def _set_state(self, state: str) -> None:
         self._state = state

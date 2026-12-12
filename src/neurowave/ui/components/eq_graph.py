@@ -11,7 +11,7 @@ import math
 from collections.abc import Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ...audio.dsp_profiles import AudioProfile
@@ -41,7 +41,8 @@ class EqGraph(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("EqGraph")
-        self.setMinimumSize(360, 220)
+        self.setMinimumSize(320, 220)
+        self.setMaximumHeight(300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setToolTip(CAPTION)
         self.setAccessibleName(CAPTION)
@@ -83,17 +84,31 @@ class EqGraph(QWidget):
                 path.lineTo(point)
         return path
 
+    def _fill_path(self, rect: QRectF, curve: Sequence[float], span: float) -> QPainterPath:
+        path = self._path(rect, curve, span)
+        zero_y = rect.center().y()
+        path.lineTo(QPointF(rect.right(), zero_y))
+        path.lineTo(QPointF(rect.left(), zero_y))
+        path.closeSubpath()
+        return path
+
     def paintEvent(self, event: object) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self._plot_rect()
         span = db_span(self.draft_curve, self.reference_curve)
-        painter.fillRect(self.rect(), QColor(DEEP_SPACE.midnight))
-        painter.fillRect(rect, QColor(DEEP_SPACE.panel))
+        painter.fillRect(self.rect(), QColor(DEEP_SPACE.panel))
+        panel = QPainterPath()
+        panel.addRoundedRect(rect.adjusted(-0.5, -0.5, 0.5, 0.5), 8, 8)
+        painter.fillPath(panel, QColor(DEEP_SPACE.midnight))
+        painter.setPen(QPen(QColor(DEEP_SPACE.border), 1.0))
+        painter.drawPath(panel)
         font = QFont(painter.font())
         font.setPixelSize(DEEP_SPACE.font_meta - 2)
         painter.setFont(font)
-        grid = QPen(QColor(DEEP_SPACE.border))
+        grid_color = QColor(DEEP_SPACE.border)
+        grid_color.setAlpha(150)
+        grid = QPen(grid_color)
         grid.setWidthF(1.0)
         muted = QColor(DEEP_SPACE.muted)
         # вертикальные линии: частоты
@@ -123,23 +138,45 @@ class EqGraph(QWidget):
             )
             db += step
         # кривые
+        painter.save()
         painter.setClipRect(rect)
         if self.reference_curve:
-            pen = QPen(muted)
-            pen.setWidthF(1.6)
+            reference = QColor("#AA85FF")
+            pen = QPen(reference)
+            pen.setWidthF(1.8)
             pen.setStyle(Qt.PenStyle.DashLine)
             painter.setPen(pen)
             painter.drawPath(self._path(rect, self.reference_curve, span))
         if self.draft_curve:
-            pen = QPen(QColor(DEEP_SPACE.cyan))
-            pen.setWidthF(2.2)
+            cyan = QColor(DEEP_SPACE.cyan)
+            fill = QLinearGradient(0, rect.top(), 0, rect.bottom())
+            top = QColor(cyan)
+            top.setAlpha(64)
+            bottom = QColor(cyan)
+            bottom.setAlpha(0)
+            fill.setColorAt(0.0, top)
+            fill.setColorAt(0.5, bottom)
+            fill.setColorAt(1.0, top)
+            painter.fillPath(self._fill_path(rect, self.draft_curve, span), fill)
+            glow = QColor(cyan)
+            glow.setAlpha(36)
+            glow_pen = QPen(glow)
+            glow_pen.setWidthF(9.0)
+            glow_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            glow_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(glow_pen)
+            painter.drawPath(self._path(rect, self.draft_curve, span))
+            pen = QPen(cyan)
+            pen.setWidthF(2.3)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
             painter.drawPath(self._path(rect, self.draft_curve, span))
-        painter.setClipping(False)
+        painter.restore()
         # легенда
         legend_y = rect.top() + 6.0
         painter.setPen(QColor(DEEP_SPACE.cyan))
         painter.drawText(QPointF(rect.left() + 8.0, legend_y + 10.0), f"— {self.draft_label}")
-        painter.setPen(muted)
+        painter.setPen(QColor("#AA85FF"))
         painter.drawText(QPointF(rect.left() + 150.0, legend_y + 10.0), f"- - {self.reference_label}")
         painter.end()

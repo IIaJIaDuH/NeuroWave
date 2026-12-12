@@ -5,11 +5,14 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
+from neurowave.domain import Track
+
+from ..components.elided import ElidedLabel
 from ..components.page_status import PageStatusView
+from ..components.wave_art import WaveHero
 from ..data.catalog import CatalogGateway
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageState, PageStatus
-from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .common import NO_CATALOG, Guarded
 from .scroll import scrollable
@@ -17,7 +20,7 @@ from .scroll import scrollable
 WAVE_KEY = "wave"
 WAVE_ON = "Волна играет"
 WAVE_OFF = "Волна не запущена"
-NOTE = "Рекомендации подбирает сервис; NeuroWave не выдумывает персонализацию"
+NOTE = "Рекомендации подбирает сервис"
 SKIP_HINT_OFF = "Пропуск доступен, пока играет волна"
 
 
@@ -39,44 +42,59 @@ class WavePage:
         self._generation = 0
         self._requested = False
         self._wave_active = False
+        self._track: Track | None = None
         self._state: PageState[str] = PageState.loading()
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
-        title = QLabel("Моя волна")
-        title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title}px; font-weight: 600;")
-        self.status = QLabel(WAVE_OFF)
-        self.status.setStyleSheet(f"color: {DEEP_SPACE.mint}; font-weight: 600;")
-        self.source = QLabel("")
-        self.source.setObjectName("Muted")
-        self.source.setWordWrap(True)
-        self.state_view = PageStatusView(on_retry=self.reload)
-        self.state_view.setMinimumHeight(160)
-        self.start_button = QPushButton("Запустить волну")
-        self.start_button.setObjectName("PrimaryButton")
-        self.start_button.setMinimumHeight(40)
-        self.start_button.setMaximumWidth(220)
+        layout.setContentsMargins(28, 24, 28, 22)
+        layout.setSpacing(20)
+
+        hero = WaveHero(WAVE_OFF, height=310)
+        self.status = hero.description
+        self.start_button = hero.start_button
         self.start_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
+        layout.addWidget(hero)
+
+        details = QWidget()
+        details.setObjectName("WaveDetails")
+        details.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        details.setStyleSheet("#WaveDetails { background: #15161c; border: 1px solid #262832; border-radius: 18px; }")
+        details_layout = QVBoxLayout(details)
+        details_layout.setContentsMargins(24, 20, 24, 20)
+        details_layout.setSpacing(9)
+
+        info = QHBoxLayout()
+        self.heading = QLabel("О волне")
+        self.heading.setStyleSheet("color: #f7f7fa; font-size: 23px; font-weight: 750;")
+        info.addWidget(self.heading)
+        info.addStretch(1)
         self.skip_button = QPushButton("Пропустить")
-        self.skip_button.setMinimumHeight(40)
-        self.skip_button.setMaximumWidth(160)
+        self.skip_button.setAccessibleName("Пропустить трек волны")
+        self.skip_button.setMinimumHeight(38)
         self.skip_button.clicked.connect(lambda: guarded("Пропустить", vm.next))
+        info.addWidget(self.skip_button)
+        details_layout.addLayout(info)
+
+        self.current_track = ElidedLabel()
+        self.current_track.setStyleSheet("color: #f7f7fa; font-size: 18px; font-weight: 650;")
+        self.source = QLabel("")
+        self.source.setTextFormat(Qt.TextFormat.PlainText)
+        self.source.setStyleSheet("color: #a6a6b5; font-size: 14px;")
+        self.source.setWordWrap(True)
         self.note = QLabel(NOTE)
-        self.note.setObjectName("Muted")
+        self.note.setStyleSheet("color: #a6a6b5; font-size: 15px;")
         self.note.setWordWrap(True)
-        layout.addWidget(title)
-        layout.addWidget(self.status)
-        layout.addWidget(self.source)
-        layout.addWidget(self.state_view)
-        row = QHBoxLayout()
-        row.addWidget(self.start_button)
-        row.addWidget(self.skip_button)
-        row.addStretch(1)
-        layout.addLayout(row)
-        layout.addWidget(self.note)
+        self.state_view = PageStatusView(on_retry=self.reload)
+        self.state_view.setMinimumHeight(116)
+        self.state_view.setStyleSheet("#PageStatus { background: transparent; }")
+        details_layout.addWidget(self.current_track)
+        details_layout.addWidget(self.source)
+        details_layout.addWidget(self.note)
+        details_layout.addWidget(self.state_view)
+        layout.addWidget(details)
         layout.addStretch(1)
         self.widget: QScrollArea = scrollable(body)
+        hero.follow_viewport(self.widget.viewport())
         if catalog is None or loader is None:
             self._set_state(PageState.unsupported(NO_CATALOG))
         else:
@@ -112,7 +130,11 @@ class WavePage:
         self._set_state(result.state)
 
     def update_state(self, snap: UiState) -> None:
+        live_track = snap.track if snap.wave_active else None
+        if (self._wave_active, self._track) == (snap.wave_active, live_track):
+            return
         self._wave_active = snap.wave_active
+        self._track = live_track
         self._render()
 
     # --- вид ------------------------------------------------------------
@@ -124,10 +146,17 @@ class WavePage:
         state = self._state
         ready = state.status is PageStatus.READY
         self.status.setText(WAVE_ON if self._wave_active else WAVE_OFF)
+        self.heading.setText("В эфире" if self._wave_active else "О волне")
+        track = self._track
+        self.current_track.setVisible(track is not None)
+        if track is not None:
+            self.current_track.set_full_text(" · ".join(part for part in (track.title, track.artists_line) if part))
         if ready:
             self.source.setText(f"Источник: {state.items[0]}")
         else:
             self.source.setText("")
+        self.source.setVisible(ready)
+        self.note.setVisible(ready and track is None)
         self.state_view.setVisible(not ready)
         if not ready:
             self.state_view.show_state(state)
@@ -137,5 +166,3 @@ class WavePage:
         can_skip = ready and self._wave_active
         self.skip_button.setEnabled(can_skip)
         self.skip_button.setToolTip("" if can_skip else (state.message if not ready else SKIP_HINT_OFF))
-        self.skip_button.setAccessibleName("Пропустить трек волны")
-        self.note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
