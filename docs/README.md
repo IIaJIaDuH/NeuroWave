@@ -36,7 +36,10 @@
   - [WO-12c-mypy](plans/WO-12c-mypy.md) — mypy для ядра (T-2);
   - [WO-16-player-split](plans/WO-16-player-split.md) — Разгрузить `PlayerService` (A-4);
   - [WO-17-tooling](plans/WO-17-tooling.md) — Инструменты: ResourceWarning, метка `stress`, pre-commit, указатель документов;
-  - [WO-18-mypy-ui](plans/WO-18-mypy-ui.md) — mypy для `ui` и `integrations` (остаток T-2).
+  - [WO-18-mypy-ui](plans/WO-18-mypy-ui.md) — mypy для `ui` и `integrations` (остаток T-2);
+  - [WO-08b-verbose-report](plans/WO-08b-verbose-report.md) — `--verbose` и `doctor --report`;
+  - [BE-01-backend-debts](plans/BE-01-backend-debts.md) — долги ядра, найденные при работе над окном (выполнено);
+  - стадии окна: [UI-01-shell](plans/UI-01-shell.md), [UI-02-music-screens](plans/UI-02-music-screens.md), [UI-02c-favorites](plans/UI-02c-favorites.md), [UI-02d-covers](plans/UI-02d-covers.md), [UI-03-soundlab](plans/UI-03-soundlab.md), [UI-05-nowplaying-mini-tray](plans/UI-05-nowplaying-mini-tray.md), [UI-09a-settings](plans/UI-09a-settings.md); статусы — в [front/ROADMAP-QA.md](front/ROADMAP-QA.md).
 
 ## Архив
 
