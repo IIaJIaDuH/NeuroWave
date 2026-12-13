@@ -313,7 +313,7 @@ offscreen, интеграция с настоящим `mpv`, стресс, из�
 ## Тесты
 
 ```bash
-QT_QPA_PLATFORM=offscreen python -m pytest   # 1984 теста: ядро, провайдеры, окно, интеграция с mpv, стресс
+QT_QPA_PLATFORM=offscreen python -m pytest   # 1986 тестов: ядро, провайдеры, окно, интеграция с mpv, стресс
 ```
 
 Окно проверяется offscreen, интеграция — с настоящим `mpv`. Один тест — живой

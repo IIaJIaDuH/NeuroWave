@@ -11,7 +11,7 @@ pytest.importorskip("PySide6.QtWidgets")
 import shiboken6  # noqa: E402
 from PySide6.QtCore import QProcess  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from neurowave.franky import panel as module  # noqa: E402
 from neurowave.ui.state import UiPreferences  # noqa: E402
@@ -83,6 +83,57 @@ def test_renderer_changes_frames_and_restarts_after_hiding(app):
     finally:
         panel.shutdown()
         panel.close()
+
+
+class StalledRenderer(QProcess):
+    """Рендер, в трубу которому ещё дописывается текстура."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.unwritten = 0
+        self.written: list[bytes] = []
+
+    def state(self):
+        return QProcess.ProcessState.Running
+
+    def bytesToWrite(self) -> int:
+        return self.unwritten
+
+    def write(self, data):  # type: ignore[override]
+        self.written.append(bytes(data))
+        return len(data)
+
+
+def test_pose_waits_until_the_texture_is_written(app):
+    """Текстура идёт в трубу секунды, если ядро урезало её буфер. Поза, отправленная раньше, заставляла сторож запроса отказаться от рендера до первого кадра."""
+    holder = QWidget()
+    portrait = module.Portrait(holder)
+    proc = StalledRenderer(portrait)
+    proc.unwritten = 6_290_064
+    portrait._process = proc
+    pose = module.Pose(state="idle", emotion="neutral")
+    for now in (1.0, 1.5, 2.5, 3.9):
+        portrait.submit(pose, 7, now)
+    assert proc.written == [] and not portrait.fallback and portrait._pending is None
+    proc.unwritten = 0
+    portrait.submit(pose, 7, 4.0)
+    assert [len(payload) for payload in proc.written] == [26 * 4]
+    assert portrait._pending == (4.0, 7)
+
+
+def test_texture_that_never_arrives_falls_back(app):
+    """Зависший рендер замечают и без отправленной позы."""
+    holder = QWidget()
+    portrait = module.Portrait(holder)
+    proc = StalledRenderer(portrait)
+    proc.unwritten = 6_290_064
+    portrait._process = proc
+    pose = module.Pose(state="idle", emotion="neutral")
+    portrait.submit(pose, 7, 1.0)
+    assert not portrait.fallback
+    portrait.submit(pose, 7, 1.0 + module.STALL_TIMEOUT)
+    portrait.submit(pose, 7, 2.0 + module.STALL_TIMEOUT)
+    assert portrait.fallback and portrait._process is None and proc.written == []
 
 
 def test_nowplaying_compact_and_large_layout_and_controls(app, monkeypatch, tmp_path):
