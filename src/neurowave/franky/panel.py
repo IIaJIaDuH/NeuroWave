@@ -19,6 +19,10 @@ ROOT = Path(__file__).parent
 RENDERER = ROOT / "native/franky-render"
 SIZE = 384
 FRAME_LENGTH = SIZE * SIZE * 3
+# The texture goes through a pipe and takes seconds when the kernel has shrunk
+# it (per-user pipe budget exhausted). A pose sent behind it would start the
+# request watchdog before the renderer can answer.
+STALL_TIMEOUT = 15.0
 
 
 class Portrait(QWidget):
@@ -35,6 +39,7 @@ class Portrait(QWidget):
         self._last: tuple[float, ...] = ()
         self._buffer = bytearray()
         self._epoch = 0
+        self._stalled: float = 0.0
         self._broken = not RENDERER.is_file()
         self.frames = 0
 
@@ -84,6 +89,7 @@ class Portrait(QWidget):
             else:
                 proc.deleteLater()
         self._pending = None
+        self._stalled = 0.0
         self._last = ()
         self._image = self._source
         self._buffer.clear()
@@ -93,6 +99,12 @@ class Portrait(QWidget):
         proc = self._process
         if proc is None or proc.state() != QProcess.ProcessState.Running:
             return
+        if proc.bytesToWrite():
+            self._stalled = self._stalled or now
+            if now - self._stalled > STALL_TIMEOUT:
+                self._failure(proc)
+            return
+        self._stalled = 0.0
         if self._pending:
             if now - self._pending[0] > 2:
                 self._failure(proc)
