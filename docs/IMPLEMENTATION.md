@@ -60,9 +60,9 @@ neurowave wave              # «Моя волна», управление из �
 ```
 
 Скрипт создаёт `~/.local/share/applications/neurowave.desktop` и ярлык на
-рабочем столе с абсолютным путём к `.venv/bin/neurowave`, запускает
-`neurowave wave` в терминале, ставит иконку из `packaging/neurowave.svg` и
-отмечает файл доверенным через `gio` (требование Cinnamon в Linux Mint).
+рабочем столе с абсолютным путём к `.venv/bin/neurowave`; ярлык открывает окно
+`neurowave app`, ставит иконку из `packaging/neurowave.svg` и отмечает файл
+доверенным через `gio` (требование Cinnamon в Linux Mint).
 Если `mpv` не найден, скрипт предупреждает об этом, но ярлык всё равно создаёт.
 
 Удалить ярлык: `rm ~/.local/share/applications/neurowave.desktop ~/Desktop/neurowave.desktop`.
@@ -313,7 +313,7 @@ offscreen, интеграция с настоящим `mpv`, стресс, из�
 ## Тесты
 
 ```bash
-QT_QPA_PLATFORM=offscreen python -m pytest   # 1983 теста: ядро, провайдеры, окно, интеграция с mpv, стресс
+QT_QPA_PLATFORM=offscreen python -m pytest   # 1984 теста: ядро, провайдеры, окно, интеграция с mpv, стресс
 ```
 
 Окно проверяется offscreen, интеграция — с настоящим `mpv`. Один тест — живой

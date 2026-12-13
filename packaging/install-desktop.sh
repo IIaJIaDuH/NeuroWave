@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Устанавливает ярлык NeuroWave в меню приложений и на рабочий стол.
+# Ярлык открывает окно приложения (`neurowave app`).
 #
 # Использование:
 #   packaging/install-desktop.sh            # меню + рабочий стол
 #   packaging/install-desktop.sh --menu     # только меню приложений
 #
 # Требуется уже установленное окружение проекта:
-#   python3 -m venv .venv && .venv/bin/pip install -e .
+#   python3 -m venv .venv && .venv/bin/pip install -e '.[desktop]'
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,7 +19,7 @@ if [ ! -x "$LAUNCHER" ]; then
   echo "Не найден $LAUNCHER" >&2
   echo "Сначала установите окружение:" >&2
   echo "  cd \"$PROJECT_DIR\"" >&2
-  echo "  python3 -m venv .venv && .venv/bin/pip install -e ." >&2
+  echo "  python3 -m venv .venv && .venv/bin/pip install -e '.[desktop]'" >&2
   exit 1
 fi
 
@@ -56,9 +57,9 @@ Version=1.0
 Name=NeuroWave
 GenericName=Music Player
 Comment=Лёгкий плеер Яндекс Музыки для Linux
-Exec="$LAUNCHER" wave
+Exec="$LAUNCHER" app
 Icon=$ICON
-Terminal=true
+Terminal=false
 Categories=AudioVideo;Audio;Player;
 Keywords=music;audio;yandex;player;neurowave;
 StartupNotify=true
