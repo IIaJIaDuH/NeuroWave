@@ -5,17 +5,15 @@
 ## Как идёт звук
 
 ```mermaid
-flowchart LR
-  SRC["Источники<br/>providers/"] -->|ссылка на поток| PL["Плеер и очередь<br/>player.py, queue.py, playback/"]
-  WIN["Окно<br/>ui/"] --> DISP["Диспетчер команд<br/>dispatcher.py"] --> PL
-  TRAY["Трей<br/>integrations/tray.py"] --> DISP
-  CLI["Терминал<br/>cli_commands/"] --> PL
-  MPRIS["Системная панель<br/>integrations/mpris*.py"] --> PL
-  PL <--> ST[("Хранение<br/>storage/")]
-  PL -->|JSON IPC| MPV["Отдельный процесс mpv<br/>audio/mpv.py, фильтры DSP"]
+flowchart TB
+  WIN["Окно и трей<br/>ui/, integrations/tray.py"] --> DISP["Диспетчер команд<br/>dispatcher.py"]
+  DISP --> PL["Плеер и очередь<br/>player.py, queue.py, playback/"]
+  CLI["Терминал и медиаклавиши<br/>cli_commands/, integrations/mpris.py"] --> PL
+  SRC["Источники<br/>providers/"] -->|ссылка на поток| PL
+  PL <--> ST[("Кеш, база, токены<br/>storage/")]
+  PL -->|JSON IPC| MPV["Отдельный процесс mpv<br/>audio/mpv.py и фильтры DSP"]
   MPV --> OUT["PipeWire или PulseAudio<br/>Bluetooth, HDMI"]
-  MPV -.->|копия своего потока| FR["DJ Franky<br/>franky/"]
-  FR -.-> WIN
+  MPV -.->|копия потока| FR["DJ Franky<br/>franky/, рисуется в окне"]
 ```
 
 Франки только слушает поток и рисует. Если он сломается, музыка продолжит играть.
