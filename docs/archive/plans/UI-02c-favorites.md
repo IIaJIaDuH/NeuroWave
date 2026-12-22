@@ -10,8 +10,8 @@
 > не повторяется до перезапуска окна; офлайн-очередь лайков — в ROADMAP
 > «Перед бетой». Реальный смоук на Mint/X11 НЕ ПРОВОДИЛСЯ.
 
-Основа: [FRONTEND-SPEC](../front/FRONTEND-SPEC.md) (строки про «Избранное»,
-плеер-бар и контекстное меню медиатеки), [ROADMAP-QA](../front/ROADMAP-QA.md).
+Основа: [FRONTEND-SPEC](../../front/FRONTEND-SPEC.md) (строки про «Избранное»,
+плеер-бар и контекстное меню медиатеки), [ROADMAP-QA](../../front/ROADMAP-QA.md).
 Продолжает [UI-02](UI-02-music-screens.md). Ветка `front`.
 
 ## Цель

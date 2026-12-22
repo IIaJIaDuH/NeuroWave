@@ -9,11 +9,11 @@
 > иконки разделов — символы Unicode, глифы на Mint не проверены; кнопки
 > транспорта — общий стиль. Ручной smoke на Linux Mint/X11 — **не выполнялся**.
 
-Основа: [docs/front/FRONTEND-SPEC.md](../front/FRONTEND-SPEC.md) (разделы 2,
-4, 12), [DESIGN-SYSTEM.md](../front/DESIGN-SYSTEM.md),
-[ARCHITECTURE.md](../front/ARCHITECTURE.md),
-[ROADMAP-QA.md](../front/ROADMAP-QA.md) (этап UI-01). Макет:
-[mockups/home.svg](../front/mockups/home.svg). Ветка `front`.
+Основа: [docs/front/FRONTEND-SPEC.md](../../front/FRONTEND-SPEC.md) (разделы 2,
+4, 12), [DESIGN-SYSTEM.md](../../front/DESIGN-SYSTEM.md),
+[ARCHITECTURE.md](../../front/ARCHITECTURE.md),
+[ROADMAP-QA.md](../../front/ROADMAP-QA.md) (этап UI-01). Макет:
+[mockups/home.svg](../../front/mockups/home.svg). Ветка `front`.
 
 Владелец решил начать с UI-01. Токены Deep Space и раскладка из
 DESIGN-SYSTEM и FRONTEND-SPEC считаются утверждёнными для этого этапа.

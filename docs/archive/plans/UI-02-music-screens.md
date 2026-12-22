@@ -13,9 +13,9 @@
 > иконки разделов «Плейлисты» и «Очередь» похожи; реальный смоук на Mint/X11
 > НЕ ПРОВОДИЛСЯ.
 
-Основа: [FRONTEND-SPEC](../front/FRONTEND-SPEC.md) (разделы 3, 5, 12),
-[ARCHITECTURE](../front/ARCHITECTURE.md),
-[ROADMAP-QA](../front/ROADMAP-QA.md) (этап UI-02: «provider capability,
+Основа: [FRONTEND-SPEC](../../front/FRONTEND-SPEC.md) (разделы 3, 5, 12),
+[ARCHITECTURE](../../front/ARCHITECTURE.md),
+[ROADMAP-QA](../../front/ROADMAP-QA.md) (этап UI-02: «provider capability,
 loading/error tests»). Продолжает [UI-01](UI-01-shell.md). Ветка `front`.
 
 ## Цель

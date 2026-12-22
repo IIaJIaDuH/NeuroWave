@@ -11,8 +11,8 @@
 > потребителей в окне; нет верхних границ квоты и срока. Mint/X11 смоук НЕ
 > ПРОВОДИЛСЯ.
 
-Основа: [FRONTEND-SPEC](../front/FRONTEND-SPEC.md) (раздел 11),
-[ROADMAP-QA](../front/ROADMAP-QA.md) (этап UI-09: polish/accessibility —
+Основа: [FRONTEND-SPEC](../../front/FRONTEND-SPEC.md) (раздел 11),
+[ROADMAP-QA](../../front/ROADMAP-QA.md) (этап UI-09: polish/accessibility —
 здесь только страница настроек и диагностика; Mint-смоук, лицензии и
 упаковка — UI-09b). Ветка `front`.
 

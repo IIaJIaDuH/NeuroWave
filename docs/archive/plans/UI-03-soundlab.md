@@ -12,8 +12,8 @@
 > Долг: страница не перестраивается под 900×600 (прокрутка); реальный смоук
 > на Mint/X11 НЕ ПРОВОДИЛСЯ.
 
-Основа: [FRONTEND-SPEC](../front/FRONTEND-SPEC.md) (раздел 7),
-[ROADMAP-QA](../front/ROADMAP-QA.md) (этап UI-03: «real DSP state, A/B,
+Основа: [FRONTEND-SPEC](../../front/FRONTEND-SPEC.md) (раздел 7),
+[ROADMAP-QA](../../front/ROADMAP-QA.md) (этап UI-03: «real DSP state, A/B,
 rollback»). Продолжает [UI-01](UI-01-shell.md) и [UI-02](UI-02-music-screens.md).
 Ветка `front`.
 
