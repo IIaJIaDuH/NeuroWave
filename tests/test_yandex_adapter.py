@@ -6,7 +6,7 @@ import pytest
 from yandex_music.exceptions import NetworkError as YMNetworkError
 from yandex_music.exceptions import UnauthorizedError as YMUnauthorizedError
 
-from neurowave.errors import AuthError, NetworkError, TrackUnavailable
+from neurowave.errors import AuthError, NetworkError, SubscriptionRequired, TrackUnavailable
 from neurowave.yandex import YandexMusicAdapter
 
 
@@ -264,3 +264,22 @@ def test_playlist_from_search_is_requested_from_its_owner(client):
     assert [track.id for track in adapter.playlist_tracks("3:4")] == ["5"]
     assert [track.id for track in adapter.playlist_tracks(1)] == ["5"]
     assert calls == [("4", "3"), ("1", None)]
+
+
+def test_stream_preview_only_requires_plus(client):
+    """Без Плюса сервис отдаёт отрывок: он не должен играть как полный трек."""
+    preview = FakeDownload("mp3", 320, "https://cdn/preview")
+    preview.preview = True
+    client.tracks_download_info = lambda track_id, get_direct_links=False: [preview]  # type: ignore
+    adapter = YandexMusicAdapter(client=client)
+    with pytest.raises(SubscriptionRequired, match="Плюс"):
+        adapter.stream_url("5")
+
+
+def test_stream_prefers_full_track_over_preview(client):
+    preview = FakeDownload("flac", 1411, "https://cdn/preview")
+    preview.preview = True
+    full = FakeDownload("mp3", 192, "https://cdn/full")
+    client.tracks_download_info = lambda track_id, get_direct_links=False: [preview, full]  # type: ignore
+    adapter = YandexMusicAdapter(client=client)
+    assert adapter.stream_url("5").url == "https://cdn/full"

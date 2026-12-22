@@ -338,13 +338,16 @@ class TransportRow(QWidget):
         self.next_button.clicked.connect(lambda: guarded("Следующий", vm.next))
 
     def update_state(self, snap: UiState) -> None:
+        # Без трека Play нечего запускать: кнопка выключена, а не ошибка.
+        self.play_button.setEnabled(snap.track is not None)
         name = "Пауза" if snap.is_playing else "Воспроизвести"
         if self.play_button.accessibleName() == name:
+            self.play_button.setToolTip(name if snap.track is not None else "Очередь пуста")
             return
         self.play_button.setText("⏸" if snap.is_playing else "▶")
         self.play_button.set_symbol("pause" if snap.is_playing else "play")
         self.play_button.setAccessibleName(name)
-        self.play_button.setToolTip(name)
+        self.play_button.setToolTip(name if snap.track is not None else "Очередь пуста")
 
 
 __all__ = [

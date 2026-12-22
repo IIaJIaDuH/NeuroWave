@@ -568,7 +568,11 @@ class YandexMusicAdapter:
             raise ApiError(
                 "Сервис вернул ссылки на поток в неизвестном формате. " + _SCHEMA_HINT
             )
-        candidates = [info for info in infos if info is not None]
+        # Отрывок без подписки (preview) не выдаём за полный трек.
+        saw_preview = any(getattr(info, "preview", False) for info in infos if info is not None)
+        candidates = [
+            info for info in infos if info is not None and not getattr(info, "preview", False)
+        ]
 
         usable: list[tuple[Any, str]] = []
         malformed = False
@@ -611,6 +615,10 @@ class YandexMusicAdapter:
             if malformed:
                 raise ApiError(
                     "Сервис вернул непригодную ссылку на поток. " + _SCHEMA_HINT
+                )
+            if saw_preview:
+                raise SubscriptionRequired(
+                    "Доступен только отрывок трека: нужен Яндекс Плюс"
                 )
             raise TrackUnavailable(
                 "Сервис не выдал ссылку на поток: трек недоступен или требует подписки"

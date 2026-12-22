@@ -162,7 +162,8 @@ def test_properties_reflect_state() -> None:
     assert paused["CanSeek"] is True
 
     stopped = properties(snapshot(status=PlayerStatus.STOPPED))
-    assert stopped["CanPlay"] is False
+    # После Stop Play продолжает с текущего трека, панель это знает.
+    assert stopped["CanPlay"] is True
     assert stopped["CanSeek"] is False
 
     empty = properties(snapshot(track=None, status=PlayerStatus.IDLE))

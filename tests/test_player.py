@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from neurowave.config import MAX_VOLUME, SAFE_VOLUME
-from neurowave.errors import PlayerError, TrackUnavailable
+from neurowave.errors import TrackUnavailable
 from neurowave.player import PlayerService
 from neurowave.state import Overlay, PlayerStatus
 from tests.conftest import make_track
@@ -85,8 +85,8 @@ def test_pause_and_resume(player, backend):
     assert player.toggle_pause() is PlayerStatus.PLAYING
     assert backend.is_playing() is True
     player.stop()
-    with pytest.raises(PlayerError):
-        player.toggle_pause()
+    # Play после Stop продолжает с текущего трека, а не даёт ошибку.
+    assert player.toggle_pause() is PlayerStatus.PLAYING
 
 
 def test_volume_is_clamped_and_saved(player, backend):

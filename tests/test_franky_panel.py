@@ -104,7 +104,12 @@ class StalledRenderer(QProcess):
         return len(data)
 
 
-def test_pose_waits_until_the_texture_is_written(app):
+def test_pose_waits_until_the_texture_is_written(app, monkeypatch, tmp_path):
+    # Чистая копия без собранного рендерера: путь подменяем существующим
+    # файлом, иначе Portrait сразу уходит в fallback и тест красный.
+    renderer = tmp_path / "franky-render"
+    renderer.touch()
+    monkeypatch.setattr(module, "RENDERER", renderer)
     """Текстура идёт в трубу секунды, если ядро урезало её буфер. Поза, отправленная раньше, заставляла сторож запроса отказаться от рендера до первого кадра."""
     holder = QWidget()
     portrait = module.Portrait(holder)
@@ -121,7 +126,10 @@ def test_pose_waits_until_the_texture_is_written(app):
     assert portrait._pending == (4.0, 7)
 
 
-def test_texture_that_never_arrives_falls_back(app):
+def test_texture_that_never_arrives_falls_back(app, monkeypatch, tmp_path):
+    renderer = tmp_path / "franky-render"
+    renderer.touch()
+    monkeypatch.setattr(module, "RENDERER", renderer)
     """Зависший рендер замечают и без отправленной позы."""
     holder = QWidget()
     portrait = module.Portrait(holder)
@@ -165,3 +173,12 @@ def test_nowplaying_compact_and_large_layout_and_controls(app, monkeypatch, tmp_
     finally:
         page.shutdown()
         page.close()
+
+
+def test_animation_timer_is_15_fps(app):
+    panel = module.FrankyPanel(None, None, UiPreferences())
+    try:
+        assert panel._timer.interval() >= 66
+    finally:
+        panel.shutdown()
+        panel.close()
