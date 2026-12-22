@@ -1,0 +1,22 @@
+name: Задача или идея
+description: Улучшение, новая функция или уборка
+labels: [enhancement]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Зачем
+      description: Какую проблему это решает
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Как понять, что готово
+      placeholder: "- [ ] …"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Что не входит
