@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Помощь
+    url: https://github.com/IIaJIaDuH/NeuroWave/blob/main/docs/HELP.md
+    about: Частые случаи и сбор отчёта о сбое

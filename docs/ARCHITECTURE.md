@@ -2,26 +2,32 @@
 
 Аудиодвижок выбран отдельным решением — [ADR-0005](decisions/0005-audio-engine.md):
 внешний `mpv` + JSON IPC + граф `lavfi`. Остальные границы (провайдеры, UI,
-хранение) описаны ниже; GUI ещё не реализован.
+хранение) описаны ниже. Где лежит каждая часть, показывает [карта проекта](PROJECT-MAP.md).
 
 ```mermaid
 flowchart TB
-  UI[Qt Widgets UI / трей] --> BR[PlayerBridge: только сигналы и команды]
-  CLI[CLI / MPRIS / медиа-клавиши] --> CORE
-  BR --> DISP[Диспетчер команд: отзывчивость UI и трея]
+  UI[Окно Qt Widgets] --> VM[PlayerViewModel: снимки и команды]
+  VM --> DISP[Диспетчер команд: отзывчивость окна и трея]
+  TRAY[Трей] --> DISP
   DISP --> CORE[PlayerService + Queue + State machine: замок]
+  CLI[Терминал] --> CORE
+  MPRIS[MPRIS / медиаклавиши] --> CORE
   CORE --> PROV[ProviderRouter: Yandex / Local / SoundCloud / Spotify]
   CORE --> DATA[(SQLite / XDG-настройки / кеш / keyring)]
   CORE --> AB[AudioBackend]
   AB --> MPV[mpv: отдельный процесс + JSON IPC]
   MPV --> DSP[Pure: обход наших фильтров / Enhanced: lavfi]
-  DSP --> PW[PipeWire / WirePlumber]
+  DSP --> PW[PipeWire или PulseAudio]
   PW --> OUT[Bluetooth / HDMI / системный sink]
-  PW -. tap только своего sink (PoC пройден) .-> TAP[PCM capture worker]
-  TAP --> FFT[FFT + сглаживание]
-  FFT --> UI
-  DISP -. валидированные команды .-> AI[AI DJ sidecar]
+  PW -. только поток своего mpv .-> TAP[franky/capture.py]
+  TAP --> FFT[franky/analyzer.py: FFT]
+  FFT --> FRANKY[DJ Franky: мимика и рендер]
+  FRANKY --> UI
 ```
+
+Захват и анализ работают только для Франки, когда включён режим «В ритм».
+Отдельного спектроанализатора в окне нет. ИИ-диджей и музыкальная студия,
+пункты 8 и 9 ниже, пока только в планах.
 
 ## Изоляция ответственности
 
@@ -60,9 +66,9 @@ flowchart TB
    по списку mpv до отправки: mpv молча принимает несуществующий id.
 7. **Storage:** SQLite для метаданных и истории, ограниченный кеш, секреты в
    keyring с изоляцией по профилю.
-8. **AI Sidecar:** отдельный необязательный процесс через валидированный RPC,
+8. **AI Sidecar (план):** отдельный необязательный процесс через валидированный RPC,
    разрешённый набор действий, подтверждение опасных операций.
-9. **Music Studio:** отдельный GPU-процесс, не загружается при прослушивании.
+9. **Music Studio (план):** отдельный GPU-процесс, не загружается при прослушивании.
 
 ## Контракты, которые нельзя нарушать
 
@@ -82,10 +88,10 @@ flowchart TB
 - [CloudMus](https://github.com/cloudmus/cloudmus) — C++/Qt, mpv.
 - [YaMusic](https://github.com/andfriden/YaMusic) — Qt/QML, GPL-3.0.
 
-Обе программы на целевой машине не запускались: сравнение перенесено на этап
-beta (см. [ADR-0005](decisions/0005-audio-engine.md) и [ROADMAP](ROADMAP.md)).
+Короткое сравнение выполнено: [замеры](archive/COMPARISON-CLOUDMUS-YAMUSIC.md).
+Стриминг Яндекса в них не проверялся.
 Отказ от собственной C++-реализации обосновывается замерами
-([SPRINT0-MEASUREMENTS.md](SPRINT0-MEASUREMENTS.md)), а не вкусом.
+([SPRINT0-MEASUREMENTS.md](archive/SPRINT0-MEASUREMENTS.md)), а не вкусом.
 
 ## Строгие принципы
 

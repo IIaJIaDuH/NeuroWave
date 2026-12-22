@@ -10,8 +10,8 @@
 > `ProgressControl`). Долг: реальный системный лоток не проверен (только
 > фейк и ветка «трея нет»); Mint/X11 смоук НЕ ПРОВОДИЛСЯ.
 
-Основа: [FRONTEND-SPEC](../front/FRONTEND-SPEC.md) (разделы 6 и 10),
-[ROADMAP-QA](../front/ROADMAP-QA.md) (этап UI-05: «one PlayerService,
+Основа: [FRONTEND-SPEC](../../front/FRONTEND-SPEC.md) (разделы 6 и 10),
+[ROADMAP-QA](../../front/ROADMAP-QA.md) (этап UI-05: «one PlayerService,
 window tests»). Продолжает UI-01…UI-03. Ветка `front`.
 
 ## Что есть сейчас

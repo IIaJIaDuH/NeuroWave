@@ -1,0 +1,40 @@
+name: Сбой
+description: Что-то работает не так
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось
+      description: Что ты сделал, что ожидал и что получил
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить
+      placeholder: |
+        1. Открыть окно
+        2. Нажать…
+    validations:
+      required: true
+  - type: dropdown
+    id: output
+    attributes:
+      label: Куда играет звук
+      options: [Не связано со звуком, Bluetooth, HDMI, Аналоговый выход, USB]
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Версия и система
+      description: Вывод `git rev-parse --short HEAD` и `neurowave doctor`
+      render: text
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        Архив `neurowave doctor --report` очень помогает. Просмотри его перед отправкой: в нём остаются названия треков из очереди.
+        Не публикуй токены и личные данные.

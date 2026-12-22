@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "neurowave"
 version = "0.1.0"
-description = "NeuroWave — headless Music Core for a lightweight Linux Yandex Music client"
+description = "Lightweight Linux music player: Yandex Music, local files, mpv, equalizer and DJ Franky"
 readme = "README.md"
 requires-python = ">=3.10"
 classifiers = [
@@ -20,6 +20,11 @@ authors = [{ name = "NeuroWave contributors" }]
 dependencies = [
     "yandex-music>=3.2,<4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/IIaJIaDuH/NeuroWave"
+Issues = "https://github.com/IIaJIaDuH/NeuroWave/issues"
+Changelog = "https://github.com/IIaJIaDuH/NeuroWave/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 keyring = ["keyring>=24"]

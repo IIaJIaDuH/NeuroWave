@@ -12,7 +12,7 @@
 > проверен только на тёмных синтетических картинках; Mint/X11 смоук НЕ
 > ПРОВОДИЛСЯ.
 
-Основа: [FRONTEND-SPEC](../front/FRONTEND-SPEC.md) (разделы 5–6, 10:
+Основа: [FRONTEND-SPEC](../../front/FRONTEND-SPEC.md) (разделы 5–6, 10:
 «реальные обложки, fallback без сети, skeleton без скачков размеров»;
 Album Focus в Now Playing; обложка в мини-плеере). Долг UI-02/UI-05: у
 `Track` нет `cover_url`, везде заглушка ♪. Ветка `front`.

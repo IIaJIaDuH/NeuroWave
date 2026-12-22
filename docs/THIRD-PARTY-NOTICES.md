@@ -20,6 +20,10 @@ NeuroWave's own source code is distributed under **MIT** (see [LICENSE](../LICEN
 | **requests and transitive HTTP stack** | provider dependency | Apache-2.0 / MIT / MPL-2.0 may occur | verify actual lockfile / installed wheels |
 | **setuptools / build tools** | packaging | varies | normally build-time; distinguish shipping vs build-only |
 
+## Artwork
+
+DJ Franky pictures are not automatically covered by the MIT license of the code. `Franky_v2.png` carries C2PA metadata naming OpenAI ChatGPT / gpt-image (2026-12-12). The owner has not chosen distribution terms for the artwork yet. See the [v2 canon](brand/FRANKY-V2-CANON.md).
+
 **Mutagen is no longer a declared or imported dependency** in the MIT migration PR. It must not be reintroduced for the official distribution without a documented compatibility/review decision.
 
 ## Release gates
