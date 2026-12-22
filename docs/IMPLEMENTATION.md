@@ -1,34 +1,32 @@
 # NeuroWave Music Core — что реализовано
 
-Документ описывает **фактическое** состояние кода, а не план. Всё, что здесь
-перечислено, покрыто unit-тестами и запускается на Linux без браузера.
-Всё, чего здесь нет, не реализовано.
-
-> Документ описывает срез Sprint 1. Окно Qt, Sound Lab, рантайм DSP и
-> менеджер выходов появились позже (PR-04…PR-08): см. [ARCHITECTURE.md](ARCHITECTURE.md),
-> [BETA-CHECKLIST.md](BETA-CHECKLIST.md) и [план рефакторинга](REVIEW-2026-12-07.md).
+Что программа умеет сейчас, какие есть команды и где границы. Планы лежат в
+[ROADMAP.md](ROADMAP.md), устройство в [ARCHITECTURE.md](ARCHITECTURE.md),
+расположение файлов в [карте проекта](PROJECT-MAP.md).
 
 ## Что это
 
-Headless-ядро плеера: авторизация, каталог, «Моя волна», очередь, состояние
-воспроизведения, кеш, локальная история и вывод звука через `mpv`.
-Это вертикальный срез Sprint 1 из [ТЗ](SPEC.md); Qt-интерфейс, DSP, ИИ и студия
-**не входят** в текущий срез. MPRIS и трей реализованы отдельно в
-`src/neurowave/integrations` и ядро о них не знает.
+Одно ядро плеера, которым управляют окно, терминал, трей и MPRIS. Ядро отвечает
+за вход, каталог, «Мою волну», очередь, состояние, кеш и историю. Звук выводит
+отдельный процесс `mpv`. Окно на Qt, Sound Lab и DJ Franky подключаются
+дополнительно: без них терминальная часть работает.
 
 ```
-CLI (сейчас) / Qt UI (позже)
-        │
+Окно / трей ── диспетчер ──┐
+Терминал / MPRIS ──────────┤
+                           ▼
 PlayerService ── Queue ── PlayerStateMachine
         │            │
         │            └── SQLite (история, лайки, снимок очереди)
         ├── ProviderRouter ── выбор адаптера по track.provider (`provider:track_id`)
-        ├── YandexMusicAdapter ── OAuth Device Flow, поиск, волна, ссылки на поток
-        ├── LocalMusicAdapter ── файлы из local_music_dir, без сети и кеша
-        ├── SoundCloudAdapter ── поиск и поток playable-треков, без кеша
+        ├── Yandex / Local / SoundCloud ── каталог и ссылка на поток
+        ├── Spotify ── каталог и пульт, без потока
         ├── MediaCache ── лимит 2 ГБ, LRU, TTL 7 дней, предзагрузка
         └── AudioBackend ── mpv (JSON IPC) | null (тесты и диагностика)
 ```
+
+Снимок очереди сохраняется при выходе, но при запуске пока **не
+восстанавливается**: это задача из [ROADMAP](ROADMAP.md#сейчас).
 
 ## Установка
 
@@ -38,13 +36,14 @@ PlayerService ── Queue ── PlayerStateMachine
 sudo apt install mpv
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -e .            # при желании: pip install -e '.[keyring]'
+pip install -e '.[desktop,local]'   # окно, трей, MPRIS, keyring и теги файлов
 neurowave doctor            # проверка окружения, без токенов
 neurowave login             # OAuth Device Flow в браузере
-neurowave wave              # «Моя волна», управление из терминала
+neurowave app               # окно
+neurowave wave              # «Моя волна» в терминале
 ```
 
-Окно, трей, MPRIS и локальные файлы — дополнительно `pip install -e '.[desktop,local]'`, запуск окна — `neurowave app`. Маскот DJ Franky 2.0 необязателен: `pip install -e '.[franky]'` и `python tools/build_franky.py` (нужен `g++`); режим «В ритм» читает отдельный поток mpv утилитами `pw-dump`/`pw-cat` из `pipewire-bin` или `parec` из `pulseaudio-utils`. Подробности — [DJ Franky 2.0](brand/FRANKY-ENGINE-2.md).
+Только терминальная часть: `pip install -e .`. Анимация DJ Franky 2.0 необязательна: `python tools/build_franky.py` (нужен `g++`); режим «В ритм» читает отдельный поток mpv утилитами `pw-dump`/`pw-cat` из `pipewire-bin` или `parec` из `pulseaudio-utils`. Подробности — [DJ Franky 2.0](brand/FRANKY-ENGINE-2.md).
 
 Токен хранится в системном keyring, если он доступен; иначе — в файле с
 правами `0600` в `~/.local/share/neurowave/token`. Токен не выводится в
@@ -105,7 +104,7 @@ neurowave wave              # «Моя волна», управление из �
 ## Провайдеры музыки
 
 Провайдер — это не «сервис вообще», а набор явных возможностей
-(`src/neurowave/providers`). Подключены два:
+(`src/neurowave/providers`). Подключены четыре:
 
 | Провайдер | Возможности | Вход | Кеш |
 |---|---|---|---|
@@ -341,7 +340,7 @@ SoundCloud — на фейковом транспорте: поиск, отбр�
    замеров: [SMOKE-SPRINT1.md](SMOKE-SPRINT1.md).
 2. ADR о выборе UI-основы: принят
    [ADR-0003](decisions/0003-ui-foundation.md) — PySide6/Qt Widgets, ядро в том
-   же процессе, мост `PlayerBridge`; критерий пересмотра — замер PSS на Mint.
+   же процессе; критерий пересмотра — замер PSS на Mint.
 3. MPRIS + трей: реализованы (`neurowave wave --mpris`, `neurowave tray`,
    мини-плеер и трей в окне); осталось проверить на живом рабочем столе Mint.
    Включать ли MPRIS в приложении по умолчанию — решает владелец.

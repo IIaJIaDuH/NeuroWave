@@ -10,10 +10,9 @@ Franky — необязательная визуальная функция. О�
 sudo apt install git python3-venv python3-dev build-essential mpv
 git clone https://github.com/IIaJIaDuH/NeuroWave.git
 cd NeuroWave
-git checkout front
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -e '.[franky]'
+python3 -m pip install -e '.[desktop,local]'
 python3 tools/build_franky.py
 neurowave app
 ```
@@ -22,10 +21,10 @@ neurowave app
 
 ```bash
 cd NeuroWave
-git switch front
-git pull --ff-only origin front
+git switch main
+git pull --ff-only origin main
 . .venv/bin/activate
-python3 -m pip install -e '.[franky]'
+python3 -m pip install -e '.[desktop,local]'
 python3 tools/build_franky.py
 neurowave app
 ```
@@ -108,6 +107,6 @@ bash tools/check_franky_audio.sh pipewire-pulse
 
 Живой анализ зависит от доступности отдельного потока mpv и утилит аудиосервера. HDMI и Bluetooth требуют отдельной проверки на физическом устройстве. Выберите выход в NeuroWave, включите **«В ритм»**, запустите музыку и проверьте, что анализ активен и полосы реагируют. Повторите для нужного выхода.
 
-Актуальные запуски [CI Franky на ветке front](https://github.com/IIaJIaDuH/NeuroWave/actions/workflows/franky.yml?query=branch%3Afront) используют виртуальные аудиовыходы. Они не проверяют физические HDMI и Bluetooth.
+Актуальные запуски [CI Franky](https://github.com/IIaJIaDuH/NeuroWave/actions/workflows/franky.yml) используют виртуальные аудиовыходы. Они не проверяют физические HDMI и Bluetooth.
 
 См. [руководство по ригу](../../assets/brand/franky/rig/README.md).

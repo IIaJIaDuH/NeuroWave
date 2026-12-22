@@ -6,7 +6,7 @@
 **Дата:** 2026-11-16.
 **Связано:** [ADR-0002](0002-python-core-prototype.md),
 [ADR-0003](0003-ui-foundation.md), [ADR-0004](0004-multi-provider.md),
-[замеры Sprint 0](../SPRINT0-MEASUREMENTS.md), [QA-прогон](../QA-RUN-2026-11-16.md).
+[замеры Sprint 0](../archive/SPRINT0-MEASUREMENTS.md), [QA-прогон](../archive/QA-RUN-2026-11-16.md).
 
 ## Контекст
 
@@ -15,7 +15,7 @@ Headless-ядро уже играет через отдельный процес
 нужен ответ, на чём строить необработанный звук (Pure) и DSP (Enhanced).
 
 Что измерено на целевой машине (Mint 22.3, Ryzen 7 5800X, PipeWire 1.0.5,
-Bose QC Ultra по SBC, HDMI Nvidia) — [SPRINT0-MEASUREMENTS.md](../SPRINT0-MEASUREMENTS.md):
+Bose QC Ultra по SBC, HDMI Nvidia) — [SPRINT0-MEASUREMENTS.md](../archive/SPRINT0-MEASUREMENTS.md):
 
 | Показатель | Значение |
 |---|---|
