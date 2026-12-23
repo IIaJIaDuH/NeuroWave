@@ -60,11 +60,11 @@ def test_schema_migration_is_idempotent(tmp_path):
 
 
 def test_corrupt_database_closes_connection(tmp_path, monkeypatch):
-    """Повреждённый файл ломает ещё и `PRAGMA` до миграции — соединение закрывается и тогда.
+    """Повреждённый файл откладывается, база пересоздаётся, соединение с битым закрыто.
 
     На Python 3.13 `sqlite3` предупреждает о незакрытой базе при сборке мусора,
-    и предупреждение падало на чужом тесте. Здесь сборка мусора не нужна: само
-    соединение после отказа конструктора обязано быть закрыто.
+    и предупреждение падало на чужом тесте. Здесь сборка мусора не нужна: первое
+    соединение обязано быть закрыто до откладывания файла.
     """
     path = tmp_path / "broken.db"
     path.write_bytes(b"this is not a sqlite database" * 100)
@@ -77,7 +77,11 @@ def test_corrupt_database_closes_connection(tmp_path, monkeypatch):
         return connection
 
     monkeypatch.setattr(sqlite3, "connect", spy)
-    with pytest.raises(sqlite3.DatabaseError):
-        Database(path)
+    db = Database(path)
+    try:
+        assert db.quarantined_path is not None
+        assert db.quarantined_path.exists()
+    finally:
+        db.close()
     with pytest.raises(sqlite3.ProgrammingError):
         opened[0].execute("SELECT 1")

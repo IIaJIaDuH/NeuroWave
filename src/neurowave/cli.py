@@ -13,9 +13,9 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import signal
 import sys
-from typing import Sequence
+from pathlib import Path
+from typing import Callable, Sequence
 
 from . import __version__
 from .cli_commands.account import _cmd_login as _cmd_login
@@ -39,6 +39,10 @@ from .cli_commands.doctor import _cmd_doctor as _cmd_doctor
 from .cli_commands.doctor import _probe_network as _probe_network
 from .cli_commands.doctor import _provider_dependency_checks as _provider_dependency_checks
 from .cli_commands.doctor import _version_pair as _version_pair
+from .cli_commands.lifecycle import install_excepthooks as _install_excepthooks
+from .cli_commands.lifecycle import install_signal_handlers as _install_signal_handlers
+from .cli_commands.lifecycle import log_hint as _log_hint
+from .cli_commands.lifecycle import maybe_show_gui_error as _maybe_show_gui_error
 
 # Реэкспорт: `build_parser` и `_add_playback_options` остаются доступны из
 # `neurowave.cli`, как и до выделения модуля.
@@ -81,43 +85,29 @@ log = logging.getLogger(__name__)
 
 
 # --- точка входа -------------------------------------------------------
-def _raise_interrupt(signum, frame):
-    """Завершение по SIGTERM/SIGHUP не должно оставлять mpv-сироту.
-
-    Сигнал превращается в KeyboardInterrupt, чтобы отработали finally
-    в сессии и backend.shutdown() закрыл mpv.
-    """
-    raise KeyboardInterrupt
-
-
-def _install_signal_handlers() -> None:
-    for name in ("SIGTERM", "SIGHUP"):
-        number = getattr(signal, name, None)
-        if number is None:
-            continue
-        try:
-            signal.signal(number, _raise_interrupt)
-        except (OSError, ValueError, RuntimeError):
-            pass
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.home:
         os.environ["NEUROWAVE_HOME"] = args.home
     _install_signal_handlers()
-    log_file = configure_logging(Paths.resolve().log_dir, verbose=args.verbose)
-    log.info(
-        "neurowave %s: команда %s, провайдер %s, журнал %s",
-        __version__,
-        args.command,
-        getattr(args, "provider", None) or "по настройкам",
-        log_file or "выключен",
-    )
+    log_file: Path | None = None
+    restore_hooks: Callable[[], None] | None = None
+    reporter: dict[str, bool] = {}
     try:
+        log_file = configure_logging(Paths.resolve().log_dir, verbose=args.verbose)
+        restore_hooks = _install_excepthooks(args.command, log_file, reporter)
+        log.info("neurowave %s: команда %s, провайдер %s, журнал %s", __version__,
+                 args.command, getattr(args, "provider", None) or "по настройкам",
+                 log_file or "выключен")
         code = _dispatch(args, parser)
         log.info("команда %s завершена с кодом %s", args.command, code)
+        if code != 0:
+            # Окно не открылось (нет Qt, трей недоступен): из ярлыка это
+            # выглядело как «нажал — и тишина».
+            log.warning("команда %s завершилась с кодом %s", args.command, code)
+            _maybe_show_gui_error(args.command, reporter=reporter, message=(
+                f"NeuroWave завершился с ошибкой (код {code}).\n\n{_log_hint(log_file)}"))
         return code
     except KeyboardInterrupt:
         log.info("команда %s остановлена пользователем", args.command)
@@ -126,13 +116,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     except NeuroWaveError as exc:
         log.warning("команда %s: %s: %s", args.command, type(exc).__name__, exc)
         print(f"Ошибка: {exc}", file=sys.stderr)
+        _maybe_show_gui_error(args.command, f"Ошибка: {exc}\n\n{_log_hint(log_file)}", reporter)
         return 2
-    except Exception:
-        # Непредвиденная ошибка всё равно выводится traceback'ом, но теперь
-        # остаётся и в журнале — по нему можно разобрать баг-репорт.
+    except Exception as exc:
+        # Фатальная ошибка: полный traceback — в журнал, человеку — понятное
+        # сообщение и, при запуске из ярлыка, окно. Код 1 — тот же, что давал
+        # интерпретатор на необработанном исключении.
+        if restore_hooks is None:
+            # Упали до настройки журнала: одна повторная попытка, чтобы
+            # traceback всё же попал в файл, а не только в stderr.
+            try:
+                log_file = configure_logging(Paths.resolve().log_dir, verbose=args.verbose)
+            except Exception:
+                log_file = None
         log.exception("необработанная ошибка в команде %s", args.command)
-        raise
+        message = (
+            f"NeuroWave завершился из-за внутренней ошибки: "
+            f"{type(exc).__name__}: {exc}. {_log_hint(log_file)}"
+        )
+        print(message, file=sys.stderr)
+        _maybe_show_gui_error(args.command, message, reporter)
+        return 1
     finally:
+        if restore_hooks is not None:
+            restore_hooks()
         close_logging()
 
 

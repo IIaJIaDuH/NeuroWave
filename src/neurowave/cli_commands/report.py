@@ -113,7 +113,7 @@ def _sound(settings: Settings) -> dict[str, Any]:
 def _queue(paths: Paths) -> dict[str, Any]:
     """Снимок очереди без адресов потока; для локальных треков — без путей к файлам."""
     try:
-        database = Database(paths.database_file)
+        database = Database(paths.database_file, recover_corrupt=False)
     except Exception as exc:  # noqa: BLE001 — повреждённая база не должна ломать отчёт
         return {"error": str(exc)}
     try:
