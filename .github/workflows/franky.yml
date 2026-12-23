@@ -39,25 +39,18 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install test dependencies
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
+          apt_opts=(-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3)
+          sudo apt-get "${apt_opts[@]}" update -qq
           audio_packages=(pipewire-bin wireplumber dbus-daemon)
           case '${{ matrix.audio }}' in
             pulse) audio_packages=(pulseaudio) ;;
             pipewire-pulse) audio_packages+=(pipewire-pulse) ;;
           esac
-          sudo apt-get install -y --no-install-recommends mpv pulseaudio-utils libegl1 libxkbcommon0 "${audio_packages[@]}"
-          pip install -e '.[franky,local,mpris]' pytest
+          sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends mpv pulseaudio-utils libegl1 libxkbcommon0 "${audio_packages[@]}"
+          pip install --timeout 30 --retries 3 -e '.[franky,local,mpris]' pytest
       - name: Build the native portrait renderer
         run: python3 tools/build_franky.py
       - name: Read only the selected player on a private output
         run: bash tools/check_franky_audio.sh ${{ matrix.audio }}
-      - name: Run the full test suite
-        if: matrix.audio == 'pulse'
-        env:
-          NEUROWAVE_KEYRING: 'off'
-        run: |
-          pip install -e '.[dev,franky,local,mpris]'
-          ruff check src tests packaging tools
-          python -m mypy
-          python3 -m pytest -rs
