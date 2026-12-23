@@ -1,7 +1,7 @@
 name: Franky audio
 on:
   push:
-    branches: [front]
+    branches: [main]
     paths:
       - 'src/neurowave/franky/**'
       - 'src/neurowave/ui/franky/**'
