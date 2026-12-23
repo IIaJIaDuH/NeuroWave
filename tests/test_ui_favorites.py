@@ -933,5 +933,7 @@ def test_data_layer_has_no_qt_imports() -> None:
 
 def test_cli_snapshot_untouched_and_ci_runs_new_tests() -> None:
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
-    assert "tests/test_ui_favorites.py" in workflow
-    assert "tests/test_ui_likes_model.py" in workflow
+    # Qt-джоба гоняет полный набор, а не ручной список файлов: список отставал
+    # от новых оконных тестов, и часть из них в CI просто не запускалась.
+    assert "Qt window (offscreen, full suite)" in workflow
+    assert 'python -m pytest -q -m "not stress"' in workflow
