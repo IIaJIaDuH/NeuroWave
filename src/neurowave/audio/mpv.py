@@ -44,6 +44,15 @@ ORPHAN_PROBE_TIMEOUT = 0.5
 ORPHAN_QUIT_TIMEOUT = 1.0
 
 
+class _MpvGone(PlayerError):
+    """Соединения с mpv уже нет: процесс мёртв, а не завис.
+
+    Отдельный тип нужен чтению свойств: опрос позиции после падения
+    возвращает None, а таймаут зависшего mpv обязан пробрасываться
+    вызывающему как обычная PlayerError.
+    """
+
+
 def _private_dir(path: Path) -> bool:
     """Каталог наш, не симлинк и закрыт для группы и остальных."""
     try:
@@ -771,10 +780,19 @@ class MpvBackend:
     def _get_property(self, name: str) -> Any:
         # Чтение не запускает mpv: опрос позиции из окна или MPRIS до первого
         # трека не должен поднимать процесс.
-        if not self.is_running:
+        # После падения сокет закрывает читатель раньше, чем poll() увидит
+        # смерть процесса: в это окно чтение обязано вернуть None, а не
+        # бросать PlayerError в опрос позиции.
+        if not self.is_running or self._socket is None:
             return None
         # Отсутствующее свойство — штатная ситуация (например time-pos в idle).
-        reply = self._command("get_property", name, optional=True)
+        try:
+            reply = self._command("get_property", name, optional=True)
+        except _MpvGone:
+            # Сокет закрылся между проверкой и отправкой — mpv уже мёртв.
+            # Таймаут зависшего процесса сюда не попадает и пробрасывается
+            # вызывающему обычной PlayerError.
+            return None
         if not reply or reply.get("error") != "success":
             return None
         return reply.get("data")
@@ -782,7 +800,7 @@ class MpvBackend:
     def _command(self, *args: Any, optional: bool = False) -> dict[str, Any] | None:
         # Команды не запускают mpv неявно: процесс поднимает только load().
         if self._socket is None:
-            raise PlayerError("mpv не запущен: сначала нужно загрузить трек")
+            raise _MpvGone("mpv не запущен: сначала нужно загрузить трек")
         request_id = self._send({"command": list(args)})
         event, box = self._pending[request_id]
         if not event.wait(COMMAND_TIMEOUT):
@@ -856,13 +874,16 @@ class MpvBackend:
             payload = dict(payload, request_id=request_id)
             if payload.get("command") != ["quit"]:
                 self._pending[request_id] = (threading.Event(), {})
-            assert self._socket is not None
+            sock = self._socket
+            if sock is None:
+                self._pending.pop(request_id, None)
+                raise _MpvGone("mpv не запущен: сначала нужно загрузить трек")
             data = (json.dumps(payload) + "\n").encode("utf-8")
             try:
-                self._socket.sendall(data)
+                sock.sendall(data)
             except OSError as exc:
                 self._pending.pop(request_id, None)
-                raise PlayerError(f"Связь с mpv потеряна: {exc}") from exc
+                raise _MpvGone(f"Связь с mpv потеряна: {exc}") from exc
         return request_id
 
     def _read_loop(self, sock: socket.socket | None = None) -> None:

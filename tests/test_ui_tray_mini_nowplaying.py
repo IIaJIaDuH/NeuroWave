@@ -1116,10 +1116,13 @@ def test_franky_checkbox_draws_checkmark_and_disabled_state(make) -> None:
     colors = [checked.pixelColor(int(x * scale), int(y * scale)) for x in range(3, 13) for y in range(3, 13)]
     assert any(c.green() > 220 and c.red() > 140 and c.blue() < 130 for c in colors)
     assert any(c.red() < 80 and c.green() < 100 and c.blue() < 80 for c in colors)
-    check.setEnabled(False)
-    # Без processEvents: снимок состояния панели (_sync_motion) вернёт auto
-    # в enabled, и гонка с таймером сделает картинки одинаковыми. grab()
-    # перерисовывает виджет синхронно, очередь событий ему не нужна.
+    # Disabled — только через настоящий путь панели: «Меньше движения»
+    # выключает auto в _sync_motion. Ручной setEnabled(False) панель
+    # возвращает обратно при ближайшем снимке состояния, и тест зависел
+    # от того, успеет ли таймер/снимок между setEnabled и grab().
+    window._nowplaying.franky.reduce.setChecked(True)
+    _process()
+    assert not check.isEnabled()
     disabled = check.grab().toImage()
     assert disabled != checked
 
