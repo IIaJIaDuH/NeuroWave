@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -106,6 +107,13 @@ def _context(args: argparse.Namespace) -> Context:
         settings = ConfigStore(paths).load()
         db = Database(paths.database_file)
         stack.callback(db.close)
+        if db.quarantined_path is not None:
+            print(
+                "База данных повреждена и отложена в "
+                f"{db.quarantined_path} (файл не удалён). Создана новая база: "
+                "история и лайки в ней пусты. Вход доступен: neurowave login",
+                file=sys.stderr,
+            )
         cache = MediaCache(
             paths.cache_dir / "media",
             quota_bytes=settings.cache_quota_bytes,

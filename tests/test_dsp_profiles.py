@@ -159,7 +159,12 @@ def test_graph_order_is_preamp_bands_limiter() -> None:
 
 
 def test_graph_without_limiter_is_possible_for_experiments() -> None:
-    graph = build_filter_graph(BUILTIN_PROFILES["bluetooth"], include_limiter=False)
+    # Только без усиления: при положительном gain лимитер принудительный
+    # (см. test_audit_week2_mpv_cli.py), поэтому не bluetooth с его полосами.
+    calm = AudioProfile(
+        id="calm", name="Тихо", preamp_db=-2.0, limiter=Limiter(enabled=True)
+    )
+    graph = build_filter_graph(calm, include_limiter=False)
     assert graph is not None and "alimiter" not in graph
     assert graph_supports_limiter(graph) is False
 

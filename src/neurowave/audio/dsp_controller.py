@@ -101,6 +101,10 @@ class DspController:
         self._verified = False  # граф сверен с фактическим ответом mpv
         self._last_enhanced: str = DEFAULT_PROFILE_ID
         self._last_attempt: tuple[str | None, str | None] = (None, None)
+        # Что пользователь выбрал последним (включая предпросмотр черновика,
+        # которого нет в настройках) и что надо вернуть после падения mpv.
+        self._desired_profile: AudioProfile | None = None
+        self._restore_profile: AudioProfile | None = None
         self.last_error: str | None = None
         self.status = DspStatus()
 
@@ -114,11 +118,30 @@ class DspController:
         return self._verified
 
     def invalidate(self) -> None:
-        """Забыть подтверждение: mpv перезапущен и фильтров в нём нет."""
+        """Забыть подтверждение: mpv перезапущен и фильтров в нём нет.
+
+        Статус честно становится «не подтверждён», а не остаётся «применён»
+        при пустой цепи: иначе ``sync()`` видел бы прежний граф и не применял
+        профиль заново, и «ночь» с её −6 дБ терялась молча. Сам выбор при
+        этом не теряется: следующий ``sync()`` применит его в новом mpv.
+        """
         self._verified = False
-        self._last_attempt = (None, None)
-        self.status = DspStatus()
+        self._confirmed = False
+        self._profile = None
         self._graph = None
+        self._last_attempt = (None, None)
+        self._restore_profile = self._desired_profile
+        chosen = self._desired_profile
+        if chosen is None and self.settings is not None:
+            chosen = self.registry.get(self.settings.dsp_profile) or resolve_profile(
+                self.settings.dsp_profile
+            )
+        self.status = DspStatus(
+            profile=chosen,
+            mode=chosen.mode if chosen else DspMode.PURE,
+            graph=None,
+            confirmed=False,
+        )
 
     def preselect(self, profile: AudioProfile, mode: DspMode | None = None) -> DspStatus:
         """Запомнить выбор, пока mpv не запущен: без IPC и без событий.
@@ -126,6 +149,8 @@ class DspController:
         Интерфейс сразу видит выбранный профиль; применится он при старте
         трека через ``sync()``.
         """
+        self._desired_profile = profile
+        self._restore_profile = None  # новый выбор важнее восстановления
         self.status = DspStatus(
             profile=profile,
             mode=mode if mode is not None else profile.mode,
@@ -139,6 +164,8 @@ class DspController:
         """Применить профиль; при отказе — откат, а не ложный успех."""
         if isinstance(profile, str):
             profile = self.registry.get(profile) or get_profile(profile)
+        self._desired_profile = profile
+        self._restore_profile = None
         previous, previous_graph = self._profile, self._graph
         try:
             graph = self._push(profile)
@@ -190,6 +217,12 @@ class DspController:
 
     def sync(self) -> DspStatus:
         """Привести mpv к сохранённому профилю. Повторный вызов не шлёт IPC."""
+        if self._restore_profile is not None:
+            # mpv падал: вернуть именно тот профиль, что стоял до падения,
+            # включая предпросмотр, которого нет в настройках. Одна попытка:
+            # отказ честно уйдёт в fallback-статус, а не в цикл на каждом треке.
+            restore, self._restore_profile = self._restore_profile, None
+            return self.apply(restore, persist=False)
         wanted = self.settings.dsp_profile if self.settings is not None else DEFAULT_PROFILE_ID
         profile = self.registry.get(wanted) or resolve_profile(wanted)
         desired = None if profile.mode is DspMode.PURE else build_filter_graph(profile)

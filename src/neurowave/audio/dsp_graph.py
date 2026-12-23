@@ -53,14 +53,19 @@ def limiter_filter(limiter: Limiter) -> str:
 
 
 def filter_chain(profile: AudioProfile, *, include_limiter: bool = True) -> tuple[str, ...]:
-    """Список фильтров по порядку; пустой кортеж — обрабатывать нечего."""
+    """Список фильтров по порядку; пустой кортеж — обрабатывать нечего.
+
+    ``include_limiter=False`` — эксперимент без защиты, но только без
+    усиления: при положительном preamp или полосе лимитер ставится
+    принудительно, обойти его этим флагом нельзя.
+    """
     if profile.mode is DspMode.PURE:
         return ()
     filters: list[str] = []
     if profile.preamp_db != 0.0:
         filters.append(f"volume=volume={_num(profile.preamp_db)}dB:precision=float")
     filters.extend(band_filter(band) for band in profile.bands)
-    if include_limiter and profile.limiter.enabled:
+    if profile.has_gain() or (include_limiter and profile.limiter.enabled):
         filters.append(limiter_filter(profile.limiter))
     return tuple(filters)
 

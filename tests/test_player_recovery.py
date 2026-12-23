@@ -430,19 +430,25 @@ def test_wave_feedback_reports_skip_for_broken_track(adapter, backend):
 
 
 def test_broken_cached_file_is_dropped(adapter, backend, tmp_path):
+    """Битый файл кеша удаляется, когда звуковой выход доказанно работает.
+
+    Без этого доказательства (нет звукового сервера) исправный файл не
+    трогаем: см. tests/test_audit_week2_player.py.
+    """
     from neurowave.storage.cache import MediaCache
 
     cache = MediaCache(tmp_path / "cache", quota_bytes=10**6)
-    first = make_track(1)
-    cache.put_bytes(first.key, b"broken-audio")
+    second = make_track(2)
+    cache.put_bytes(second.key, b"broken-audio")
     player = PlayerService(
         adapter=adapter, backend=backend, cache=cache, settings=Settings(), prefetch=False
     )
     try:
-        player.play_tracks([first, make_track(2)])
+        player.play_tracks([make_track(1), second])
+        backend.finish()  # первый трек доиграл: выход исправен
         assert backend.loaded_url.endswith(".cache")
         player._handle_end("error")
-        assert cache.get(first.key) is None
+        assert cache.get(second.key) is None
     finally:
         player.close()
 

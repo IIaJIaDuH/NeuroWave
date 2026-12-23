@@ -150,6 +150,14 @@ class PlayerService:
         self._load_token: Any = None
         self._closed = False
         self._started_at: float | None = None
+        # Повтор после падения mpv: один раз тот же трек с той же позиции.
+        # Флаг сбрасывается обычным стартом трека, а не повторным.
+        self._crash_retried = False
+        self._crash_resume_ms = 0
+        # Доказан ли звуковой выход в этой сессии (трек доиграл или реально
+        # играл): без этого ошибка открытия не доказывает, что файл кеша
+        # битый, — мог отсутствовать звуковой сервер.
+        self._output_proven = False
         self._boost_notice_shown = False
         backend.on_end = self._handle_end
         self.profiles = ProfileRegistry.from_settings(self.settings)
@@ -337,9 +345,24 @@ class PlayerService:
         if self.state.status in (PlayerStatus.PLAYING, PlayerStatus.BUFFERING):
             return self.current_track
         if self.state.status is PlayerStatus.PAUSED:
-            self.backend.play()
-            self.state.transition(PlayerStatus.PLAYING)
-            self._emit(Resumed(track=self.current_track))
+            if getattr(self.backend, "is_running", True):
+                self.backend.play()
+                self.state.transition(PlayerStatus.PLAYING)
+                self._emit(Resumed(track=self.current_track))
+                return self.current_track
+            # mpv умер на паузе, а событие падения уже обработано или
+            # потеряно: продолжать некому, трек запускается заново с
+            # последней известной позиции, а не ошибкой по кругу.
+            self.dsp.invalidate()
+            self._failures = 0
+            position = self._position_snapshot()
+            failure = None
+            try:
+                self._start_current(resume_ms=position)
+            except NeuroWaveError as exc:
+                failure = exc if not self._handle_failure(exc) else None
+            if failure is not None:
+                raise type(failure)("Не удалось запустить ни один трек") from failure
             return self.current_track
         if not self.queue.items:
             raise PlayerError("Очередь пуста — сначала выберите трек")
@@ -445,12 +468,21 @@ class PlayerService:
 
     @serialized
     def stop(self) -> None:
-        self.backend.stop()
-        self._prefetcher.cancel()
-        self.state.clear_overlay()
-        if self.state.status is not PlayerStatus.STOPPED:
-            self.state.transition(PlayerStatus.STOPPED)
-        self._emit(Stopped(track=self.current_track))
+        try:
+            self.backend.stop()
+        finally:
+            # Зависший mpv убит по таймауту внутри stop: ошибка уйдёт
+            # вызывающему, но состояние обязано стать «остановлен», а не
+            # остаться в загрузке или воспроизведении мёртвого процесса.
+            self._prefetcher.cancel()
+            self.state.clear_overlay()
+            if self.state.status is not PlayerStatus.STOPPED and self.state.can_transition(
+                PlayerStatus.STOPPED
+            ):
+                self.state.transition(PlayerStatus.STOPPED)
+            if not getattr(self.backend, "is_running", True):
+                self.dsp.invalidate()
+            self._emit(Stopped(track=self.current_track))
 
     def available_profiles(self) -> list[AudioProfile]:
         return self.profiles.all()
@@ -581,30 +613,46 @@ class PlayerService:
                 return None if self._handle_failure(exc) else exc
             return None
 
-    def _start_current(self) -> None:
+    def _start_current(
+        self, *, resume_ms: int = 0, crash_retry: bool = False, paused: bool = False
+    ) -> None:
         track = self.queue.current
         if track is None:
             raise PlayerError("Очередь пуста")
         if not track.available:
             raise TrackUnavailable(f"Трек «{track.title}» недоступен")
+        if not crash_retry:
+            # Обычный старт — новый трек или действие пользователя: бюджет
+            # одного повтора после падения mpv считается заново.
+            self._crash_retried = False
+            self._crash_resume_ms = 0
         self.state.transition(PlayerStatus.BUFFERING)
         self._current_quality = None
         url, from_cache = self._resolve_url(track)
         self._current_from_cache = from_cache
         quality = self._current_quality  # снимок: диспетчер может уже уйти вперёд
-        self._load_token = self.backend.load(url)
+        self._load_token = (
+            self.backend.load(url, resume_ms) if resume_ms > 0 else self.backend.load(url)
+        )
         self.backend.set_volume(self._apply_volume_policy())
         # Фильтры и выход живут в mpv между треками, поэтому обычно no-op.
+        # После падения mpv dsp.invalidate() уже сбросил подтверждение, и
+        # sync() здесь применяет профиль заново в новом процессе.
         self.dsp.sync()
         self._outputs.sync()
         self.backend.play()
         self.state.transition(PlayerStatus.PLAYING)
+        if paused:
+            # Падение на паузе не должно превращаться в громкий рестарт.
+            self.backend.pause()
+            self.state.transition(PlayerStatus.PAUSED)
         self.state.clear_overlay(Overlay.TRACK_UNAVAILABLE)
         # Счётчик отказов здесь не сбрасывается: mpv принимает loadfile сразу,
         # а битая ссылка проявляется позже событием end-file/error (R-03).
         # Трек считается рабочим, когда доиграл или играл достаточно долго.
         self._started_at = time.monotonic()
-        if self.store is not None:
+        if self.store is not None and not crash_retry:
+            # Повтор после падения — то же прослушивание, не новая запись.
             self._current_history_id = self.store.record_play(track)
         log.info(
             "играет %s%s%s",
@@ -612,11 +660,15 @@ class PlayerService:
             f" [{quality.label()}]" if quality else "",
             " (кеш)" if from_cache else "",
         )
-        self._send_feedback("started")
+        if not crash_retry:
+            self._send_feedback("started")
         self._emit(TrackStarted(track=track, quality=quality, from_cache=from_cache))
-        # Музыка уже играет: сетевой запрос волны не задерживает старт трека.
-        self._refill_wave()
-        self._prefetch_next()
+        if paused:
+            self._emit(Paused(track=track))
+        if not crash_retry:
+            # Музыка уже играет: сетевой запрос волны не задерживает старт трека.
+            self._refill_wave()
+            self._prefetch_next()
 
     def _resolve_url(self, track: Track) -> tuple[str, bool]:
         if self.cache is not None and self._cache_allowed(track):
@@ -696,6 +748,10 @@ class PlayerService:
         приходят и стартовые отказы, и автопереходы — отдельной ветки логики
         для первого трека нет.
         """
+        if not getattr(self.backend, "is_running", True):
+            # mpv мёртв (падение или таймаут): фильтров в следующем процессе
+            # нет, и статус DSP не должен оставаться «применён».
+            self.dsp.invalidate()
         self._failures += 1
         log.warning(
             "отказ %s/%s: %s: %s",
@@ -718,19 +774,32 @@ class PlayerService:
 
     def _finish(self) -> None:
         log.info("очередь завершена")
-        self.backend.stop()
-        self._current_quality = None
-        if self.state.status is not PlayerStatus.STOPPED:
-            self.state.transition(PlayerStatus.STOPPED)
-        self._emit(QueueFinished(track=self.queue.current))
+        try:
+            self.backend.stop()
+        except NeuroWaveError as exc:
+            # Зависший mpv уже убит по таймауту внутри stop. Очередь всё
+            # равно завершена: состояние не застревает в загрузке.
+            log.warning("остановка аудиовыхода не удалась: %s", exc)
+        finally:
+            self._current_quality = None
+            if self.state.status is not PlayerStatus.STOPPED and self.state.can_transition(
+                PlayerStatus.STOPPED
+            ):
+                self.state.transition(PlayerStatus.STOPPED)
+            if not getattr(self.backend, "is_running", True):
+                self.dsp.invalidate()
+            self._emit(QueueFinished(track=self.queue.current))
 
     def _handle_end(self, reason: str = "eof", token: Any = None) -> None:
         """Конец текущего файла по данным аудиовыхода.
 
         ``eof`` — трек доиграл. ``error`` (mpv не смог открыть или дочитать
-        поток) и ``crash`` (процесс mpv упал) — это отказы: они считаются
-        так же, как отказ запуска, и при ``MAX_CONSECUTIVE_FAILURES`` подряд
-        очередь останавливается, а не крутится бесконечно (R-03, R-04).
+        поток) — отказ трека и считается так же, как отказ запуска.
+        ``crash`` (процесс mpv упал или убит по таймауту) — не отказ трека:
+        тот же трек один раз возвращается с той же позиции в новом mpv, с
+        заново применённым профилем звука. Повторное падение подряд уже
+        считается отказом, и при ``MAX_CONSECUTIVE_FAILURES`` очередь
+        останавливается, а не крутится бесконечно (R-03, R-04).
 
         ``token`` — идентификатор загрузки, к которой относится событие. Если
         пользователь успел переключить трек, событие устарело и очередь не
@@ -745,22 +814,69 @@ class PlayerService:
                 return
             if reason == "eof":
                 self._failures = 0
+                self._output_proven = True
                 self._mark_finished()
                 self.next_track(automatic=True)
                 return
             track = self.queue.current
-            if self._played_enough():
+            position = self._position_snapshot()
+            played_enough = position >= PLAYED_ENOUGH_SECONDS * 1000
+            if played_enough:
                 self._failures = 0
-            if self._current_from_cache and track is not None and self.cache is not None:
-                # Испорченный файл кеша не должен ломать трек при следующем запуске.
-                self.cache.discard(track.key)
-            self._send_feedback("skip")
+                self._output_proven = True
             title = track.title if track is not None else "трек"
             if reason == "crash":
-                error: NeuroWaveError = PlayerError(f"Аудиовыход mpv завершился во время «{title}»")
-            else:
-                error = TrackUnavailable(f"Не удалось воспроизвести «{title}»: поток недоступен")
-            self._handle_failure(error)
+                # Фильтров в новом mpv нет: честно сбросить подтверждение,
+                # sync() при повторном старте применит профиль заново.
+                self.dsp.invalidate()
+                error = PlayerError(f"Аудиовыход mpv завершился во время «{title}»")
+                if self._crash_retried and position >= self._crash_resume_ms + (
+                    PLAYED_ENOUGH_SECONDS * 1000
+                ):
+                    # После повтора трек реально играл: это новое падение,
+                    # а не тот же бесконечный цикл.
+                    self._crash_retried = False
+                if not self._crash_retried and track is not None:
+                    self._crash_retried = True
+                    self._crash_resume_ms = position
+                    self._failures += 1
+                    log.warning(
+                        "mpv упал во время «%s», повторяю трек с %s мс",
+                        title,
+                        position,
+                    )
+                    self._emit(PlaybackError(error=str(error)))
+                    self.state.set_overlay(Overlay.TRACK_UNAVAILABLE, str(error))
+                    try:
+                        self._start_current(
+                            resume_ms=position,
+                            crash_retry=True,
+                            paused=self.state.status is PlayerStatus.PAUSED,
+                        )
+                    except NeuroWaveError as exc:
+                        # Повтор не запустился (нет звукового сервера и т.п.):
+                        # дальше обычная логика отказов, без пропуска кеша.
+                        self._handle_failure(exc)
+                    return
+                self._send_feedback("skip")
+                self._handle_failure(error)
+                return
+            if (
+                self._current_from_cache
+                and track is not None
+                and self.cache is not None
+                and self._output_proven
+                and not played_enough
+            ):
+                # Файл кеша удаляется, только когда виноват именно он: выход
+                # доказанно работает, а файл не открывается. Без звукового
+                # сервера или после реального прослушивания исправный файл
+                # не трогаем.
+                self.cache.discard(track.key)
+            self._send_feedback("skip")
+            self._handle_failure(
+                TrackUnavailable(f"Не удалось воспроизвести «{title}»: поток недоступен")
+            )
 
     def _mark_finished(self) -> None:
         """Отметить в истории, что трек дослушан (поле history.finished)."""
@@ -774,13 +890,25 @@ class PlayerService:
         except Exception:
             log.debug("история: отметка «дослушан» не записана", exc_info=True)
 
-    def _played_enough(self) -> bool:
-        """Играл ли трек реально, по позиции, а не по времени с запуска."""
+    def _position_snapshot(self) -> int:
+        """Позиция трека, включая случай мёртвого mpv.
+
+        Упавший процесс на опрос не отвечает, поэтому берётся максимум из
+        живого опроса и последней известной бэкенду позиции.
+        """
+        position = 0
         try:
             position = int(self.backend.position_ms())
         except Exception:
-            return False
-        return position >= PLAYED_ENOUGH_SECONDS * 1000
+            log.debug("позиция не прочитана", exc_info=True)
+        last = getattr(self.backend, "last_position_ms", None)
+        if isinstance(last, (int, float)) and not isinstance(last, bool):
+            position = max(position, int(last))
+        return max(0, position)
+
+    def _played_enough(self) -> bool:
+        """Играл ли трек реально, по позиции, а не по времени с запуска."""
+        return self._position_snapshot() >= PLAYED_ENOUGH_SECONDS * 1000
 
     def _current_id(self) -> str | None:
         """С ``router`` — квалифицированный ключ, иначе сырой id адаптера."""

@@ -216,6 +216,17 @@ class AudioProfile:
         freqs = [round(band.frequency_hz, 3) for band in bands]
         if len(set(freqs)) != len(freqs):
             raise DspError("Частоты полос не должны повторяться")
+        if self.mode is DspMode.ENHANCED and self.has_gain() and not self.limiter.enabled:
+            # Усиление без лимитера — клиппинг: preamp до +12 дБ и полосы до
+            # +24 дБ легко уводят сигнал за 0 dBFS. Лимитер включается
+            # принудительно (параметры потолка сохраняются), в том числе для
+            # старых сохранённых профилей при чтении. В PURE усиления нет:
+            # фильтры сняты целиком.
+            object.__setattr__(self, "limiter", replace(self.limiter, enabled=True))
+
+    def has_gain(self) -> bool:
+        """Есть ли усиление: положительный preamp или хоть одна полоса вверх."""
+        return self.preamp_db > 0.0 or any(band.gain_db > 0.0 for band in self.bands)
 
     # --- сериализация -------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
