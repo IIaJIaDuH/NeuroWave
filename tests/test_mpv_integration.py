@@ -552,7 +552,11 @@ def test_broken_files_stop_queue_with_real_mpv(tmp_path: Path) -> None:
 
 
 def test_player_recovers_after_mpv_crash_with_real_mpv(tmp_path: Path) -> None:
-    """R-04: убитый mpv не оставляет плеер в «играет» — следующий трек на новом mpv."""
+    """R-04: убитый mpv не оставляет плеер в «играет» без звука.
+
+    Падение процесса — не отказ трека: неделя 2 аудита возвращает тот же
+    трек один раз с той же позиции в новом mpv, а не пропускает его.
+    """
     first = make_wav(tmp_path / "a-first.wav", seconds=8, freq=440)
     second = make_wav(tmp_path / "b-second.wav", seconds=8, freq=523)
     played: list[str] = []
@@ -571,11 +575,21 @@ def test_player_recovers_after_mpv_crash_with_real_mpv(tmp_path: Path) -> None:
     )
     try:
         player.play_tracks(LocalFilesAdapter([first, second]).wave_tracks())
-        assert wait_until(lambda: bridge.position_ms() > 200, timeout=8.0)
+        assert wait_until(lambda: bridge.position_ms() > 4000, timeout=8.0)
+        position_before_crash = bridge.position_ms()
         bridge._process.kill()
 
-        assert wait_until(lambda: played == ["a-first.wav", "b-second.wav"], timeout=8.0)
+        assert wait_until(
+            lambda: played == ["a-first.wav", "a-first.wav"], timeout=8.0
+        ), f"тот же трек не вернулся после падения mpv, играли: {played}"
         assert player.state.status is PlayerStatus.PLAYING
-        assert wait_until(lambda: bridge.position_ms() > 200, timeout=8.0)
+        assert player.current_track is not None
+        assert player.current_track.id == "a-first.wav"
+        # Позиция продолжена с места падения, а не начата сначала: за 2,5 с
+        # после события повтора трек с нуля не успел бы дойти до прежних 4 с.
+        assert wait_until(
+            lambda: bridge.position_ms() >= position_before_crash - 200,
+            timeout=2.5,
+        )
     finally:
         player.close()
