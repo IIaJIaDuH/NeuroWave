@@ -74,8 +74,11 @@ jobs:
 
   # Окно проверяется в offscreen-режиме: без X/Wayland, но с настоящими
   # виджетами и настоящим Qt.
+  # Полный прогон, а не ручной список файлов: список отставал, и часть
+  # оконных тестов на main не запускалась. Модуль анимации Франки собран,
+  # mpv настоящий (звук в --ao=null).
   qt:
-    name: Qt window (offscreen)
+    name: Qt window (offscreen, full suite)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,29 +92,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libegl1 libxkbcommon0
-          pip install -e '.[dev,local,mpris,ui]'
+          sudo apt-get install -y --no-install-recommends libegl1 libxkbcommon0 mpv
+          pip install -e '.[dev,local,mpris,ui,franky]'
+          python tools/build_franky.py
 
-      - name: Smoke-тест окна
+      - name: Полный прогон с окном
         env:
           NEUROWAVE_KEYRING: "off"
           QT_QPA_PLATFORM: "offscreen"
-        run: >
-          python -m pytest -q
-          tests/test_ui_qt.py
-          tests/test_ui_unknown_duration.py
-          tests/test_ui_command_errors.py
-          tests/test_ui_shell.py
-          tests/test_ui_wiring.py
-          tests/test_ui_music_pages.py
-          tests/test_ui_likes_model.py
-          tests/test_ui_favorites.py
-          tests/test_ui_theme.py
-          tests/test_ui_preferences.py
-          tests/test_ui_soundlab_page.py
-          tests/test_ui_tray_mini_nowplaying.py
-          tests/test_ui_settings_page.py
-          tests/test_ui_covers_qt.py
+        run: python -m pytest -q -m "not stress"
 
   # Слой mpv проверяется настоящим mpv, а не двойником: звук уходит в
   # --ao=null, поэтому звуковая карта не нужна.
