@@ -86,8 +86,10 @@ class QueueView:
 
 
 MAX_CONSECUTIVE_FAILURES = 2
-#: Трек, проигравший дольше этого, считается рабочим: его поздний обрыв
-#: (сеть, CDN) начинает новый счёт отказов, а не продолжает старый.
+#: Трек, реально проигравший дольше этого (по позиции, а не по времени
+#: с запуска), считается рабочим: его поздний обрыв (сеть, CDN) начинает
+#: новый счёт отказов. Время с запуска не годится: зависший сервер долго
+#: открывает поток, и ошибка приходит поздно при нулевой позиции.
 PLAYED_ENOUGH_SECONDS = 10.0
 
 
@@ -324,17 +326,43 @@ class PlayerService:
 
     # --- управление ---------------------------------------------------
     @serialized
+    def play_current(self) -> Track | None:
+        """Продолжить с текущего трека, не теряя очередь.
+
+        Одна команда для окна, трея и системной панели (MPRIS): после Stop
+        и на первом запуске Play запускает текущий трек очереди, а не
+        ошибку и не очередь из одного трека. Пустая очередь — понятная
+        ошибка, состояние при этом не меняется.
+        """
+        if self.state.status in (PlayerStatus.PLAYING, PlayerStatus.BUFFERING):
+            return self.current_track
+        if self.state.status is PlayerStatus.PAUSED:
+            self.backend.play()
+            self.state.transition(PlayerStatus.PLAYING)
+            self._emit(Resumed(track=self.current_track))
+            return self.current_track
+        if not self.queue.items:
+            raise PlayerError("Очередь пуста — сначала выберите трек")
+        if self.queue.current is None:
+            self.queue.jump(0)
+        if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
+            self.state.transition(PlayerStatus.READY)
+        self._failures = 0  # действие пользователя — новый счёт отказов
+        failure = self._play_current_or_skip()
+        if failure is not None:
+            raise type(failure)("Не удалось запустить ни один трек") from failure
+        return self.current_track
+
+    @serialized
     def toggle_pause(self) -> PlayerStatus:
         if self.state.status is PlayerStatus.PLAYING:
             self.backend.pause()
             self.state.transition(PlayerStatus.PAUSED)
             self._emit(Paused(track=self.current_track))
-        elif self.state.status is PlayerStatus.PAUSED:
-            self.backend.play()
-            self.state.transition(PlayerStatus.PLAYING)
-            self._emit(Resumed(track=self.current_track))
         else:
-            raise PlayerError(f"Пауза недоступна в состоянии {self.state.status.value}")
+            # Пауза, Stop и первый запуск: главная кнопка продолжает с
+            # текущего трека, а не выдаёт «Пауза недоступна».
+            self.play_current()
         return self.state.status
 
     @serialized
@@ -747,9 +775,12 @@ class PlayerService:
             log.debug("история: отметка «дослушан» не записана", exc_info=True)
 
     def _played_enough(self) -> bool:
-        if self._started_at is None:
+        """Играл ли трек реально, по позиции, а не по времени с запуска."""
+        try:
+            position = int(self.backend.position_ms())
+        except Exception:
             return False
-        return time.monotonic() - self._started_at >= PLAYED_ENOUGH_SECONDS
+        return position >= PLAYED_ENOUGH_SECONDS * 1000
 
     def _current_id(self) -> str | None:
         """С ``router`` — квалифицированный ключ, иначе сырой id адаптера."""

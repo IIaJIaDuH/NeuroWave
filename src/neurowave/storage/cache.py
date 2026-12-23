@@ -436,7 +436,14 @@ def download_to_cache(
             try:
                 with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
                     declared = response.headers.get("Content-Length") if response.headers else None
-                    if declared and declared.isdigit() and int(declared) > limit:
+                    # Без объявленного размера полноту не проверить: такой
+                    # ответ в кеш не кладём, трек сыграет напрямую из сети.
+                    if not declared or not declared.isdigit():
+                        raise CacheError(
+                            "Сервер не объявил размер трека, в кеш не сохраняем"
+                        )
+                    expected = int(declared)
+                    if expected > limit:
                         raise CacheError("Ответ больше разрешённого размера трека в кеше")
                     written = 0
                     while True:
@@ -449,6 +456,11 @@ def download_to_cache(
                             raise CacheError("Ответ больше разрешённого размера трека в кеше")
                         handle.write(chunk)
                     _raise_if_cancelled(cancel)
+                    if written != expected:
+                        # Обрыв сети: недокачанный файл не целый трек.
+                        raise CacheError(
+                            f"Загрузка оборвалась: получено {written} из {expected} байт"
+                        )
             except OSError as exc:
                 raise CacheError(f"Не удалось загрузить трек в кеш: {exc}") from exc
             handle.flush()

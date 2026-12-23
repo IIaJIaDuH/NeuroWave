@@ -23,6 +23,9 @@ FRAME_LENGTH = SIZE * SIZE * 3
 # it (per-user pipe budget exhausted). A pose sent behind it would start the
 # request watchdog before the renderer can answer.
 STALL_TIMEOUT = 15.0
+# 15 кадров в секунду: рендер кадра дорог, 30 кадров съедали заметную
+# долю ядра при открытом разделе Франки (аудит 22.12.2026).
+FRAME_INTERVAL_MS = 67
 
 
 class Portrait(QWidget):
@@ -178,7 +181,7 @@ class FrankyPanel(QWidget):
         self.engine = FrankyEngine(monotonic(), automatic=prefs.franky_auto, reduced=prefs.franky_reduced)
         self.engine.configure(monotonic(), visible=False)
         self._timer = QTimer(self)
-        self._timer.setInterval(33)
+        self._timer.setInterval(FRAME_INTERVAL_MS)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self.advance)
         box = QVBoxLayout(self)

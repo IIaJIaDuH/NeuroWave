@@ -153,15 +153,9 @@ class PlayerTarget:
 
     # --- команды ------------------------------------------------------
     def play(self) -> None:
-        status = self._player.state.status
-        if status is PlayerStatus.PAUSED:
-            self._player.toggle_pause()
-            return
-        if status is PlayerStatus.PLAYING:
-            return
-        track = self._player.current_track
-        if track is not None:
-            self._player.play_track(track)
+        # Одна команда ядра: после Stop продолжает с текущего трека и
+        # не сокращает очередь до одного трека.
+        self._player.play_current()
 
     def pause(self) -> None:
         if self._player.state.status is PlayerStatus.PLAYING:
@@ -226,7 +220,7 @@ def properties(snapshot: MprisSnapshot) -> dict[str, Any]:
         "Rate": 1.0,
         "MinimumRate": 1.0,
         "MaximumRate": 1.0,
-        "CanPlay": has_track and snapshot.status is not PlayerStatus.STOPPED,
+        "CanPlay": has_track,
         "CanPause": snapshot.status is PlayerStatus.PLAYING,
         "CanGoNext": has_track,
         "CanGoPrevious": has_track,
