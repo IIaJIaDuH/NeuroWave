@@ -215,6 +215,47 @@ def test_mpv_backend_remembers_last_position_after_crash(fake_mpv, tmp_path):
         backend.shutdown()
 
 
+def test_position_ms_after_crash_before_process_reaped(fake_mpv, tmp_path):
+    """Сокет уже закрыт читателем, а процесс ещё не reap-нут poll().
+
+    Опрос позиции в это окно не должен бросать PlayerError: окно и MPRIS
+    опрашивают позицию постоянно, в том числе сразу после падения mpv.
+    """
+    import subprocess
+    import sys
+
+    crashed = threading.Event()
+    backend = MpvBackend(
+        binary=str(fake_mpv),
+        socket_path=tmp_path / "mpv-reap.sock",
+        extra_args=["--fake-plan=idle"],
+        on_end=lambda reason: crashed.set(),
+    )
+    sleeper = None
+    try:
+        backend.load("fake://track")
+        backend.seek(7_000)
+        assert _wait(lambda: backend.position_ms() == 7_000)
+        assert backend._process is not None
+        dead = backend._process
+        dead.kill()
+        assert crashed.wait(2.0)
+        dead.wait()
+        # Имитируем окно гонки: соединение потеряно (_socket уже None),
+        # но poll() ещё видит живой процесс.
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])
+        backend._process = sleeper
+        assert backend.position_ms() == 0
+        assert backend.last_position_ms == 7_000
+        assert backend.is_playing() is False
+    finally:
+        if sleeper is not None:
+            sleeper.kill()
+            sleeper.wait()
+        backend._process = None
+        backend.shutdown()
+
+
 def test_load_token_differs_across_mpv_restarts(fake_mpv, tmp_path):
     """playlist_entry_id в новом mpv снова 1: запоздалое событие старого
     процесса не должно совпасть с токеном новой загрузки."""
