@@ -25,7 +25,7 @@ flowchart TB
 | `src/neurowave/` | Код приложения |
 | `tests/` | Тесты; `tests/fixtures/yandex/` содержит синтетические ответы Яндекса |
 | `docs/` | Документы, [указатель](README.md) |
-| `packaging/` | Ярлык, иконка, скрипты замеров и долгого прогона |
+| `packaging/` | Установка и откат (`install.sh`), ярлык, иконка, скрипты замеров и долгого прогона |
 | `tools/` | Сборка и демо Франки, проверка захвата звука |
 | `assets/brand/franky/` | Превью и исходники старого спрайтового рига |
 | `.github/` | Проверки CI, шаблоны PR и задач |
@@ -70,11 +70,13 @@ flowchart TB
 | Вид и анимация Франки | `franky/panel.py`, `franky/native/`; баннер в `ui/components/wave_art.py` | `test_franky_panel.py`, `test_ui_wave_art.py` |
 | Команда терминала | `cli_commands/parser.py` и файл команды | `test_cli_*.py` |
 | Медиаклавиши и панель | `integrations/mpris.py` | `test_mpris.py` |
+| Установка, обновление, откат | `packaging/install.sh`, `packaging/install-desktop.sh` | `test_install_user.py`, `test_install_desktop.py` |
 
 ## Файлы на компьютере пользователя
 
 | Что | Обычный путь |
 |---|---|
+| Программа после `install.sh` | `~/.local/share/neurowave-app`, команда `~/.local/bin/neurowave` |
 | Настройки | `~/.config/neurowave/config.json` |
 | История и снимок очереди | `~/.local/share/neurowave/state.db` |
 | Кеш треков | `~/.cache/neurowave/media` |
