@@ -8,6 +8,8 @@
 |---|---|
 | [PROJECT-MAP.md](PROJECT-MAP.md) | Где что лежит и какой файл править |
 | [ROADMAP.md](ROADMAP.md) | Что делаем сейчас и что потом |
+| [ROADMAP-2027.md](ROADMAP-2027.md) | Предлагаемая продуктовая дорожная карта и ближайшая итерация |
+| [TASK-CLAUDE-SOUNDLAB-PRO.md](TASK-CLAUDE-SOUNDLAB-PRO.md) | Задание Claude: общий PCM-анализ и спектроанализатор |
 | [BETA-CHECKLIST.md](BETA-CHECKLIST.md) | Что проверено, чем и что открыто |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Что умеет программа, команды и ограничения |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Как устроены слои и что нельзя нарушать |
