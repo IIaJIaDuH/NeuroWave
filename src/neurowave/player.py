@@ -856,7 +856,7 @@ class PlayerService:
         без этого сервис не отличает пропуск на первой секунде от пропуска
         в конце (R-10).
         """
-        if not self._wave.active:
+        if not self._wave.active or not self.settings.autoplay_wave_feedback:
             return
         track_key = self._current_id()
         if track_key is None:
