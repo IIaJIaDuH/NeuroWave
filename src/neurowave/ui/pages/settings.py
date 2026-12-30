@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from neurowave import __version__
+from neurowave.audio import MpvBackend
 from neurowave.config import SAFE_VOLUME, Paths
 
 from ..data.catalog import Capability
@@ -380,7 +381,8 @@ class SettingsPage:
             layout.addWidget(label)
         if callable(getattr(self._vm.player, "memory_recorder", None)):
             self._memory_panel = MemoryPanel(
-                MemoryControl(self._vm.player, paths.data_dir / "franky"), self._loader
+                MemoryControl(self._vm.player, paths.data_dir / "franky",
+                              recording_supported=isinstance(self._vm.player.backend, MpvBackend)), self._loader
             )
             layout.addWidget(self._memory_panel)
         layout.addStretch(1)

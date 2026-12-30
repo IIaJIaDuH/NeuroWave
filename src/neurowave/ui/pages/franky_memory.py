@@ -32,6 +32,8 @@ class MemoryPanel(QWidget):
                         "Включается только на текущий сеанс; для разных аккаунтов выбирайте разные профили.")
         notice.setWordWrap(True)
         layout.addWidget(notice)
+        if not control.recording_supported:
+            layout.addWidget(QLabel("Запись доступна только с аудиовыходом mpv."))
         self.profile = QLineEdit("personal")
         self.profile.setMaxLength(32)
         self.profile.setAccessibleName("Профиль памяти Франки")
@@ -88,7 +90,8 @@ class MemoryPanel(QWidget):
             valid = False
         same = bool(view and view.profile == self.profile.text())
         self.refresh.setEnabled(not self._busy and valid)
-        self.enable.setEnabled(not self._busy and valid and same and not active and not draining)
+        self.enable.setEnabled(self.control.recording_supported and not self._busy and valid and same
+                               and not active and not draining)
         self.disable.setEnabled(not self._busy and (active or draining))
         self.export.setEnabled(not self._busy and valid and same and not active and not draining)
         self.clear.setEnabled(not self._busy and valid and same and not active and not draining)
@@ -121,8 +124,11 @@ class MemoryPanel(QWidget):
                     state += " · завершение записи"
                 self.status.setText(state + (". " + view.message if view.message else ""))
                 minutes = view.listened_ms // 60_000
-                self.stats.setText(f"Сессий: {view.sessions} · Минут: {minutes} · "
-                                   f"Завершений: {view.completed} · Ручных пропусков: {view.skips}")
+                if view.read_ok:
+                    self.stats.setText(f"Сессий: {view.sessions} · Минут: {minutes} · "
+                                       f"Завершений: {view.completed} · Ручных пропусков: {view.skips}")
+                else:
+                    self.stats.setText("Статистика недоступна.")
                 self.artists.setRowCount(len(view.artists))
                 for index, (name, count, score) in enumerate(view.artists):
                     for column, text in enumerate((name, str(count), f"{score:+.2f}")):

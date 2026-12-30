@@ -75,3 +75,17 @@ def test_export_and_clear_only_when_inactive(player, tmp_path):
     assert dest.read_bytes() == original
     assert control.run("clear", "personal").sessions == 0
     assert dest.read_bytes() == original
+
+def test_unsupported_backend_cannot_enable(player, tmp_path):
+    control = MemoryControl(player, tmp_path, recording_supported=False)
+    assert not control.run("enable", "personal").active
+    assert player.memory_recorder() is None
+
+
+def test_broken_memory_is_not_reported_as_empty(player, tmp_path):
+    path = tmp_path / "personal.db"
+    path.write_bytes(b"not a database")
+    path.chmod(0o600)
+    view = MemoryControl(player, tmp_path).run("refresh", "personal")
+    assert not view.read_ok
+    assert "Не удалось" in view.message

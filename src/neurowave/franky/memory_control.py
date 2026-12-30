@@ -34,14 +34,16 @@ class MemoryView:
     skips: int = 0
     artists: tuple[tuple[str, int, float], ...] = ()
     message: str = ""
+    read_ok: bool = True
 
 
 class MemoryControl:
     """One controller per window. Recording consent lasts for this process only."""
 
-    def __init__(self, player: PlayerService, directory: Path):
+    def __init__(self, player: PlayerService, directory: Path, *, recording_supported: bool = True):
         self.player = player
         self.directory = directory
+        self.recording_supported = recording_supported
         self._lock = threading.Lock()
         self._draining: ListeningRecorder | None = None
 
@@ -71,7 +73,7 @@ class MemoryControl:
                               sum(row.outcome is Outcome.USER_SKIP for row in rows), artists, message)
         except Exception:
             return MemoryView(profile, recorder is not None, self._draining is not None,
-                              message=(message + " " if message else "") + "Не удалось прочитать память.")
+                              message=(message + " " if message else "") + "Не удалось прочитать память.", read_ok=False)
 
     def run(self, action: str, profile: str, destination: Path | None = None) -> MemoryView:
         with self._lock:
@@ -81,7 +83,7 @@ class MemoryControl:
                 drained = self._finish_draining()
                 active = self.player.memory_recorder()
                 if action == "enable":
-                    if not drained or active is not None:
+                    if not self.recording_supported or not drained or active is not None:
                         raise RuntimeError("Memory still active")
                     recorder = ListeningRecorder(self._store(profile, enabled=True))
                     try:
