@@ -28,6 +28,7 @@
 | [0005](decisions/0005-audio-engine.md) | Отдельный mpv, IPC и lavfi |
 | [0006](decisions/0006-license.md) | Лицензия MIT |
 | [0007](decisions/0007-usb-mixtape.md) | USB Mixtape, предложение |
+| [0008](decisions/0008-shared-pcm-capture.md) | Один захват PCM, независимые подписчики |
 
 ## Темы
 

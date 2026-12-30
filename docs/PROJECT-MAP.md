@@ -13,10 +13,12 @@ flowchart TB
   PL <--> ST[("Кеш, база, токены<br/>storage/")]
   PL -->|JSON IPC| MPV["Отдельный процесс mpv<br/>audio/mpv.py и фильтры DSP"]
   MPV --> OUT["PipeWire или PulseAudio<br/>Bluetooth, HDMI"]
-  MPV -.->|копия потока| FR["DJ Franky<br/>franky/, рисуется в окне"]
+  MPV -.->|копия потока| CAP["Общий захват<br/>franky/capture.py"]
+  CAP --> FR["DJ Franky<br/>franky/, рисуется в окне"]
+  CAP --> LAB["Спектр и уровни<br/>Sound Lab"]
 ```
 
-Франки только слушает поток и рисует. Если он сломается, музыка продолжит играть.
+Франки и Sound Lab только слушают поток и рисуют. Если они сломаются, музыка продолжит играть.
 
 ## Корень репозитория
 
@@ -41,7 +43,7 @@ flowchart TB
 | `net/` | Общие HTTP-запросы и повторы |
 | `storage/` | SQLite, дисковый кеш, токены |
 | `ui/` | Окно: `pages/` экраны, `components/` детали, `data/` логика без Qt, `theme/` цвета, `state/` размер и вид окна |
-| `franky/` | Действующий Франки: захват, анализ, мимика, рендерер на C++ |
+| `franky/` | Действующий Франки: мимика, рендерер на C++. Здесь же общий захват `franky/capture.py` и измеритель Sound Lab `franky/levels.py`, `franky/meter.py` |
 | `integrations/` | MPRIS и трей |
 | `cli.py`, `cli_commands/` | Команды терминала, диагностика, отчёт о сбое |
 | `config.py`, `logs.py`, `errors.py`, `events.py`, `domain.py` | Настройки и пути, журнал, ошибки, события, модели трека |
@@ -62,6 +64,8 @@ flowchart TB
 | Очередь, пауза, автопереход | `player.py`, `queue.py` | `test_player*.py`, `test_queue.py` |
 | Падение или зависание mpv | `audio/mpv.py` | `test_mpv_backend.py`, `test_mpv_integration.py` |
 | Профиль звука | `audio/dsp_profiles.py`, `audio/dsp_controller.py` | `test_dsp_*.py` |
+| Захват PCM | `franky/capture.py`, [ADR-0008](decisions/0008-shared-pcm-capture.md) | `test_pcm_hub.py`, `tools/check_franky_audio.sh` |
+| Спектр, пик и RMS | `franky/meter.py`, `franky/levels.py`, экран в `ui/components/spectrum.py` | `test_sound_meter.py`, `test_ui_soundlab_analyzer.py` |
 | Bluetooth и HDMI | `audio/devices.py`, `playback/outputs.py` | `test_devices.py`, `test_playback_outputs.py` |
 | Кеш и база | `storage/` | `test_cache*.py`, `test_storage.py`, `test_migration.py` |
 | Экран окна | `ui/pages/`, затем `ui/viewmodel.py` | `test_ui_*.py`, `test_viewmodel.py` |
