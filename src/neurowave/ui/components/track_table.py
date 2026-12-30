@@ -432,7 +432,7 @@ class _HeartDelegate(_RowDelegate):
             if self._double_click:
                 self._double_click = False
                 return True
-            if table.negative_feedback and event.pos().x() > option.rect.center().x():
+            if table.negative_feedback and event.position().x() > option.rect.center().x():
                 if isinstance(track, Track) and table.feedback_enabled:
                     table.negative_feedback(track)
                 return True

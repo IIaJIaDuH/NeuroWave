@@ -1255,3 +1255,44 @@ def test_architecture_check_catches_violation(tmp_path) -> None:
         encoding="utf-8",
     )
     assert _catalog_access_outside_loader(bad) == [3, 5]
+
+
+def test_wave_feedback_targets_clicked_track_once(make_page, qapp) -> None:
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from neurowave.ui.components.track_table import COL_SOURCE
+
+    sent = []
+
+    class FeedbackCatalog(FakeCatalog):
+        def can_dislike_wave(self):
+            return True
+
+        def dislike_wave(self, track):
+            sent.append(track.key)
+            return ["Отзыв отправлен"]
+
+    page, loader, _ = make_wave(make_page, ManualLoader(), FeedbackCatalog())
+    page.on_show()
+    loader.flush()
+    pump(page, loader)
+    first, second = tracks(2)
+    page.update_state(UiState(wave_active=True, track=first))
+    page.update_state(UiState(wave_active=True, track=second))
+    page.widget.resize(1100, 650)
+    page.widget.show()
+    qapp.processEvents()
+    table = page.history
+    table.selectRow(0)
+    cell = table.visualRect(table.model().index(1, COL_SOURCE))
+    pos = cell.center() + QPoint(24, 0)
+    for _ in range(2):
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    assert not sent
+    loader.flush()
+    pump(page, loader)
+    assert sent == [first.key]
+    assert table.feedback_enabled
+    page.update_state(UiState(wave_active=False))
+    assert not table.feedback_enabled
