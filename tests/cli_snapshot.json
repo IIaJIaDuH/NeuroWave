@@ -968,7 +968,7 @@
     },
     "app": {
       "help": "",
-      "option_help": "usage: neurowave app [-h] options: -h, --help show this help message and exit",
+      "option_help": "usage: neurowave app [-h] [--no-mpris] options: -h, --help show this help message and exit --no-mpris не публиковать MPRIS (медиа-клавиши)",
       "options": [
         {
           "dest": "help",
@@ -983,6 +983,19 @@
           "type": null,
           "action": "_HelpAction",
           "help": "show this help message and exit"
+        },
+        {
+          "dest": "mpris",
+          "option_strings": [
+            "--no-mpris"
+          ],
+          "required": false,
+          "nargs": 0,
+          "choices": null,
+          "default": true,
+          "type": null,
+          "action": "_StoreFalseAction",
+          "help": "не публиковать MPRIS (медиа-клавиши)"
         }
       ]
     }

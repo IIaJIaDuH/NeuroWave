@@ -603,7 +603,7 @@ def test_cmd_app_passes_strict_save_hook(monkeypatch) -> None:
     monkeypatch.setattr(playback, "_build_player", lambda args, ctx: player)
     monkeypatch.setattr(app_module, "is_available", lambda: (True, ""))
 
-    def fake_run(p: Any, catalog: Any = None, save_settings: Any = None) -> int:
+    def fake_run(p: Any, catalog: Any = None, save_settings: Any = None, mpris: bool = False) -> int:
         seen["save"] = save_settings
         return 0
 

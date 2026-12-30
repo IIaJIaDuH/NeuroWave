@@ -858,6 +858,7 @@ def _build_window(
     window._open_mini = open_mini  # type: ignore[attr-defined]
     window._mini_player = lambda: mini_ref["mini"]  # type: ignore[attr-defined]
     window._request_quit = request_quit  # type: ignore[attr-defined]
+    window._restore_main = restore_main  # type: ignore[attr-defined]
     window._enter_fullscreen = enter_fullscreen  # type: ignore[attr-defined]
     window._exit_fullscreen = exit_fullscreen  # type: ignore[attr-defined]
     window._is_fullscreen = lambda: bool(fullscreen["on"])  # type: ignore[attr-defined]
@@ -869,12 +870,14 @@ def run_window(
     catalog: CatalogGateway | None = None,
     save_settings: Callable[[], None] | None = None,
     cover_dir: Path | None = None,
+    mpris: bool = False,
 ) -> int:
     """Показать окно и блокироваться до закрытия.
 
     ``save_settings`` — запись настроек на диск после подтверждённого изменения
     на странице «Настройки» (вызывается в потоке загрузчика). ``cover_dir`` —
     каталог кеша обложек; по умолчанию ``Paths.resolve().cache_dir / "covers"``.
+    ``mpris`` публикует окно для медиа-клавиш и системной панели.
     """
     import signal
     from neurowave.config import Paths
@@ -907,6 +910,11 @@ def run_window(
         cover_dir=cover_dir if cover_dir is not None else Paths.resolve().cache_dir / "covers",
     )
     window.show()
+    stop_mpris: Callable[[], None] | None = None
+    if mpris:
+        from .mpris_window import attach_mpris
+
+        stop_mpris = attach_mpris(player, window)  # не ждёт шину
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.
     app.aboutToQuit.connect(window._save_state)
@@ -937,6 +945,8 @@ def run_window(
         return app.exec()
     finally:
         heartbeat.stop()
+        if stop_mpris is not None:
+            stop_mpris()
         for signum, handler in previous.items():
             try:
                 signal.signal(signum, handler)

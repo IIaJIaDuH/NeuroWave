@@ -128,7 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="архив для баг-репорта: журнал и снимок состояния без личных данных",
     )
     sub.add_parser("providers", help="провайдеры музыки: что подключено и что умеет")
-    sub.add_parser("app", help="графическое окно (Qt): транспорт, громкость, звук, выход")
+    app = sub.add_parser("app", help="графическое окно (Qt): транспорт, громкость, звук, выход")
+    app.add_argument(
+        "--no-mpris", dest="mpris", action="store_false", help="не публиковать MPRIS (медиа-клавиши)"
+    )
     return parser
 
 

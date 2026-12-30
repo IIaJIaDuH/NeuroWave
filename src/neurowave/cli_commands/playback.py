@@ -169,16 +169,19 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
 
     player = _build_player(args, ctx)
     catalog = CatalogGateway(adapter=ctx.adapter, router=ctx.router, store=ctx.db)
-    mpris = _start_mpris(player) if getattr(args, "mpris", False) else None
     try:
         try:
             # Окно пишет настройки сразу после подтверждённого изменения (строго: битый файл не трогает).
-            return run_window(player, catalog, save_settings=lambda: ctx.save_settings(strict=True))
+            return run_window(
+                player,
+                catalog,
+                save_settings=lambda: ctx.save_settings(strict=True),
+                mpris=getattr(args, "mpris", False),
+            )
         except UiUnavailable as exc:
             print(f"Окно недоступно: {exc}", file=sys.stderr)
             return 1
     finally:
-        _stop_quietly(mpris)
         player.stop()
         player.close()
         _save_on_exit(ctx)

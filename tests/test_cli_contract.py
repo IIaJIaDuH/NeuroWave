@@ -5,7 +5,7 @@ Baseline (`tests/cli_snapshot.json`) снят с `main` 7a82119 **до** выд�
 внутреннее расположение кода: перенос `build_parser()` не должен их менять.
 
 Снимок меняется только сознательно, вместе с решением менять публичный контракт.
-Последний раз — WO-08b (12.12.2026): глобальный `--verbose` и `doctor --report`.
+Последний раз: `app --no-mpris` (окно публикует MPRIS по умолчанию).
 Регенерация: `_describe_parser(build_parser())` при `COLUMNS=80`,
 `json.dumps(…, ensure_ascii=False, indent=2)` и перевод строки в конце.
 """

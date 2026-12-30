@@ -237,9 +237,16 @@ class MprisController:
     состоянии ничего не делает, ``SetPosition`` игнорирует чужой ``trackid``.
     """
 
-    def __init__(self, target: MprisTarget, quit_callback: Any = None, ttl: float = 0.2):
+    def __init__(
+        self,
+        target: MprisTarget,
+        quit_callback: Any = None,
+        ttl: float = 0.2,
+        raise_callback: Any = None,
+    ):
         self._target = target
         self._quit_callback = quit_callback
+        self._raise_callback = raise_callback
         self._ttl = ttl
         self._snapshot: MprisSnapshot | None = None
         self._fetched_at = 0.0
@@ -248,6 +255,10 @@ class MprisController:
     @property
     def can_quit(self) -> bool:
         return self._quit_callback is not None
+
+    @property
+    def can_raise(self) -> bool:
+        return self._raise_callback is not None
 
     def snapshot(self, force: bool = False) -> MprisSnapshot:
         now = time.monotonic()
@@ -267,7 +278,7 @@ class MprisController:
             "Identity": IDENTITY,
             "DesktopEntry": DESKTOP_ENTRY,
             "CanQuit": self.can_quit,
-            "CanRaise": False,
+            "CanRaise": self.can_raise,
             "HasTrackList": False,
             "SupportedUriSchemes": [],
             "SupportedMimeTypes": [],
@@ -319,7 +330,9 @@ class MprisController:
         return volume_fraction(self.snapshot(force=True).volume_percent)
 
     def raise_player(self) -> None:
-        """``Raise`` не поддерживается: окна может не быть (CLI-сессия)."""
+        """Поднять окно; без колбэка (CLI-сессия) ничего не делает."""
+        if self._raise_callback is not None:
+            self._raise_callback()
 
     def quit(self) -> None:
         if self._quit_callback is not None:
