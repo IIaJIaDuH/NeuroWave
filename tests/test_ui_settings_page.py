@@ -599,7 +599,7 @@ def test_cmd_app_passes_strict_save_hook(monkeypatch) -> None:
     from neurowave.cli_commands import playback
 
     seen: dict[str, Any] = {}
-    player = SimpleNamespace(stop=lambda: None, close=lambda: None)
+    player = SimpleNamespace(open_session=lambda: None, close=lambda: None)
     monkeypatch.setattr(playback, "_build_player", lambda args, ctx: player)
     monkeypatch.setattr(app_module, "is_available", lambda: (True, ""))
 
