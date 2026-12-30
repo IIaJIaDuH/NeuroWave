@@ -177,7 +177,7 @@ class FrankyPanel(QWidget):
         self._pending_like: tuple[int, str] | None = None
         self._track: Any = None
         self._pid: int | None = None
-        self.capture = Capture()
+        self.capture = Capture(hub=getattr(vm, "pcm", None))
         self.engine = FrankyEngine(monotonic(), automatic=prefs.franky_auto, reduced=prefs.franky_reduced)
         self.engine.configure(monotonic(), visible=False)
         self._timer = QTimer(self)

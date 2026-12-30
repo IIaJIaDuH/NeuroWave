@@ -19,14 +19,19 @@ flowchart TB
   MPV --> DSP[Pure: обход наших фильтров / Enhanced: lavfi]
   DSP --> PW[PipeWire или PulseAudio]
   PW --> OUT[Bluetooth / HDMI / системный sink]
-  PW -. только поток своего mpv .-> TAP[franky/capture.py]
-  TAP --> FFT[franky/analyzer.py: FFT]
+  PW -. только поток своего mpv .-> TAP[franky/capture.py: один CaptureHub на окно]
+  TAP --> FFT[franky/analyzer.py: полосы Франки]
+  TAP --> METER[franky/meter.py: спектр, пик, RMS]
   FFT --> FRANKY[DJ Franky: мимика и рендер]
+  METER --> LAB[Sound Lab: анализатор]
   FRANKY --> UI
+  LAB --> UI
 ```
 
-Захват и анализ работают только для Франки, когда включён режим «В ритм».
-Отдельного спектроанализатора в окне нет. ИИ-диджей и музыкальная студия,
+Захват один на окно, потребители подписываются на него: Франки в режиме
+«В ритм» и анализатор Sound Lab. Оба выключены по умолчанию, без видимых
+подписчиков процесс записи не запущен ([ADR-0008](decisions/0008-shared-pcm-capture.md)).
+ИИ-диджей и музыкальная студия,
 пункты 8 и 9 ниже, пока только в планах.
 
 ## Изоляция ответственности

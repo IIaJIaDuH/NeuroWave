@@ -26,6 +26,7 @@ from ..domain import Track
 from ..errors import NeuroWaveError
 from ..events import PlayerEvent, parse_event
 from ..player import QueueView
+from ..franky.capture import CaptureHub
 
 log = logging.getLogger(__name__)
 
@@ -226,6 +227,8 @@ class PlayerViewModel:
         self.player = player
         self.dispatcher = dispatcher or CommandDispatcher()
         self.poll_interval = poll_interval
+        #: Единственный владелец захвата PCM: Франки, баннеры и Sound Lab только подписываются.
+        self.pcm = CaptureHub()
         self._events: queue.Queue[PendingEvent] = queue.Queue()
         self._position_ms = 0
         self._position_lock = threading.Lock()
@@ -635,6 +638,7 @@ class PlayerViewModel:
     def close(self) -> None:
         """Отписаться от ошибок и остановить фоновые потоки."""
         self._closed = True
+        self.pcm.close()  # запись останавливается сразу, а не после очереди команд
         remove_listener = getattr(self.dispatcher, "remove_error_listener", None)
         if callable(remove_listener):
             remove_listener(self._on_command_error)
@@ -648,3 +652,4 @@ class PlayerViewModel:
         self.dispatcher.shutdown()
         if callable(self._unsubscribe):
             self._unsubscribe()
+        self.pcm.join()  # процесс записи не должен пережить программу
