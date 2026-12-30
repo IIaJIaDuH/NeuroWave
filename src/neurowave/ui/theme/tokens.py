@@ -16,11 +16,11 @@ _HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 class Tokens:
     """Цвета, радиусы, отступы и размеры шрифта одной темы."""
 
-    midnight: str = "#101213"   # фон
-    panel: str = "#191C1D"      # поверхности
-    mint: str = "#C1FF52"       # бренд, play, активный пункт
-    cyan: str = "#B5DDD3"       # графики, звук
-    violet: str = "#958CB9"     # Franky
+    midnight: str = "#0F1012"   # фон
+    panel: str = "#1C1D20"      # поверхности
+    mint: str = "#C4F735"       # бренд, play, активный пункт
+    cyan: str = "#57DEEF"       # графики, звук
+    violet: str = "#A26AFF"     # Franky
     ivory: str = "#F5F1E7"      # основной текст
     muted: str = "#ABB0AC"      # вторичный текст
     amber: str = "#E8B45B"      # предупреждения
@@ -28,6 +28,12 @@ class Tokens:
     border: str = "#303534"     # разделители
     hover: str = "#282D2E"      # hover
     disabled: str = "#7C8381"   # текст выключенных элементов (отличим от muted)
+    black: str = "#060708"
+    steel: str = "#47494A"
+    rim: str = "#86857F"
+    lamp: str = "#EBCE97"
+    mono: str = "DejaVu Sans Mono"
+    glow: int = 65
     radius_card: int = 4
     radius_button: int = 3
     space: tuple[int, ...] = (4, 8, 12, 16, 24, 32)
@@ -74,9 +80,11 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
     """Правила QSS: (селектор, объявления). Скобки добавляет _render."""
     t = tokens
     return [
+        ("#Counter", f"background: {t.black}; border: 1px solid {t.steel}; border-radius: 4px; color: {t.mint}; padding: 6px 10px; font: bold 12px '{t.mono}';"),
+        ("#Legend", f"color: {t.muted}; font: bold 11px '{t.mono}'; letter-spacing: 1.4px;"),
         ("QMainWindow, QWidget", f"background-color: {t.midnight}; color: {t.ivory}; font-size: {t.font_body}px; font-family: \"DejaVu Sans\";"),
         ("QLabel", "background: transparent;"),
-        ("#Topbar", f"background-color: {t.panel}; border-bottom: 1px solid {t.border};"),
+        ("#Topbar", f"background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #28292b,stop:1 #151618); border-bottom: 1px solid {t.steel};"),
         ("#Sidebar", f"background-color: {t.panel};"),
         ("#PlayerBar", f"background-color: {t.panel}; border-top: 1px solid {t.border};"),
         (

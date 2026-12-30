@@ -114,6 +114,7 @@ class NamedRef:
     id: str
     name: str
     subtitle: str | None = None
+    cover_url: str | None = None
 
 
 @dataclass(frozen=True)

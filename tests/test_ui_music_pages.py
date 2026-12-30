@@ -1069,7 +1069,9 @@ def test_queue_remove_and_move_change_core(make_window, core) -> None:
     assert [t.id for t in player.queue.items] == ["1", "2", "3", "5"]
 
 
-def test_queue_current_cannot_be_removed_and_clear_upcoming(make_window, core) -> None:
+def test_queue_current_cannot_be_removed_and_clear_upcoming(make_window, core,monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox,"question",lambda *a:QMessageBox.StandardButton.Yes)
     window, page, player, model = open_queue(make_window, core, 4)
     select_row(page, 0)  # играет первый
     assert page.remove_button.isEnabled() is False
@@ -1178,10 +1180,12 @@ def test_placeholder_texts_for_stub_sections(make_window) -> None:
     window = make_window(FakeCatalog())
     window._nav_buttons["usb"].click()
     page = window._pages.currentWidget()
-    assert any("UI-06" in text for text in texts_of(page))
+    assert window._nav_buttons["usb"].isHidden()
+    assert all("UI-06" not in text for text in texts_of(page))
     window._nav_buttons["podcasts"].click()
     page = window._pages.currentWidget()
-    assert any("после беты" in text for text in texts_of(page))
+    assert window._nav_buttons["podcasts"].isHidden()
+    assert all("после беты" not in text for text in texts_of(page))
 
 
 def test_no_secret_in_any_label_after_failures(make_window) -> None:
@@ -1251,3 +1255,44 @@ def test_architecture_check_catches_violation(tmp_path) -> None:
         encoding="utf-8",
     )
     assert _catalog_access_outside_loader(bad) == [3, 5]
+
+
+def test_wave_feedback_targets_clicked_track_once(make_page, qapp) -> None:
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from neurowave.ui.components.track_table import COL_SOURCE
+
+    sent = []
+
+    class FeedbackCatalog(FakeCatalog):
+        def can_dislike_wave(self):
+            return True
+
+        def dislike_wave(self, track):
+            sent.append(track.key)
+            return ["Отзыв отправлен"]
+
+    page, loader, _ = make_wave(make_page, ManualLoader(), FeedbackCatalog())
+    page.on_show()
+    loader.flush()
+    pump(page, loader)
+    first, second = tracks(2)
+    page.update_state(UiState(wave_active=True, track=first))
+    page.update_state(UiState(wave_active=True, track=second))
+    page.widget.resize(1100, 650)
+    page.widget.show()
+    qapp.processEvents()
+    table = page.history
+    table.selectRow(0)
+    cell = table.visualRect(table.model().index(1, COL_SOURCE))
+    pos = cell.center() + QPoint(24, 0)
+    for _ in range(2):
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+    assert not sent
+    loader.flush()
+    pump(page, loader)
+    assert sent == [first.key]
+    assert table.feedback_enabled
+    page.update_state(UiState(wave_active=False))
+    assert not table.feedback_enabled

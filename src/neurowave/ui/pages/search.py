@@ -71,6 +71,24 @@ class SearchPage:
             self.field.setAccessibleName("Поиск")
             self.field.setClearButtonEnabled(True)
             layout.addWidget(self.field)
+        self.scan = QLineEdit() if field is not None else self.field
+        if field is not None:
+            from ..components.plate import Plate, counter
+            from PySide6.QtWidgets import QHBoxLayout
+
+            frame = Plate()
+            channel = QHBoxLayout(frame)
+            channel.setContentsMargins(21, 14, 21, 14)
+            self.scan.setPlaceholderText("Трек, исполнитель, альбом или плейлист")
+            self.scan.setAccessibleName("Найти музыку")
+            self.scan.setClearButtonEnabled(True)
+            self.scan.setStyleSheet("font-size:18px;padding:10px;")
+            self.scan.setText(field.text())
+            self.scan.textChanged.connect(field.setText)
+            field.textChanged.connect(self.scan.setText)
+            channel.addWidget(self.scan, 1)
+            channel.addWidget(counter("Ctrl + F"))
+            layout.addWidget(frame)
         self.field.textChanged.connect(self._on_text)
 
         self.tabs = QTabWidget()
@@ -172,6 +190,7 @@ class SearchPage:
         self.playlists.set_refs(())
 
     def _fill(self, found: SearchResults) -> None:
+        self.tracks.setProperty("query", self._query)
         self.tracks.set_tracks(found.tracks)
         self.artists.set_refs(found.artists)
         self.albums.set_refs(found.albums)

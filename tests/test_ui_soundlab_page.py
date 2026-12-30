@@ -577,3 +577,21 @@ def test_long_profile_name_is_elided_on_buttons_with_full_tooltip() -> None:
     assert len(short) <= BUTTON_NAME_LIMIT
     assert short.endswith("…")
     assert _short("Hi-Fi") == "Hi-Fi"
+
+
+def test_rack_updates_editor_without_applying(lab):
+    item=lab()
+    rack=item.page.rack
+    assert item.editor.bands.rowCount()==0
+    rack.channels[2][1].setValue(15)
+    draft=item.editor.collect()
+    assert len(draft.bands)==10
+    assert draft.bands[2].gain_db==1.5 and draft.limiter.enabled
+    assert rack.channels[2][2].value()==15
+    rack.channels[2][2].setValue(-8)
+    assert item.editor.collect().bands[2].gain_db==-0.8
+    rack.preset("Вокал")
+    assert item.editor.collect().preamp_db==-4
+    assert item.page.view=="A" and not item.editor.pending_ids
+    item.editor.load_profile("bluetooth")
+    assert len(item.editor.collect().bands)==4 and rack.channels[4][1].isHidden()

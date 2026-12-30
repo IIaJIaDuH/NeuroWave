@@ -13,6 +13,8 @@ from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QHideEvent, QImage, QPaintEvent, QPainter, QPainterPath, QPen, QShowEvent
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ..ui.components.meter import Meter
+from ..ui.components.plate import Plate,counter
 from .capture import Capture
 from .engine import AnalysisFrame, FrankyEngine, Pose
 
@@ -220,16 +222,22 @@ class FrankyPanel(QWidget):
         self._timer.setInterval(FRAME_INTERVAL_MS)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self.advance)
-        box = QVBoxLayout(self)
+        box = QHBoxLayout(self)
         box.setSpacing(10)
         box.setContentsMargins(0, 0, 0, 0)
         self.portrait = Portrait(self)
         self.set_side(400)
-        box.addWidget(self.portrait, 0, Qt.AlignmentFlag.AlignHCenter)
-        self._options_row = QWidget(self)
+        self.frame=Plate()
+        mount=QVBoxLayout(self.frame)
+        mount.setContentsMargins(18,18,18,18)
+        mount.addWidget(self.portrait,1,Qt.AlignmentFlag.AlignHCenter)
+        box.addWidget(self.frame,1)
+        self._options_row = Plate(self)
         self._options_row.setObjectName("Transparent")
-        row = QHBoxLayout(self._options_row)
-        row.setContentsMargins(0, 0, 0, 0)
+        row=QVBoxLayout(self._options_row)
+        row.setContentsMargins(21,16,21,16)
+        row.setSpacing(5)
+        row.addWidget(counter("DJ FRANKY   /   ПУЛЬТ"))
         self.auto = QCheckBox("Автоэмоции")
         self.audio = QCheckBox("В ритм")
         self.reduce = QCheckBox("Меньше движения")
@@ -242,13 +250,20 @@ class FrankyPanel(QWidget):
         ):
             button.setChecked(value)
             button.toggled.connect(self._options)
+            button.setObjectName("FrankySwitch")
+            button.setMinimumHeight(42)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             row.addWidget(button)
         row.addStretch()
         box.addWidget(self._options_row)
         self.note = QLabel()
         self.note.setObjectName("Muted")
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        box.addWidget(self.note)
+        self.meter=Meter("ЭНЕРГИЯ  %")
+        row.addWidget(self.meter,0,Qt.AlignmentFlag.AlignCenter)
+        self.note.setWordWrap(True)
+        self.note.setFixedWidth(212)
+        row.addWidget(self.note)
         self._options()
 
     def show_controls(self, visible: bool) -> None:
@@ -344,6 +359,13 @@ class FrankyPanel(QWidget):
         self._track = snap.track
         self._silent = snap.applied_volume == 0
         self.engine.configure(monotonic(), muted=self._silent or not self.audio.isChecked())
+        # На паузе оставляем один кадр. События и возобновление обрабатывает снимок окна.
+        if snap.status=="paused" or self.engine.reduced:
+            if self._timer.isActive():
+                self._timer.stop()
+                self.advance()
+        elif not self._timer.isActive():
+            self._timer.start()
 
     def _drain(self) -> None:
         for _ in range(128):
@@ -379,6 +401,7 @@ class FrankyPanel(QWidget):
             self.feed_analysis(frame)
         now = monotonic()
         self.pose = engine.step(now)
+        self.meter.set_level(self.pose.power if engine.accepts_audio else 0, True)
         self.portrait.submit(self.pose, engine.generation, now)
         if self.portrait.fallback:
             text = "Статичный портрет · соберите модуль анимации"

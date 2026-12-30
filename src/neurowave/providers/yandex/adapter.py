@@ -368,7 +368,11 @@ class YandexMusicAdapter:
 
         tracks = self._tracks(_results(result, "tracks"), limit)
         artists = [
-            NamedRef(id=str(item.id), name=getattr(item, "name", None) or "?")
+            NamedRef(
+                id=str(item.id),
+                name=getattr(item, "name", None) or "?",
+                cover_url=self._cover_url(item, (), nested=True),
+            )
             for item in _results(result, "artists")[:limit]
             if _named_id(item)
         ]
@@ -382,6 +386,7 @@ class YandexMusicAdapter:
                     id=str(item.id),
                     name=getattr(item, "title", None) or "?",
                     subtitle=str(year) if year else None,
+                    cover_url=self._cover_url(item, (), nested=True),
                 )
             )
         playlists: list[NamedRef] = []
@@ -493,6 +498,17 @@ class YandexMusicAdapter:
         return self._tracks(raw, limit)
 
     # --- «Моя волна» ---------------------------------------------------
+    def tune_wave(self, mood: int, energy: int, novelty: int, familiar: int) -> bool:
+        # Сервис принимает два перечисления. Пустой language пропускает поле в SDK.
+        feeling="all"
+        if max(abs(mood-50),abs(energy-50))>=15:
+            if abs(energy-50)>abs(mood-50):
+                feeling="active" if energy>50 else "calm"
+            else:
+                feeling="fun" if mood>50 else "sad"
+        diversity="discover" if novelty-familiar>=15 else "favorite" if familiar-novelty>=15 else "default"
+        return bool(self._call(_vendor_method(self.client,"rotor_station_settings2"),WAVE_STATION,feeling,diversity,language="",retry=False))
+
     def wave_tracks(self, after: str | None = None) -> list[Track]:
         """Очередная пачка волны.
 
@@ -712,13 +728,15 @@ class YandexMusicAdapter:
         )
 
     @staticmethod
-    def _cover_url(item: Any, raw_albums: Any) -> str | None:
+    def _cover_url(item: Any, raw_albums: Any, *, nested: bool = False) -> str | None:
         """``https://…/%%`` из ``cover_uri`` трека или первого альбома.
 
         Размер вместо ``%%`` подставляет загрузчик обложек. Нестроковое или
         пустое значение — ``None`` (заглушка).
         """
         candidates = [getattr(item, "cover_uri", None)]
+        if nested:
+            candidates.append(getattr(getattr(item, "cover", None), "uri", None))
         if not isinstance(raw_albums, str):
             for entry in _sequence(raw_albums):
                 candidates.append(getattr(entry, "cover_uri", None))

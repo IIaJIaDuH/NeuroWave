@@ -8,6 +8,11 @@ from neurowave.domain import Track
 
 from ..components.page_status import StatefulArea
 from ..components.track_table import TrackTable
+from ..components.shelf import Shelf
+from ..components.plate import counter
+from ..timefmt import mmss
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QComboBox, QCheckBox
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import SECTION_LIBRARY, LikeController
 from ..data.loader import Loader, LoadResult
@@ -41,7 +46,18 @@ class LibraryPage:
         layout.setSpacing(12)
         title = QLabel("Медиатека")
         title.setObjectName("PageTitle")
-        layout.addWidget(title)
+        head = QHBoxLayout()
+        head.addWidget(title)
+        head.addStretch()
+        self.count = counter()
+        head.addWidget(self.count)
+        self.group = QComboBox()
+        self.group.addItems(["Альбомы", "Исполнители"])
+        self.group.setAccessibleName("Группировка")
+        head.addWidget(self.group)
+        self.list_mode = QCheckBox("Список")
+        head.addWidget(self.list_mode)
+        layout.addLayout(head)
         row = QHBoxLayout()
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Фильтр по названию, исполнителю, альбому")
@@ -52,6 +68,10 @@ class LibraryPage:
         self.refresh_button.setMinimumHeight(36)
         self.refresh_button.clicked.connect(self.reload)
         row.addWidget(self.filter, 1)
+        self.order = QComboBox()
+        self.order.addItems(["Как в сервисе", "Название", "Исполнитель", "Альбом"])
+        self.order.setAccessibleName("Сортировка")
+        row.addWidget(self.order)
         row.addWidget(self.refresh_button)
         layout.addLayout(row)
 
@@ -63,7 +83,18 @@ class LibraryPage:
         self.no_match = QLabel(NO_MATCH)
         self.no_match.setObjectName("Muted")
         self.no_match.setVisible(False)
+        self.shelf = Shelf(self.table, True)
+        content_layout.addWidget(self.shelf, 1)
         content_layout.addWidget(self.table, 1)
+        self.table.hide()
+        self.group.currentIndexChanged.connect(self._sync_no_match)
+        self.list_mode.toggled.connect(self.table.setVisible)
+        self.list_mode.toggled.connect(self.shelf.setHidden)
+        self.list_mode.toggled.connect(self.group.setDisabled)
+        self.order.currentIndexChanged.connect(
+            lambda i: self.table.sortByColumn(i if i else -1, Qt.SortOrder.AscendingOrder)
+        )
+        self.table.model().layoutChanged.connect(self._sync_no_match)
         content_layout.addWidget(self.no_match)
         self.area = StatefulArea(content, on_retry=self.reload)
         layout.addWidget(self.area, 1)
@@ -115,5 +146,11 @@ class LibraryPage:
         self._sync_no_match()
 
     def _sync_no_match(self) -> None:
-        shown = self.table.model().rowCount()
+        tracks = self.table.displayed_tracks()
+        self.shelf.regroup(self.group.currentIndex() == 1)
+        shown = len(tracks)
+        duration = mmss(sum(track.duration_ms or 0 for track in tracks))
+        self.count.setText(
+            f"ТРЕКОВ  {shown}   /   {duration}" if all(tr.duration_ms for tr in tracks) else f"ТРЕКОВ  {shown}"
+        )
         self.no_match.setVisible(self.area.status is PageStatus.READY and shown == 0 and self.table.source_count() > 0)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from ..navigation import Section, stage_text
+from ..navigation import Section
 from ..theme import DEEP_SPACE
 from .scroll import scrollable
 
@@ -21,7 +21,7 @@ def placeholder_page(item: Section, extra: QWidget | None = None) -> QScrollArea
     layout.addWidget(kicker)
     title = QLabel(item.title)
     title.setStyleSheet("font-size: 30px; font-weight: 700;")
-    note = QLabel(f"Раздел появится {stage_text(item)}")
+    note = QLabel("Отсек закрыт. Здесь скоро появятся новые возможности.")
     note.setObjectName("Muted")
     note.setWordWrap(True)
     note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)

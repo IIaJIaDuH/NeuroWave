@@ -367,6 +367,22 @@ class SoundLabEditor(QWidget):
         )
         self.draft_changed.emit()
 
+    def set_graphic_curve(self, frequencies, gains, preset: str="") -> None:
+        """Перестроить черновик за одно уведомление. Не применять к выходу."""
+        self._loading=True
+        try:
+            self.bands.setRowCount(0)
+            for frequency,gain in zip(frequencies,gains,strict=True):
+                self.add_row(EqBand("peaking",frequency,gain,1.4))
+            if preset:
+                self.name_edit.setText(preset)
+                self.id_edit.clear()
+                self.preamp.setValue(-4.0)
+            self.limiter_on.setChecked(True)
+        finally:
+            self._loading=False
+        self.draft_changed.emit()
+
     def add_row(self, band: EqBand | None = None) -> None:
         row = self.bands.rowCount()
         self.bands.insertRow(row)

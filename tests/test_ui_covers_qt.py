@@ -615,7 +615,7 @@ def test_album_focus_enabled_and_switches(make_window) -> None:
     album = page.mode_buttons["album"]
     assert album.isEnabled() and album.toolTip()
     assert page.mode_buttons["franky"].isEnabled()
-    assert not page.mode_buttons["spectrum"].isEnabled()
+    assert page.mode_buttons["spectrum"].isEnabled()
     assert page.mode_buttons["minimal"].isChecked() and page.album_cover.isHidden()
     album.click()
     assert album.isChecked() and not page.mode_buttons["minimal"].isChecked()

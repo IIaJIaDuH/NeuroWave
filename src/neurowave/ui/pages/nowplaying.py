@@ -17,10 +17,12 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen, QRadialGradient, QResizeEvent
-from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QButtonGroup, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ..components.cover import COVER_SIZE_LARGE, CoverService, CoverView
 from ..components.elided import ElidedLabel
+from ..components.vinyl import Vinyl
+from ..components.scope import Scope
 from ..components.transport import Guarded, LikeButton, ProgressControl, TransportRow
 from ..data.like_controller import LikeController
 from ..data.shell_policy import IdleHider
@@ -36,7 +38,7 @@ EXIT_TEXT = "Выйти из полноэкранного режима (Esc)"
 MODES: dict[str, tuple[str, str]] = {
     "minimal": ("Minimal", ""),
     "album": ("Album Focus", ""),
-    "spectrum": ("Spectrum", "Появится на этапе UI-07"),
+    "spectrum": ("Спектр", ""),
     "franky": ("Franky", ""),
 }
 MODE_TIPS = {
@@ -89,8 +91,8 @@ class NowPlayingPage(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(32, 24, 32, 24)
-        root.setSpacing(16)
+        root.setContentsMargins(22, 14, 22, 14)
+        root.setSpacing(8)
 
         # --- шапка: режимы и кнопка полного экрана -------------------------
         self.header = QWidget()
@@ -114,7 +116,7 @@ class NowPlayingPage(QWidget):
             if not ready:
                 button.setText(f"{label} · скоро")
                 button.setAccessibleName(f"{label} — скоро")
-                button.setStyleSheet("QPushButton:disabled { color: #6F717F; background: transparent; border: none; }")
+                button.setStyleSheet(f"color: {DEEP_SPACE.disabled};")
             button.setToolTip(reason or MODE_TIPS.get(mode, label))
             bold_font = button.font()
             bold_font.setBold(True)
@@ -124,7 +126,7 @@ class NowPlayingPage(QWidget):
             self.mode_buttons[mode] = button
             group.addButton(button)
             header.addWidget(button)
-        for mode in ("minimal", "album", "franky"):
+        for mode in ("minimal", "album", "spectrum", "franky"):
             self.mode_buttons[mode].toggled.connect(lambda checked, name=mode: self._on_mode_toggled(name, checked))
         header.addStretch(1)
         self.fullscreen_button = QPushButton(ENTER_TEXT)
@@ -136,6 +138,19 @@ class NowPlayingPage(QWidget):
         self.mode_note = QLabel("F11 — полный экран")
         self.mode_note.setObjectName("Muted")
         root.addWidget(self.mode_note)
+        self.mode_note.hide()
+        self.vinyl = Vinyl(260, request_size=COVER_SIZE_LARGE, service=covers, arm=True)
+        self.scope = Scope(spectrum=True)
+        if vm is not None:
+            self.scope.attach(vm, prefs)
+        self.stage = QWidget()
+        self.stage.setObjectName("Transparent")
+        self.stage.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        vinyl_layout = QVBoxLayout(self.stage)
+        vinyl_layout.setContentsMargins(0, 0, 0, 0)
+        vinyl_layout.addWidget(self.vinyl, 0, Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.stage, 20)
+        root.addWidget(self.scope, 4)
 
         # --- центр: обложка (Album Focus), название и исполнитель ----------------
         root.addStretch(1)
@@ -203,6 +218,12 @@ class NowPlayingPage(QWidget):
     # --- данные -----------------------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
         self._track = snap.track
+        if self.vinyl.isVisible():
+            self.vinyl.show_track(snap.track)
+        self.vinyl.drive(
+            snap.is_playing, self._prefs.franky_reduced or getattr(self._vm, "franky_reduced_motion", False)
+        )
+        self.scope.snapshot(snap)
         if self.franky is not None:
             self.franky.snapshot(snap)
         if self._album_on:
@@ -234,7 +255,7 @@ class NowPlayingPage(QWidget):
             self.franky = FrankyPanel(self._vm, self._likes, self._prefs, self)
             root = self.layout()
             assert isinstance(root, QVBoxLayout)
-            root.insertWidget(root.indexOf(self.title), self.franky, 0, Qt.AlignmentFlag.AlignHCenter)
+            root.insertWidget(root.indexOf(self.title), self.franky, 3, Qt.AlignmentFlag.AlignHCenter)
             for target in (self.franky, *self.franky.findChildren(QWidget)):
                 target.setMouseTracking(True)
                 target.installEventFilter(self)
@@ -242,8 +263,12 @@ class NowPlayingPage(QWidget):
             self.franky.setVisible(mode == "franky")
             layout = self.layout()
             assert layout is not None
-            layout.setSpacing(7 if mode == "franky" else 16)
-            self.mode_note.setVisible(mode != "franky" and not self.header.isHidden())
+            layout.setSpacing(7 if mode == "franky" else 8)
+            self.mode_note.hide()
+        self.stage.setVisible(mode == "minimal")
+        self.scope.setVisible(mode == "spectrum")
+        self.title.setVisible(mode != "franky" or self._fullscreen)
+        self.subtitle.setVisible(mode != "franky" or self._fullscreen)
         self._album_on = mode == "album"
         self.album_cover.setVisible(self._album_on)
         if self._album_on:
@@ -254,6 +279,15 @@ class NowPlayingPage(QWidget):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
+        if self._album_on and self.album_cover.state == "image":
+            with QPainter(self) as p:
+                pix = self.album_cover.pixmap().scaled(
+                    self.size(),
+                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                p.setOpacity(0.21)
+                p.drawPixmap((self.width() - pix.width()) // 2, (self.height() - pix.height()) // 2, pix)
         if self.franky is None or self.franky.isHidden():
             return
         painter = QPainter(self)
@@ -269,10 +303,22 @@ class NowPlayingPage(QWidget):
             pen = QPen(color, 1.2)
             painter.setPen(pen)
             y = center.y() + self.height() * offset
-            painter.drawArc(int(center.x() - radius * 1.05), int(y - radius * 0.42),
-                            int(radius * 2.1), int(radius * 0.84), 12 * 16, 156 * 16)
-            painter.drawArc(int(center.x() - radius * 1.05), int(y - radius * 0.42),
-                            int(radius * 2.1), int(radius * 0.84), 192 * 16, 156 * 16)
+            painter.drawArc(
+                int(center.x() - radius * 1.05),
+                int(y - radius * 0.42),
+                int(radius * 2.1),
+                int(radius * 0.84),
+                12 * 16,
+                156 * 16,
+            )
+            painter.drawArc(
+                int(center.x() - radius * 1.05),
+                int(y - radius * 0.42),
+                int(radius * 2.1),
+                int(radius * 0.84),
+                192 * 16,
+                156 * 16,
+            )
         painter.end()
 
     def _sync_album(self) -> None:
@@ -306,6 +352,7 @@ class NowPlayingPage(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self.vinyl.set_side(max(120, min(self.height() - (355 if self._fullscreen else 254), self.width() - 96, 540)))
         if self._album_on:
             self._fit_album()
 
@@ -317,6 +364,8 @@ class NowPlayingPage(QWidget):
     def set_fullscreen(self, on: bool) -> None:
         """Вызывает окно после входа/выхода; страница лишь прячет и возвращает управление."""
         self._fullscreen = on
+        self.title.setVisible(on or self.franky is None or self.franky.isHidden())
+        self.subtitle.setVisible(on or self.franky is None or self.franky.isHidden())
         self.fullscreen_button.setText(EXIT_TEXT if on else ENTER_TEXT)
         if on:
             self._hider.poke(self._clock())
@@ -329,7 +378,7 @@ class NowPlayingPage(QWidget):
         self.controls.setVisible(visible and (self._fullscreen or not self._external_transport))
         self.header.setVisible(visible)
         showing_franky = self.franky is not None and not self.franky.isHidden()
-        self.mode_note.setVisible(visible and not showing_franky)
+        self.mode_note.hide()
         if showing_franky:
             self.franky.show_controls(visible)
         if visible:

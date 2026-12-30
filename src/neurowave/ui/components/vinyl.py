@@ -1,0 +1,123 @@
+"""Прямой привод. Статичный блик и бороздки кешируются, вращается этикетка."""
+
+from time import monotonic
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
+from PySide6.QtGui import QPainter, QConicalGradient, QColor, QPen, QPixmap, QPainterPath
+from ..theme import DEEP_SPACE as t
+from .cover import CoverView, placeholder_pixmap
+from .plate import gradient
+
+
+def platter(side: int, dpr: float) -> QPixmap:
+    size = round(side * dpr)
+    pix = QPixmap(size, size)
+    pix.setDevicePixelRatio(dpr)
+    pix.fill(Qt.GlobalColor.transparent)
+    with QPainter(pix) as p:
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(side / 2, side / 2)
+        p.scale(side / 400, side / 400)
+        p.setPen(QPen(QColor(t.black), 3))
+        p.setBrush(gradient(-200, 400, t.rim, t.black, t.steel))
+        p.drawEllipse(QPointF(), 198, 198)
+        p.setPen(QPen(QColor(t.black), 9))
+        p.setBrush(QColor(t.panel))
+        p.drawEllipse(QPointF(), 191, 191)
+        p.setPen(QPen(QColor(t.rim), 3, Qt.PenStyle.DotLine))
+        p.drawEllipse(QPointF(), 192, 192)
+        g = QConicalGradient(0, 0, 15)
+        for i, c in enumerate(
+            ["#0d0e12", "#14151a", "#53545a", "#1d1e24", "#0a0b0d", "#15161a", "#30333c", "#07080a"] * 2 + ["#0d0e12"]
+        ):
+            g.setColorAt(i / 16, QColor(c))
+        p.setBrush(g)
+        p.setPen(QPen(QColor(t.black), 2))
+        p.drawEllipse(QPointF(), 186, 186)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for i in range(76, 186, 2):
+            p.setPen(QPen(QColor(0, 0, 0, 180 if i % 26 == 0 else 80), 1.4 if i % 26 == 0 else 0.7))
+            p.drawEllipse(QPointF(), i, i)
+        p.setPen(QPen(QColor(t.mint), 1.4))
+        p.drawEllipse(QPointF(), 73, 73)
+    return pix
+
+
+class Vinyl(CoverView):
+    def __init__(self, *args, arm: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.arm = arm
+        self.setObjectName("Transparent")
+        self._angle = 0.0
+        self._down = False
+        self._spinning = False
+        self._last = 0.0
+        self._deck: QPixmap | None = None
+        self._motor = QTimer(self)
+        self._motor.setInterval(40)
+        self._motor.timeout.connect(self._turn)
+
+    def _turn(self):
+        now = monotonic()
+        self._angle = (self._angle + min(0.1, now - self._last) * 200) % 360
+        self._last = now
+        self.update()
+
+    def drive(self, playing: bool, reduced: bool):
+        if self._down != playing:
+            self._down = playing
+            self.update()
+        self._spinning = playing and not reduced
+        self._sync()
+
+    def _sync(self):
+        if not self._spinning or not self.isVisible() or self.window().isMinimized():
+            self._motor.stop()
+        elif not self._motor.isActive():
+            self._last = monotonic()
+            self._motor.start()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync()
+
+    def hideEvent(self, event):
+        self._motor.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        side = self.width()
+        if not self._deck or self._deck.width() != round(side * self.devicePixelRatioF()):
+            self._deck = platter(side, self.devicePixelRatioF())
+        with QPainter(self) as p:
+            p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+            p.drawPixmap(0, 0, self._deck)
+            p.scale(side / 400, side / 400)
+            p.translate(200, 200)
+            p.save()
+            p.rotate(self._angle)
+            circle = QPainterPath()
+            circle.addEllipse(QPointF(), 72, 72)
+            p.setClipPath(circle)
+            pix = self.pixmap() if self._source is not None else placeholder_pixmap(150, 0, self._track_key)
+            p.drawPixmap(-72, -72, 144, 144, pix)
+            p.restore()
+            if self.arm:
+                p.setBrush(QColor(t.black))
+                p.setPen(QPen(QColor(t.rim), 3))
+                p.drawEllipse(QPointF(), 5, 5)
+                p.translate(174, -166)
+                p.setBrush(gradient(-20, 40, t.rim, t.steel, t.black))
+                p.drawEllipse(QPointF(), 21, 21)
+                p.rotate(21 if self._down else -2)
+                arm = QPainterPath(QPointF())
+                arm.lineTo(0, 145)
+                arm.quadTo(0, 165, -12, 177)
+                arm.lineTo(-26, 195)
+                for x, w, c in [(3, 16, t.black), (0, 11, t.steel), (-2, 4, t.ivory)]:
+                    p.setPen(QPen(QColor(c), w))
+                    p.drawPath(arm.translated(x, 0))
+                p.translate(-26, 195)
+                p.rotate(39)
+                p.setPen(QPen(QColor(t.rim), 2))
+                p.drawRoundedRect(QRectF(-11, -9, 22, 42), 3, 3)
+                p.fillRect(-7, 17, 14, 5, QColor(t.mint))

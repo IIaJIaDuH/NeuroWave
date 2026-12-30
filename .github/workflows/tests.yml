@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/franky-console]
   pull_request:
 
 jobs:
@@ -95,6 +95,21 @@ jobs:
           sudo apt-get install -y --no-install-recommends libegl1 libxkbcommon0 mpv
           pip install -e '.[dev,local,mpris,ui,franky]'
           python tools/build_franky.py
+
+      - name: Снять экраны плеера
+        env:
+          NEUROWAVE_KEYRING: "off"
+          QT_QPA_PLATFORM: "offscreen"
+        run: |
+          python -m tools.screens screens/desktop
+          python -m tools.screens screens/compact 900 600
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: neurowave-qt
+          path: screens/
+          if-no-files-found: error
 
       - name: Полный прогон с окном
         env:
