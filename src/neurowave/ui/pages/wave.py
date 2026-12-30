@@ -292,7 +292,7 @@ class WavePage:
         state = self._state
         ready = state.status is PageStatus.READY
         self.status.setText(WAVE_ON if self._wave_active else WAVE_OFF)
-        self.heading.setText("В эфире" if self._wave_active else "О волне")
+        self.heading.setText("В эфире" if self._wave_active else "Не в эфире")
         track = self._track
         self.current_track.setVisible(track is not None)
         if track is not None:

@@ -220,6 +220,7 @@ class PlayerBar(Plate):
         for profile_id, item in BUILTIN_PROFILES.items():
             self.profile.addItem(item.name, profile_id)
         self.output = _SoundChoice("Аудиовыход", 2)
+        self.output.addItem("Авто", "auto")  # пока список выходов загружается
         sound_row.addWidget(self.pure)
         sound_row.addWidget(self.profile, 8)
         sound_row.addWidget(self.output, 4)
