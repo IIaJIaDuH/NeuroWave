@@ -105,7 +105,8 @@ def test_crashed_renderer_comes_back_and_gives_up_after_three_restarts(app, monk
         assert wait_for(lambda: portrait.frames > count)
         portrait._process.kill()
         assert wait_for(lambda: portrait.fallback)
-        assert not portrait.restarting and "Статичный портрет" in panel.note.text()
+        assert not portrait.restarting
+        assert wait_for(lambda: "Статичный портрет" in panel.note.text())
     finally:
         panel.shutdown()
         panel.close()
