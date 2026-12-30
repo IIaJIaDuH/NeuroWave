@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import struct
 from collections import deque
 from pathlib import Path
@@ -26,6 +27,18 @@ STALL_TIMEOUT = 15.0
 # 15 кадров в секунду: рендер кадра дорог, 30 кадров съедали заметную
 # долю ядра при открытом разделе Франки (аудит 22.12.2026).
 FRAME_INTERVAL_MS = 67
+# Упавший рендерер, который уже рисовал, поднимается снова: через 1, 5 и 30 с.
+# Пять минут без сбоев возвращают все три попытки.
+RESTART_DELAYS_MS = (1000, 5000, 30000)
+HEALTHY_AFTER = 300.0
+
+
+def _release_memory() -> None:
+    """Вернуть системе ~17 МБ временных копий портрета. Без glibc ничего не делает."""
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except (AttributeError, OSError):
+        pass
 
 
 class Portrait(QWidget):
@@ -44,6 +57,11 @@ class Portrait(QWidget):
         self._epoch = 0
         self._stalled: float = 0.0
         self._broken = not RENDERER.is_file()
+        self._restarts = 0
+        self._drawn_at: float | None = None  # первый кадр нынешнего процесса
+        self._retry = QTimer(self)
+        self._retry.setSingleShot(True)
+        self._retry.timeout.connect(self.start)
         self.frames = 0
 
     def sizeHint(self) -> QSize:
@@ -52,6 +70,10 @@ class Portrait(QWidget):
     @property
     def fallback(self) -> bool:
         return self._broken
+
+    @property
+    def restarting(self) -> bool:
+        return self._retry.isActive()
 
     def start(self) -> None:
         if self._source.isNull():
@@ -76,12 +98,23 @@ class Portrait(QWidget):
                 self._failure(proc)
 
     def _failure(self, proc: QProcess) -> None:
-        if proc is self._process:
+        if proc is not self._process:
+            return
+        drawn_at = self._drawn_at
+        self.stop()
+        if drawn_at is not None and monotonic() - drawn_at > HEALTHY_AFTER:
+            self._restarts = 0
+        # Процесс, который не нарисовал ни кадра, не заработает и со второго раза.
+        if drawn_at is None or self._restarts >= len(RESTART_DELAYS_MS):
             self._broken = True
-            self.stop()
-            self.update()
+        else:
+            self._retry.start(RESTART_DELAYS_MS[self._restarts])
+            self._restarts += 1
+        self.update()
 
     def stop(self, *, closing: bool = False) -> None:
+        self._retry.stop()
+        self._drawn_at = None
         proc, self._process = self._process, None
         if proc is not None:
             if proc.state() != QProcess.ProcessState.NotRunning:
@@ -134,6 +167,9 @@ class Portrait(QWidget):
             im = QImage(bytes(self._buffer), SIZE, SIZE, SIZE * 3, QImage.Format.Format_RGB888)
             self._image = im.copy()
             self.frames += 1
+            if self._drawn_at is None:
+                self._drawn_at = monotonic()
+                _release_memory()
             self.update()
         else:
             self._last = ()
@@ -346,6 +382,8 @@ class FrankyPanel(QWidget):
         self.portrait.submit(self.pose, engine.generation, now)
         if self.portrait.fallback:
             text = "Статичный портрет · соберите модуль анимации"
+        elif self.portrait.restarting:
+            text = "Анимация перезапускается"
         elif engine.reduced:
             text = "Меньше движения"
         elif self._vm and engine.accepts_audio:
