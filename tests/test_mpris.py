@@ -158,7 +158,7 @@ def test_properties_reflect_state() -> None:
 
     paused = properties(snapshot(status=PlayerStatus.PAUSED))
     assert paused["PlaybackStatus"] == "Paused"
-    assert paused["CanPause"] is False
+    assert paused["CanPause"] is True
     assert paused["CanSeek"] is True
 
     stopped = properties(snapshot(status=PlayerStatus.STOPPED))

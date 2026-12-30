@@ -41,7 +41,7 @@
 ### Простая установка
 
 ```bash
-sudo apt install git python3-venv mpv g++ pipewire-bin
+sudo apt install git python3-venv mpv g++ pipewire-bin libxcb-cursor0
 git clone https://github.com/IIaJIaDuH/NeuroWave.git
 cd NeuroWave
 ./packaging/install.sh

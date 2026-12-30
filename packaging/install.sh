@@ -113,6 +113,11 @@ check_system() {
     python3 -I -c 'import ensurepip, venv' >/dev/null 2>&1 || required+=(python3-venv)
   fi
   command -v mpv >/dev/null 2>&1 || required+=(mpv)
+  # Без неё Qt 6.5+ не открывает окно в X11, а проверка offscreen этого не видит.
+  if command -v ldconfig >/dev/null 2>&1 && ! ldconfig -p 2>/dev/null | grep -q 'libxcb-cursor\.so'; then
+    optional+=(libxcb-cursor0)
+    warn "нет libxcb-cursor0: окно может не открыться в X11"
+  fi
 
   if command -v "${CXX:-g++}" >/dev/null 2>&1; then
     HAVE_CXX=1

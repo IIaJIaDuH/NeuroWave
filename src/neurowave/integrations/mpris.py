@@ -221,7 +221,9 @@ def properties(snapshot: MprisSnapshot) -> dict[str, Any]:
         "MinimumRate": 1.0,
         "MaximumRate": 1.0,
         "CanPlay": has_track,
-        "CanPause": snapshot.status is PlayerStatus.PLAYING,
+        # По спецификации это свойство трека, а не состояния: иначе часть панелей
+        # прячет кнопку на паузе и не может продолжить.
+        "CanPause": has_track,
         "CanGoNext": has_track,
         "CanGoPrevious": has_track,
         "CanSeek": has_track and snapshot.is_active,
