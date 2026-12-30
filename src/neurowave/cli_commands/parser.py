@@ -131,6 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
     app = sub.add_parser("app", help="графическое окно (Qt): транспорт, громкость, звук, выход")
     app.add_argument("--franky-memory", metavar="PROFILE",
                      help="эксперимент: разрешить локальную память Франки для выбранного профиля")
+    app.add_argument(
+        "--no-mpris", dest="mpris", action="store_false", help="не публиковать MPRIS (медиа-клавиши)"
+    )
     return parser
 
 

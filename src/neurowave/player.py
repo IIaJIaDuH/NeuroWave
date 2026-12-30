@@ -36,7 +36,7 @@ from .events import (
     VolumeLimited,
     parse_event,
 )
-from .errors import NeuroWaveError, PlayerError, TrackUnavailable
+from .errors import NeuroWaveError, PlayerError, TrackUnavailable, error_kind
 from .franky.recorder import ListeningRecorder
 from .franky.taste import Outcome
 from .playback.outputs import OutputManager
@@ -911,10 +911,10 @@ class PlayerService:
             type(exc).__name__,
             exc,
         )
-        self._emit(PlaybackError(error=str(exc)))
+        self._emit(PlaybackError(error=str(exc), kind=error_kind(exc)))
         self.state.set_overlay(Overlay.TRACK_UNAVAILABLE, str(exc))
         if self._failures >= MAX_CONSECUTIVE_FAILURES:
-            self._emit(PlaybackFailed(error=str(exc)))
+            self._emit(PlaybackFailed(error=str(exc), kind=error_kind(exc)))
             self._finish()
             return False
         if self.queue.next(automatic=True) is None:
@@ -999,7 +999,7 @@ class PlayerService:
                         title,
                         position,
                     )
-                    self._emit(PlaybackError(error=str(error)))
+                    self._emit(PlaybackError(error=str(error), kind=error_kind(error)))
                     self.state.set_overlay(Overlay.TRACK_UNAVAILABLE, str(error))
                     try:
                         self._start_current(

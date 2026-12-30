@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from .data.error_notice import DIAGNOSTICS, LOGIN, RETRY, RETRY_WAVE, SOUND_LAB
 from .data.page_state import PageStatus
 from .navigation import HOME, SECTIONS, section
 from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
@@ -214,11 +215,8 @@ def _build_window(
     from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
     from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
     from PySide6.QtWidgets import (
-        QAbstractButton,
         QApplication,
-        QComboBox,
         QHBoxLayout,
-        QLineEdit,
         QMainWindow,
         QMessageBox,
         QProxyStyle,
@@ -270,6 +268,8 @@ def _build_window(
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
     from .components.cover import CoverService
+    from .components.error_bar import ErrorBar
+    from .components.keyboard import PlayerKeys, allows_space, enter_as_double_click
     from .components.track_table import TrackTable
     from .components.player_bar import PlayerBar
     from .components.sidebar import Sidebar
@@ -396,6 +396,7 @@ def _build_window(
         soundlab.update_state(snap)
         settings_page.update_state(snap)
         events = vm.drain()
+        error_bar.feed(events)
         normal = ""
         cleared = False
         fresh_errors: list[str] = []
@@ -631,6 +632,20 @@ def _build_window(
 
     search.on_query_changed = open_search_for_query
 
+    def open_settings(section_id: str) -> None:
+        sidebar.select("settings")
+        settings_page.select_section(section_id)
+
+    error_bar = ErrorBar(
+        {
+            RETRY: lambda: guarded("Повторить", vm.retry),
+            RETRY_WAVE: lambda: guarded("Повторить", vm.start_wave),
+            LOGIN: lambda: open_settings("sources"),
+            SOUND_LAB: lambda: sidebar.select("soundlab"),
+            DIAGNOSTICS: lambda: open_settings("diagnostics"),
+        }
+    )
+
     central = QWidget()
     outer = QVBoxLayout(central)
     outer.setContentsMargins(0, 0, 0, 0)
@@ -642,10 +657,12 @@ def _build_window(
     body.addWidget(pages, 1)
     outer.addWidget(topbar)
     outer.addLayout(body, 1)
+    outer.addWidget(error_bar)
     outer.addWidget(player_bar)
     window.setCentralWidget(central)
     for table in window.findChildren(TrackTable):
         table.set_covers(covers)  # обложки только в видимых строках
+    enter_as_double_click(queue_page.list)
 
     def apply_sidebar_width(width: int) -> None:
         if prefs.sidebar_collapsed is not None:
@@ -681,7 +698,7 @@ def _build_window(
 
     # Явный Tab-порядок: sidebar → страница → player bar → настройки в topbar.
     chain: list[QWidget] = [sidebar.buttons[item.id] for item in SECTIONS]
-    chain += [home.wave_button]
+    chain += [home.wave_button, error_bar.action_button, error_bar.close_button]
     chain += [
         player_bar.like_button,
         player_bar.prev_button,
@@ -715,17 +732,9 @@ def _build_window(
         )
 
     def toggle_from_keyboard() -> None:
-        # Space работает как play/pause, пока пользователь не вводит текст и
-        # не нажимает кнопку (для кнопки Space означает её нажатие).
-        focus = QApplication.focusWidget()
-        if isinstance(focus, QLineEdit):
-            return
-        if isinstance(focus, QComboBox):
-            return
-        if isinstance(focus, QAbstractButton):
-            focus.click()
-            return
-        guarded("Пауза", vm.toggle)
+        # Правило «когда Space не наш» описано в components/keyboard.py.
+        if allows_space(QApplication.focusWidget()):
+            guarded("Пауза", vm.toggle)
 
     def focus_search() -> None:
         # Ctrl+F открывает «Поиск», включая поле в верхней панели.
@@ -742,6 +751,7 @@ def _build_window(
         fullscreen["maximized"] = window.isMaximized()
         for part in (sidebar, topbar, player_bar):
             part.hide()
+        error_bar.set_suppressed(True)  # в полном экране ошибку показывает его строка статуса
         nowplaying.set_fullscreen(True)
         window.showFullScreen()
         window.setFocus()
@@ -752,6 +762,7 @@ def _build_window(
         fullscreen["on"] = False
         for part in (sidebar, topbar, player_bar):
             part.show()
+        error_bar.set_suppressed(False)
         nowplaying.set_fullscreen(False)
         if fullscreen["maximized"]:
             window.showMaximized()
@@ -782,6 +793,7 @@ def _build_window(
                 covers=covers,
             )
             mini_ref["mini"] = mini
+            keys.watch(mini)
         mini.update_state(vm.snapshot())
         mini.set_error(str(errors["error"]))
         mini.open()
@@ -810,9 +822,9 @@ def _build_window(
             stylesheet=window.styleSheet(),
         )
 
-    space = QShortcut(QKeySequence(Qt.Key.Key_Space), window)
-    space.setContext(Qt.ShortcutContext.WindowShortcut)
-    space.activated.connect(toggle_from_keyboard)
+    # Не QShortcut: фильтр видит клавишу раньше кнопок, таблиц и списков.
+    keys = PlayerKeys(toggle_from_keyboard, window)
+    keys.watch(window)
     find = QShortcut(QKeySequence.StandardKey.Find, window)
     find.setContext(Qt.ShortcutContext.WindowShortcut)
     find.activated.connect(focus_search)
@@ -858,6 +870,7 @@ def _build_window(
     window._nav_buttons = sidebar.buttons  # type: ignore[attr-defined]
     window._topbar = topbar  # type: ignore[attr-defined]
     window._player_bar = player_bar  # type: ignore[attr-defined]
+    window._error_bar = error_bar  # type: ignore[attr-defined]
     window._save_state = save_window_state if persist else (lambda: None)  # type: ignore[attr-defined]
     window._toggle_from_keyboard = toggle_from_keyboard  # type: ignore[attr-defined]
     window._prefs = prefs  # type: ignore[attr-defined]
@@ -867,6 +880,7 @@ def _build_window(
     window._open_mini = open_mini  # type: ignore[attr-defined]
     window._mini_player = lambda: mini_ref["mini"]  # type: ignore[attr-defined]
     window._request_quit = request_quit  # type: ignore[attr-defined]
+    window._restore_main = restore_main  # type: ignore[attr-defined]
     window._enter_fullscreen = enter_fullscreen  # type: ignore[attr-defined]
     window._exit_fullscreen = exit_fullscreen  # type: ignore[attr-defined]
     window._is_fullscreen = lambda: bool(fullscreen["on"])  # type: ignore[attr-defined]
@@ -878,12 +892,14 @@ def run_window(
     catalog: CatalogGateway | None = None,
     save_settings: Callable[[], None] | None = None,
     cover_dir: Path | None = None,
+    mpris: bool = False,
 ) -> int:
     """Показать окно и блокироваться до закрытия.
 
     ``save_settings`` — запись настроек на диск после подтверждённого изменения
     на странице «Настройки» (вызывается в потоке загрузчика). ``cover_dir`` —
     каталог кеша обложек; по умолчанию ``Paths.resolve().cache_dir / "covers"``.
+    ``mpris`` публикует окно для медиа-клавиш и системной панели.
     """
     import signal
     from neurowave.config import Paths
@@ -916,6 +932,11 @@ def run_window(
         cover_dir=cover_dir if cover_dir is not None else Paths.resolve().cache_dir / "covers",
     )
     window.show()
+    stop_mpris: Callable[[], None] | None = None
+    if mpris:
+        from .mpris_window import attach_mpris
+
+        stop_mpris = attach_mpris(player, window)  # не ждёт шину
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.
     app.aboutToQuit.connect(window._save_state)
@@ -946,6 +967,8 @@ def run_window(
         return app.exec()
     finally:
         heartbeat.stop()
+        if stop_mpris is not None:
+            stop_mpris()
         for signum, handler in previous.items():
             try:
                 signal.signal(signum, handler)

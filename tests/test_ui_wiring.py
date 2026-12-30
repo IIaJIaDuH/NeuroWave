@@ -101,7 +101,7 @@ def test_cmd_app_passes_catalog_gateway(monkeypatch) -> None:
     monkeypatch.setattr(playback, "_build_player", lambda args, ctx: player)
     monkeypatch.setattr(app_module, "is_available", lambda: (True, ""))
 
-    def fake_run(p, catalog=None, save_settings=None):
+    def fake_run(p, catalog=None, save_settings=None, mpris=False):
         captured["player"] = p
         captured["catalog"] = catalog
         captured["save_settings"] = save_settings

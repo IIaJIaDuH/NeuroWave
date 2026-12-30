@@ -968,7 +968,7 @@
     },
     "app": {
       "help": "",
-      "option_help": "usage: neurowave app [-h] [--franky-memory PROFILE] options: -h, --help show this help message and exit --franky-memory PROFILE эксперимент: разрешить локальную память Франки для выбранного профиля",
+      "option_help": "usage: neurowave app [-h] [--franky-memory PROFILE] [--no-mpris] options: -h, --help show this help message and exit --franky-memory PROFILE эксперимент: разрешить локальную память Франки для выбранного профиля --no-mpris не публиковать MPRIS (медиа-клавиши)",
       "options": [
         {
           "dest": "help",
@@ -996,6 +996,19 @@
           "type": null,
           "action": "_StoreAction",
           "help": "эксперимент: разрешить локальную память Франки для выбранного профиля"
+        },
+        {
+          "dest": "mpris",
+          "option_strings": [
+            "--no-mpris"
+          ],
+          "required": false,
+          "nargs": 0,
+          "choices": null,
+          "default": true,
+          "type": null,
+          "action": "_StoreFalseAction",
+          "help": "не публиковать MPRIS (медиа-клавиши)"
         }
       ]
     }
