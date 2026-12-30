@@ -18,6 +18,8 @@ from .dsp_profiles import BUILTIN_PROFILES, DEFAULT_PROFILE_ID, AudioProfile, Ds
 class ProfileStoreError(NeuroWaveError):
     """Профиль нельзя сохранить или удалить."""
 
+    kind = "sound"
+
 
 @dataclass
 class ProfileRegistry:

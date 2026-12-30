@@ -23,7 +23,7 @@ from ..audio.dsp_profiles import AudioProfile, DspMode
 from ..dispatcher import Command, CommandDispatcher
 from ..config import Settings
 from ..domain import Track
-from ..errors import NeuroWaveError
+from ..errors import NeuroWaveError, error_kind
 from ..events import PlayerEvent, parse_event
 from ..player import QueueView
 
@@ -121,6 +121,7 @@ _COMMAND_ERROR_TITLES = {
     "mode": "не удалось переключить режим обработки",
     "volume": "не удалось изменить громкость",
     "toggle": "не удалось переключить воспроизведение",
+    "play-current": "не удалось начать воспроизведение",
     "next": "не удалось переключить трек",
     "previous": "не удалось переключить трек",
     "stop": "не удалось остановить воспроизведение",
@@ -182,6 +183,12 @@ def _error_message(title: str, error: BaseException | None) -> str:
         if detail:
             return f"{title} — {detail}"
     return title
+
+
+def _error_cause(error: BaseException | None) -> str:
+    """Причина под обобщённой ошибкой («ни один трек»), без секретов."""
+    cause = getattr(error, "__cause__", None)
+    return _sanitize_error_text(cause) if isinstance(cause, NeuroWaveError) else ""
 
 
 def _command_error_message(command: Command) -> str:
@@ -285,6 +292,8 @@ class PlayerViewModel:
     def on_event(self, name: str, payload: dict[str, Any] | None = None) -> None:
         """Вызывается из аудиопотока: только очередь, без виджетов."""
         data = dict(payload or {})
+        if name in ("error", "failed") and data.get("error"):
+            data["error"] = _sanitize_error_text(data["error"])
         self._events.put(PendingEvent(name, data, parse_event(name, data)))
 
     def _on_command_error(self, command: Command) -> None:
@@ -321,6 +330,8 @@ class PlayerViewModel:
                     "command": command.name,
                     "message": message,
                     "command_id": command.id,
+                    "kind": error_kind(command.error),
+                    "cause": _error_cause(command.error),
                 },
             )
         )
@@ -407,7 +418,7 @@ class PlayerViewModel:
         self._events.put(
             PendingEvent(
                 name="command_error",
-                payload={"command": "ui", "message": message, "command_id": 0},
+                payload={"command": "ui", "message": message, "command_id": 0, "kind": error_kind(error)},
             )
         )
 
@@ -552,6 +563,10 @@ class PlayerViewModel:
 
     def toggle(self) -> None:
         self._cmd("toggle", self.player.toggle_pause)
+
+    def retry(self) -> None:
+        """Играть текущий трек; в отличие от `toggle`, играющий не ставит на паузу."""
+        self._nav("play-current", self.player.play_current)
 
     def next(self) -> None:
         self._nav("next", self.player.next_track)

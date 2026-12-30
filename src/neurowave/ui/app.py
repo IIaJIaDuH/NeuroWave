@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from .data.error_notice import DIAGNOSTICS, LOGIN, RETRY, RETRY_WAVE, SOUND_LAB
 from .data.page_state import PageStatus
 from .navigation import HOME, SECTIONS, section
 from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
@@ -267,6 +268,7 @@ def _build_window(
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
     from .components.cover import CoverService
+    from .components.error_bar import ErrorBar
     from .components.keyboard import PlayerKeys, allows_space, enter_as_double_click
     from .components.track_table import TrackTable
     from .components.player_bar import PlayerBar
@@ -394,6 +396,7 @@ def _build_window(
         soundlab.update_state(snap)
         settings_page.update_state(snap)
         events = vm.drain()
+        error_bar.feed(events)
         normal = ""
         cleared = False
         fresh_errors: list[str] = []
@@ -628,6 +631,20 @@ def _build_window(
 
     search.on_query_changed = open_search_for_query
 
+    def open_settings(section_id: str) -> None:
+        sidebar.select("settings")
+        settings_page.select_section(section_id)
+
+    error_bar = ErrorBar(
+        {
+            RETRY: lambda: guarded("Повторить", vm.retry),
+            RETRY_WAVE: lambda: guarded("Повторить", vm.start_wave),
+            LOGIN: lambda: open_settings("sources"),
+            SOUND_LAB: lambda: sidebar.select("soundlab"),
+            DIAGNOSTICS: lambda: open_settings("diagnostics"),
+        }
+    )
+
     central = QWidget()
     outer = QVBoxLayout(central)
     outer.setContentsMargins(0, 0, 0, 0)
@@ -639,6 +656,7 @@ def _build_window(
     body.addWidget(pages, 1)
     outer.addWidget(topbar)
     outer.addLayout(body, 1)
+    outer.addWidget(error_bar)
     outer.addWidget(player_bar)
     window.setCentralWidget(central)
     for table in window.findChildren(TrackTable):
@@ -679,7 +697,7 @@ def _build_window(
 
     # Явный Tab-порядок: sidebar → страница → player bar → настройки в topbar.
     chain: list[QWidget] = [sidebar.buttons[item.id] for item in SECTIONS]
-    chain += [home.wave_button]
+    chain += [home.wave_button, error_bar.action_button, error_bar.close_button]
     chain += [
         player_bar.like_button,
         player_bar.prev_button,
@@ -732,6 +750,7 @@ def _build_window(
         fullscreen["maximized"] = window.isMaximized()
         for part in (sidebar, topbar, player_bar):
             part.hide()
+        error_bar.set_suppressed(True)  # в полном экране ошибку показывает его строка статуса
         nowplaying.set_fullscreen(True)
         window.showFullScreen()
         window.setFocus()
@@ -742,6 +761,7 @@ def _build_window(
         fullscreen["on"] = False
         for part in (sidebar, topbar, player_bar):
             part.show()
+        error_bar.set_suppressed(False)
         nowplaying.set_fullscreen(False)
         if fullscreen["maximized"]:
             window.showMaximized()
@@ -849,6 +869,7 @@ def _build_window(
     window._nav_buttons = sidebar.buttons  # type: ignore[attr-defined]
     window._topbar = topbar  # type: ignore[attr-defined]
     window._player_bar = player_bar  # type: ignore[attr-defined]
+    window._error_bar = error_bar  # type: ignore[attr-defined]
     window._save_state = save_window_state if persist else (lambda: None)  # type: ignore[attr-defined]
     window._toggle_from_keyboard = toggle_from_keyboard  # type: ignore[attr-defined]
     window._prefs = prefs  # type: ignore[attr-defined]

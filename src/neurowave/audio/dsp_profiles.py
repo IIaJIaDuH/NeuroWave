@@ -44,6 +44,8 @@ BAND_KINDS = ("peaking", "lowshelf", "highshelf")
 class DspError(NeuroWaveError):
     """Некорректный профиль звука или невозможный граф фильтров."""
 
+    kind = "sound"
+
 
 class DspMode(str, Enum):
     """Режим тракта: обход наших фильтров или обработка."""

@@ -114,12 +114,14 @@ class WaveExtended(PlayerEvent):
 class PlaybackError(PlayerEvent):
     name = EventName.ERROR
     error: str
+    kind: str = "other"  # вид по типу исключения, см. errors.error_kind
 
 
 @dataclass(frozen=True)
 class PlaybackFailed(PlayerEvent):
     name = EventName.FAILED
     error: str
+    kind: str = "other"  # вид по типу исключения, см. errors.error_kind
 
 
 @dataclass(frozen=True)
