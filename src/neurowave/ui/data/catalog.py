@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from neurowave.domain import NamedRef, SearchResults, Track
+from neurowave.domain import NamedRef, SearchResults, Track, WaveChoice
 from neurowave.errors import CapabilityMissing
 from neurowave.providers.base import Capability
-from neurowave.providers.protocols import CAPABILITY_PROTOCOLS, implements
+from neurowave.providers.protocols import CAPABILITY_PROTOCOLS, TrackDislike, WaveTuning, implements
 from neurowave.providers.router import ProviderRouter
 from neurowave.storage.db import Database
 
@@ -80,22 +80,26 @@ class CatalogGateway:
             raise CapabilityMissing(message)
 
     def can_tune_wave(self) -> bool:
-        return callable(getattr(self._adapter,"tune_wave",None))
+        return implements(self._adapter, WaveTuning)
 
-    def tune_wave(self, values: tuple[int,...]) -> list[str]:
+    def describe_wave(self, values: tuple[int | None, ...]) -> WaveChoice:
+        """Без сети и диска: можно звать из GUI-потока."""
+        choice: WaveChoice = self._adapter.describe_wave(*values)
+        return choice
+
+    def tune_wave(self, values: tuple[int | None, ...]) -> list[str]:
         if not self.can_tune_wave():
             raise CapabilityMissing("У сервиса нет настроек волны")
         return ["Сохранено в сервисе"] if self._adapter.tune_wave(*values) else []
 
     def can_dislike_wave(self) -> bool:
-        return self.supports(Capability.PERSONAL_RADIO) and callable(getattr(self._adapter, "wave_feedback", None))
+        return self.supports(Capability.PERSONAL_RADIO) and implements(self._adapter, TrackDislike)
 
-    def dislike_wave(self,track:Track) -> list[str]:
+    def dislike_wave(self, track: Track) -> list[str]:
+        """Отметка «не рекомендовать» в аккаунте. Это не отзыв станции: настройка отзывов ни при чём."""
         if not self.can_dislike_wave():
-            raise CapabilityMissing("Сервис не принимает отзывы")
-        if not self._adapter.wave_feedback("dislike", track.id, ignore_errors=False):
-            return ["Сервис не подтвердил отзыв"]
-        return ["Отзыв отправлен"]
+            raise CapabilityMissing("Сервис не умеет отмечать «Не нравится»")
+        return ["Отмечено: не рекомендовать"] if self._adapter.dislike(track.id) else []
 
     def wave_source(self) -> str:
         """Название источника «Моей волны»; без нужных возможностей — ``CapabilityMissing``."""

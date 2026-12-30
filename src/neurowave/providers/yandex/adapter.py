@@ -33,6 +33,7 @@ from ...domain import (
     SearchResults,
     StreamInfo,
     Track,
+    WaveChoice,
 )
 from ...errors import (
     ApiError,
@@ -55,7 +56,6 @@ FEEDBACK_TYPES = {
     "finished": "trackFinished",
     "skip": "skip",
     "like": "like",
-    "dislike": "dislike",
 }
 
 #: Верхняя граница суммарного ожидания между повторами. Даже при большом
@@ -498,16 +498,50 @@ class YandexMusicAdapter:
         return self._tracks(raw, limit)
 
     # --- «Моя волна» ---------------------------------------------------
-    def tune_wave(self, mood: int, energy: int, novelty: int, familiar: int) -> bool:
-        # Сервис принимает два перечисления. Пустой language пропускает поле в SDK.
-        feeling="all"
-        if max(abs(mood-50),abs(energy-50))>=15:
-            if abs(energy-50)>abs(mood-50):
-                feeling="active" if energy>50 else "calm"
-            else:
-                feeling="fun" if mood>50 else "sad"
-        diversity="discover" if novelty-familiar>=15 else "favorite" if familiar-novelty>=15 else "default"
-        return bool(self._call(_vendor_method(self.client,"rotor_station_settings2"),WAVE_STATION,feeling,diversity,language="",retry=False))
+    @staticmethod
+    def describe_wave(
+        mood: int | None, energy: int | None, novelty: int | None, familiar: int | None
+    ) -> WaveChoice:
+        """Четыре ручки сводятся к двум перечислениям сервиса. ``None`` — ручку не трогали."""
+        feeling: str | None = None
+        source = ""
+        if mood is not None or energy is not None:
+            feeling = "all"
+            mood_shift = (50 if mood is None else mood) - 50
+            energy_shift = (50 if energy is None else energy) - 50
+            if max(abs(mood_shift), abs(energy_shift)) >= 15:
+                if abs(energy_shift) > abs(mood_shift):
+                    feeling, source = ("active" if energy_shift > 0 else "calm"), "energy"
+                else:
+                    feeling, source = ("fun" if mood_shift > 0 else "sad"), "mood"
+        selection: str | None = None
+        if novelty is not None or familiar is not None:
+            balance = (50 if novelty is None else novelty) - (50 if familiar is None else familiar)
+            selection = "discover" if balance >= 15 else "favorite" if balance <= -15 else "default"
+        return WaveChoice(feeling, selection, source)
+
+    def tune_wave(self, mood: int | None, energy: int | None, novelty: int | None, familiar: int | None) -> bool:
+        choice = self.describe_wave(mood, energy, novelty, familiar)
+        feeling, diversity = choice.feeling, choice.selection
+        if feeling is None and diversity is None:
+            return False
+        if feeling is None or diversity is None:
+            # Сервис принимает обе настройки вместе: нетронутую берём из аккаунта, а не выдумываем.
+            stations = self._call(_vendor_method(self.client, "rotor_station_info"), WAVE_STATION)
+            current = getattr(next(iter(_sequence(stations)), None), "settings2", None)
+            feeling = feeling or getattr(current, "mood_energy", None)
+            diversity = diversity or getattr(current, "diversity", None)
+            if not feeling or not diversity:
+                raise ApiError("Не удалось прочитать настройки аккаунта, ничего не изменено")
+        # Пустой language пропускает поле в SDK.
+        method = _vendor_method(self.client, "rotor_station_settings2")
+        return bool(self._call(method, WAVE_STATION, feeling, diversity, language="", retry=False))
+
+    def dislike(self, track_id: str) -> bool:
+        """«Не рекомендовать» трек в аккаунте; сервис заодно снимает лайк."""
+        method = _vendor_method(self.client, "users_dislikes_tracks_add")
+        # Запись: ровно одна попытка, как у лайка.
+        return bool(self._call(method, [track_id], retry=False))
 
     def wave_tracks(self, after: str | None = None) -> list[Track]:
         """Очередная пачка волны.

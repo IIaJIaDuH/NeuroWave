@@ -202,3 +202,12 @@ def chunked(items: Sequence[Track], size: int) -> list[Sequence[Track]]:
     if size <= 0:
         raise ValueError("size must be positive")
     return [items[i : i + size] for i in range(0, len(items), size)]
+
+
+@dataclass(frozen=True)
+class WaveChoice:
+    """Выбор настроек волны по ручкам: ``None`` — эту настройку не менять."""
+
+    feeling: str | None  # all, fun, sad, active, calm
+    selection: str | None  # default, discover, favorite
+    feeling_from: str = ""  # "mood", "energy" или "" (ни одна не отклонена от середины)

@@ -320,6 +320,57 @@ def _text_room(combo) -> int:
     return field.width()
 
 
+# --- моя волна --------------------------------------------------------------
+def test_wave_applies_only_changed_knobs(make):
+    window, player, _, catalog = make()
+    player.start_wave()
+    page = open_page(window, "wave")
+    assert not page.apply_knobs.isEnabled()
+    assert [v.text() for v in page.values] == ["не менять"] * 4
+    page.knobs[2].setValue(90)
+    assert [v.text() for v in page.values] == ["не менять", "не менять", "открытия", "открытия"]
+    page.apply_knobs.click()
+    settle(window)
+    assert catalog.tuned == [(None, None, 90, None)]
+    assert not page.apply_knobs.isEnabled()
+    page.knobs[0].setValue(70)
+    page.knobs[1].setValue(95)
+    assert [v.text() for v in page.values][:2] == ["не уйдёт", "бодрое"]
+
+
+def test_dislike_of_current_track_goes_to_next(make, monkeypatch):
+    window, player, _, catalog = make()
+    player.start_wave()
+    page = open_page(window, "wave")
+    skipped = []
+    monkeypatch.setattr(window._viewmodel, "next", lambda: skipped.append(1))
+    current = player.current_track
+    catalog.accept = False
+    page._dislike(current)
+    settle(window)
+    assert not skipped
+    catalog.accept = True
+    page._dislike(make_track(7))
+    settle(window)
+    assert not skipped
+    page._dislike(current)
+    settle(window)
+    assert skipped == [1]
+
+
+def test_disliked_track_loses_its_heart(make):
+    window, player, _, _ = make()
+    liked = Track(id="9", title="Любимый", artists=("А",), liked=True)
+    player.adapter.tracks = [liked]
+    player.start_wave()
+    page = open_page(window, "wave")
+    assert window._likes.view(liked).liked
+    page._dislike(liked)
+    settle(window)
+    window._likes.seed([liked])  # старый ответ волны не возвращает сердце
+    assert window._likes.view(liked).liked is False
+
+
 # --- мелочи -----------------------------------------------------------------
 def test_rack_names_and_tab_order(make):
     window, *_ = make()
