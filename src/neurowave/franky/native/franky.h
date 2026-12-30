@@ -104,7 +104,7 @@ struct Joint {
                        y + (lift + 4 * sinf(p.b * PI * .5f)) * tension + chain * 6 * sinf(TAU * (p.b - .2f)), 0});
     }
     // Curved front skull, earcups, the crest of hair, cheekbones, jaw and nose.
-    float depth(float x, float y) const {
+    static float depth(float x, float y) {
         float crown = bell((y - 125) / 173);
         float skull = 296 - 182 * sq((x - 709) / 430) - 72 * sq((y - 545) / 515);
         float jaw = 103 * bell((x - 743) / 172) * bell((y - 854) / 123);
@@ -118,17 +118,31 @@ struct Joint {
                       smooth(700, 607, y);
         return interp(z, 343 - .00133f * sq(x - 662), glass);
     }
-    V rig(float x, float y) const {
-        float z = depth(x, y);
+    // Shape of the head at one point. It does not depend on the pose, so the
+    // mesh is measured once and only bent on every frame.
+    struct Rest {
+        float z, brow, cheek, corner, mandible, hair, arm, finger;
+    };
+    static Rest rest(float x, float y) {
+        Rest r;
+        r.z = depth(x, y);
         // Left brow, crescent of cheek, smile corners and hinged mandible.
-        float brow = bell((x - 609) / 87) * bell((y - 389) / 53);
-        float cheek = bell((x - 607) / 79) * bell((y - 675) / 58);
-        float corner = bell((x - 858) / 41) * bell((y - 694) / 44);
-        float mandible = smooth(699, 751, y) * smooth(488, 640, x) * smooth(895, 842, x);
+        r.brow = bell((x - 609) / 87) * bell((y - 389) / 53);
+        r.cheek = bell((x - 607) / 79) * bell((y - 675) / 58);
+        r.corner = bell((x - 858) / 41) * bell((y - 694) / 44);
+        r.mandible = smooth(699, 751, y) * smooth(488, 640, x) * smooth(895, 842, x);
+        r.hair = bell((x - 810) / 303);
+        r.arm = smooth(358, 247, x) * smooth(630, 1140, y);
+        r.finger = smooth(351, 325, x) * smooth(703, 629, y) * smooth(372, 464, y);
+        return r;
+    }
+    V rig(float x, float y) const { return rig(x, y, rest(x, y)); }
+    V rig(float x, float y, const Rest &r) const {
+        float z = r.z, brow = r.brow, cheek = r.cheek, corner = r.corner, mandible = r.mandible;
         float chin_angle = p.jaw * .0037f * mandible;
         float px = x - 621 + p.arch * 3 * brow - p.smile * 10 * cheek + 5 * p.smile * corner;
         float py = y - 720 - 18 * p.arch * brow - p.smile * (13 * cheek + 7 * corner) + 282 * sinf(chin_angle) +
-                   p.hair * bell((y - 35) / 123) * bell((x - 810) / 303);
+                   p.hair * bell((y - 35) / 123) * r.hair;
         z -= sinf(chin_angle) * (y - 620);
         // All points lie on the rest-camera rays before yaw, pitch and roll.
         constexpr float focal = 2660.f;
@@ -143,8 +157,7 @@ struct Joint {
         float dy = 720 + (X * sr + Y * cr) * k + p.drop;
         // The two fingers are constrained to the vinyl cup. The wrist follows
         // a shorter arc, with the forearm anchored below the frame.
-        float arm = smooth(358, 247, x) * smooth(630, 1140, y);
-        float finger = smooth(351, 325, x) * smooth(703, 629, y) * smooth(372, 464, y);
+        float arm = r.arm, finger = r.finger;
         dx += finger * p.brace * 6.4f;
         dy -= finger * p.brace * 5.1f;
         dx = interp(dx, x + 7 * sinf(.5f * PI * p.b) + p.brace * 11, arm);
@@ -188,8 +201,13 @@ void lid(Map &dst, const Map &src, bool left, float closed, float glance) {
         }
     }
 }
-void lenses(Map &tex, const Pose &p) {
-    float t = p.b;
+// Pixels of the two glasses with the antialiased edge. The outline is part of the art.
+struct Lens {
+    int x, y;
+    float upper, v;
+};
+vector<Lens> lens_mask() {
+    vector<Lens> mask;
     for (int y = 467; y <= 637; y++)
         for (int x = 513; x <= 1004; x++) {
             float lower, upper;
@@ -214,27 +232,38 @@ void lenses(Map &tex, const Pose &p) {
                       smooth(514, 524, x - .24f * (y - 524));
             if (v < .0001f)
                 continue;
-            V &c = tex(x, y).c;
-            float sweep = x + (y - 526) * .54f - 410 - 715 * p.sweep;
-            float shine = bell(sweep / 29) * .36f + bell((sweep - 49) / 5) * .68f;
-            bool l = x < 720;
-            float k = l ? (x - 539 + (y - 570) * .16f) / 16.f : (985 - x - (y - 550) * .33f) / 16.f;
-            float yb = l ? 578 + .31f * (x - 545) : 630 - .001f * sq(x - 895);
-            if (k >= 0 && k < 7 && y <= yb + 1 && y >= upper + 5) {
-                int index = int(k);
-                float h = yb - y;
-                float amp = (.5f + .22f * sinf(t * TAU * 1.5f + index * 1.27f + (l ? 0 : 2)) +
-                             .115f * sinf(t * TAU * 3.25f - index * .95f) + .34f * p.kick + .09f * p.power);
-                float high = (yb - upper - 8) *
-                             (p.analyzed ? p.bands[l ? index : 6 - index] : sat(amp) * (1 - index * .084f));
-                float bar =
-                    smooth(.46, .29, fabsf(k - index - .5f)) * smooth(high + 2, high - 1, h) * smooth(-3, 1, h);
-                float room = smooth(5, 11, h) * smooth(6.9, 5.25, k);
-                V glass = l ? V{47, 14, 98} : V{50, 5, 65};
-                float isLed = l ? smooth(55, 137, c.y) : smooth(137, 237, c.x);
-                c = mix(c, glass, room * isLed * .9f);
-                c = c + (l ? ice : pink) * (bar * (.63f + .48f * smooth(0, 1.8, wrap(h, 9))));
-            }
-            c = c + V{141, 202, 254} * (shine * v) + V{26, 15, 52} * (v * p.kick);
+            mask.push_back({x, y, upper, v});
         }
+    return mask;
+}
+void lenses(Map &tex, const Pose &p) {
+    static const vector<Lens> mask = lens_mask();
+    float t = p.b;
+    for (const Lens &m : mask) {
+        int x = m.x, y = m.y;
+        float upper = m.upper, v = m.v;
+        V &c = tex(x, y).c;
+        float sweep = x + (y - 526) * .54f - 410 - 715 * p.sweep;
+        // The player never sends a sweep, it is parked outside the glass.
+        float shine = p.sweep >= 2 ? 0 : bell(sweep / 29) * .36f + bell((sweep - 49) / 5) * .68f;
+        bool l = x < 720;
+        float k = l ? (x - 539 + (y - 570) * .16f) / 16.f : (985 - x - (y - 550) * .33f) / 16.f;
+        float yb = l ? 578 + .31f * (x - 545) : 630 - .001f * sq(x - 895);
+        if (k >= 0 && k < 7 && y <= yb + 1 && y >= upper + 5) {
+            int index = int(k);
+            float h = yb - y;
+            float amp = p.analyzed ? 0 : (.5f + .22f * sinf(t * TAU * 1.5f + index * 1.27f + (l ? 0 : 2)) +
+                         .115f * sinf(t * TAU * 3.25f - index * .95f) + .34f * p.kick + .09f * p.power);
+            float high = (yb - upper - 8) *
+                         (p.analyzed ? p.bands[l ? index : 6 - index] : sat(amp) * (1 - index * .084f));
+            float bar =
+                smooth(.46, .29, fabsf(k - index - .5f)) * smooth(high + 2, high - 1, h) * smooth(-3, 1, h);
+            float room = smooth(5, 11, h) * smooth(6.9, 5.25, k);
+            V glass = l ? V{47, 14, 98} : V{50, 5, 65};
+            float isLed = l ? smooth(55, 137, c.y) : smooth(137, 237, c.x);
+            c = mix(c, glass, room * isLed * .9f);
+            c = c + (l ? ice : pink) * (bar * (.63f + .48f * smooth(0, 1.8, wrap(h, 9))));
+        }
+        c = c + V{141, 202, 254} * (shine * v) + V{26, 15, 52} * (v * p.kick);
+    }
 }

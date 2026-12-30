@@ -2,19 +2,35 @@
 #include <fstream>
 #include <iostream>
 #include <random>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
-void background(Stage &s, const Pose &p) {
-    float b = p.b;
+// The still part of the backdrop. Only its brightness follows the music.
+struct Backdrop {
+    float glow, pattern;
+    V side;
+};
+vector<Backdrop> backdrop(const Stage &s) {
+    vector<Backdrop> cells;
+    cells.reserve(s.canvas.size());
     for (int y = 0; y < s.n; y++)
         for (int x = 0; x < s.n; x++) {
             float u = x / s.scale, v = y / s.scale;
             float glow = sat(1.18f - sq((u - 620) / 832) - sq((v - 490) / 664));
             float pattern = .5f + .5f * sinf((u + v) * .3f) * cosf((u - v) * .3f);
-            V side = mix(ice, pink, smooth(365, 870, u));
-            s.canvas[y * s.n + x] =
-                V{5, 5, 16} + V{11, 8, 17} * glow +
-                side * (glow * glow * (.2f + .25f * p.kick + .33f * p.charge + .078f * pattern));
+            cells.push_back({glow, pattern, mix(ice, pink, smooth(365, 870, u))});
         }
+    return cells;
+}
+void background(Stage &s, const Pose &p) {
+    float b = p.b;
+    static const vector<Backdrop> still = backdrop(s);
+    for (size_t i = 0; i < still.size(); i++) {
+        const Backdrop &c = still[i];
+        s.canvas[i] = V{5, 5, 16} + V{11, 8, 17} * c.glow +
+                      c.side * (c.glow * c.glow * (.2f + .25f * p.kick + .33f * p.charge + .078f * c.pattern));
+    }
     // Concentric grooves of a record orbit behind the performer.
     float r0 = 542 + p.kick * 11 + p.power * 17 + 18 * p.build;
     V centre{644 + 8 * cosf(b * PI * .5f), 563 + 12 * cosf(b * PI), 0};
@@ -132,8 +148,17 @@ void draw(Rig &r, Stage &stage, const Pose &p, unsigned char *out) {
     lid(face, r.original, true, p.winkL, p.glance);
     lid(face, r.original, false, p.winkR, p.glance);
     lenses(face, p);
-    stage.surface(r.coat, [&](float x, float y) { return j.torso(x, y); }, 630, 18);
-    stage.surface(face, [&](float x, float y) { return j.rig(x, y); }, 0, 12);
+    static const vector<char> coat = Stage::occupied(r.coat, 630, 18), skull = Stage::occupied(face, 0, 12);
+    static const vector<Joint::Rest> rest = [] {
+        vector<Joint::Rest> points;  // the same order as in Stage::surface
+        for (int y = 0; y <= W + 24; y += 12)
+            for (int x = -24; x <= W + 24; x += 12)
+                points.push_back(Joint::rest(x, y));
+        return points;
+    }();
+    stage.surface(r.coat, coat, [&](float x, float y) { return j.torso(x, y); }, 630, 18);
+    size_t at = 0;
+    stage.surface(face, skull, [&](float x, float y) { return j.rig(x, y, rest[at++]); }, 0, 12);
     finish(stage, j);
     stage.save(out);
 }
@@ -149,6 +174,9 @@ int main() {
     Rig model(rgb.data());
     vector<unsigned char>().swap(rgba);
     vector<unsigned char>().swap(rgb);
+#ifdef __GLIBC__
+    malloc_trim(0);  // about 20 MB of masks and copies used only to build the rig
+#endif
     Stage stage(n);
     vector<unsigned char> out(n * n * 3);
     float f[26];

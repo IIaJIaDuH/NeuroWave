@@ -85,6 +85,90 @@ def test_renderer_changes_frames_and_restarts_after_hiding(app):
         panel.close()
 
 
+@pytest.mark.skipif(not module.RENDERER.is_file(), reason="native renderer not built")
+def test_crashed_renderer_comes_back_and_gives_up_after_three_restarts(app, monkeypatch):
+    monkeypatch.setattr(module, "RESTART_DELAYS_MS", (300, 10, 10))
+    panel = module.FrankyPanel(None, None, UiPreferences())
+    portrait = panel.portrait
+    try:
+        panel.show()
+        for attempt in range(3):
+            count = portrait.frames
+            assert wait_for(lambda seen=count: portrait.frames > seen)
+            portrait._process.kill()
+            assert wait_for(lambda done=attempt: portrait._restarts == done + 1)
+            assert not portrait.fallback
+            if attempt == 0:
+                assert portrait.restarting and not portrait._image.isNull()
+                assert wait_for(lambda: "перезапускается" in panel.note.text(), 280)
+        count = portrait.frames
+        assert wait_for(lambda: portrait.frames > count)
+        portrait._process.kill()
+        assert wait_for(lambda: portrait.fallback)
+        assert not portrait.restarting and "Статичный портрет" in panel.note.text()
+    finally:
+        panel.shutdown()
+        panel.close()
+
+
+@pytest.mark.skipif(not module.RENDERER.is_file(), reason="native renderer not built")
+def test_hiding_cancels_a_pending_restart(app, monkeypatch):
+    monkeypatch.setattr(module, "RESTART_DELAYS_MS", (100,))
+    panel = module.FrankyPanel(None, None, UiPreferences())
+    try:
+        panel.show()
+        assert wait_for(lambda: panel.portrait.frames >= 1)
+        panel.portrait._process.kill()
+        assert wait_for(lambda: panel.portrait.restarting)
+        panel.hide()
+        QTest.qWait(200)
+        assert panel.portrait._process is None and not panel.portrait.restarting
+        count = panel.portrait.frames
+        panel.show()
+        assert wait_for(lambda: panel.portrait.frames > count)
+    finally:
+        panel.shutdown()
+        panel.close()
+
+
+def test_renderer_that_never_drew_is_not_restarted(app, monkeypatch, tmp_path):
+    broken = tmp_path / "franky-render"
+    broken.write_text("#!/bin/sh\nexit 3\n")
+    broken.chmod(0o755)
+    monkeypatch.setattr(module, "RENDERER", broken)
+    panel = module.FrankyPanel(None, None, UiPreferences())
+    try:
+        panel.show()
+        assert wait_for(lambda: panel.portrait.fallback)
+        assert not panel.portrait.restarting
+    finally:
+        panel.shutdown()
+        panel.close()
+
+
+@pytest.mark.skipif(not module.RENDERER.is_file(), reason="native renderer not built")
+def test_frame_depends_only_on_the_pose(app):
+    """Сохранённая геометрия не переносит следы прошлой позы в следующий кадр."""
+    import struct
+    import subprocess
+
+    from PySide6.QtGui import QImage
+
+    art = QImage(str(module.ROOT / "art/Franky_v2.png")).convertToFormat(QImage.Format.Format_RGBA8888)
+    texture = bytes(art.constBits())
+    calm = module.Pose("listening", "neutral", phase=1.5, power=0.4, bands=(0.5,) * 7)
+    wild = replace(calm, phase=9, kick=1, charge=1, yaw=0.1, pitch=-0.1, roll=0.1, left=1, right=1, jaw=12, arch=1)
+
+    def render(*poses):
+        data = texture + b"".join(struct.pack("<26f", *pose.controls()) for pose in poses)
+        out = subprocess.run([module.RENDERER], input=data, stdout=subprocess.PIPE, check=True, timeout=30).stdout
+        return [out[i : i + module.FRAME_LENGTH] for i in range(0, len(out), module.FRAME_LENGTH)]
+
+    first, middle, last = render(calm, wild, calm)
+    assert first == last != middle
+    assert render(wild) == [middle]
+
+
 class StalledRenderer(QProcess):
     """Рендер, в трубу которому ещё дописывается текстура."""
 
