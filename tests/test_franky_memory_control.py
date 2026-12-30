@@ -89,3 +89,15 @@ def test_broken_memory_is_not_reported_as_empty(player, tmp_path):
     view = MemoryControl(player, tmp_path).run("refresh", "personal")
     assert not view.read_ok
     assert "Не удалось" in view.message
+
+def test_viewmodel_memory_gateway_disables_recording_on_null_backend(player, tmp_path):
+    from neurowave.ui.viewmodel import PlayerViewModel
+
+    vm = PlayerViewModel(player)
+    try:
+        control = vm.memory_control(tmp_path / "franky")
+        assert control is not None and not control.recording_supported
+        assert not control.run("enable", "personal").active
+        assert not (tmp_path / "franky").exists()
+    finally:
+        vm.close()

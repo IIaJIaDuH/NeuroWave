@@ -16,15 +16,18 @@ import queue
 import re
 import threading
 from time import monotonic
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
 
 from ..audio.dsp_profiles import AudioProfile, DspMode
+from ..audio.mpv import MpvBackend
 from ..dispatcher import Command, CommandDispatcher
 from ..config import Settings
 from ..domain import Track
 from ..errors import NeuroWaveError
 from ..events import PlayerEvent, parse_event
+from ..franky.memory_control import MemoryControl
 from ..player import QueueView
 
 log = logging.getLogger(__name__)
@@ -615,6 +618,19 @@ class PlayerViewModel:
 
     def delete_profile(self, profile_id: str) -> int:
         return self._cmd("delete-profile", lambda: self.player.delete_profile(profile_id))
+
+    def memory_control(self, directory: Path) -> MemoryControl | None:
+        """Create the optional memory gateway without I/O or player commands.
+
+        Its operations are performed by the background page loader. Widgets
+        do not access PlayerService or the audio backend directly.
+        """
+        if not callable(getattr(self.player, "memory_recorder", None)):
+            return None
+        return MemoryControl(
+            self.player, directory,
+            recording_supported=isinstance(getattr(self.player, "backend", None), MpvBackend),
+        )
 
     def settings_snapshot(self) -> Settings:
         """Копия настроек для страницы: изменения идут только через :meth:`update_settings`."""

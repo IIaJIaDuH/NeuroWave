@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (
 )
 
 from neurowave import __version__
-from neurowave.audio import MpvBackend
 from neurowave.config import SAFE_VOLUME, Paths
 
 from ..data.catalog import Capability
@@ -51,7 +50,6 @@ from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .scroll import scrollable
 from .franky_memory import MEMORY_KEY, MemoryPanel
-from ...franky.memory_control import MemoryControl
 
 log = logging.getLogger(__name__)
 
@@ -379,11 +377,10 @@ class SettingsPage:
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             layout.addWidget(label)
-        if callable(getattr(self._vm.player, "memory_recorder", None)):
-            self._memory_panel = MemoryPanel(
-                MemoryControl(self._vm.player, paths.data_dir / "franky",
-                              recording_supported=isinstance(self._vm.player.backend, MpvBackend)), self._loader
-            )
+        factory = getattr(self._vm, "memory_control", None)
+        control = factory(paths.data_dir / "franky") if callable(factory) else None
+        if control is not None:
+            self._memory_panel = MemoryPanel(control, self._loader)
             layout.addWidget(self._memory_panel)
         layout.addStretch(1)
         return body
