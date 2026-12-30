@@ -42,7 +42,6 @@ neurowave = "neurowave.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"neurowave.ui.franky" = ["art/franky-rig.json", "art/sprites/*.webp"]
 "neurowave.franky" = ["art/Franky_v2.png", "native/*.cpp", "native/*.h"]
 
 [tool.setuptools.exclude-package-data]

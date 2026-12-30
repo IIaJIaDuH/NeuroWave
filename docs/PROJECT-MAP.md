@@ -52,7 +52,6 @@ flowchart TB
 
 | Путь | Почему не трогать как действующее |
 |---|---|
-| `ui/franky/` | Прежний спрайтовый Франки. Нужен только демо и тестам, в окне работает `franky/` |
 | `report.py` | Прежний отчёт. Команда `doctor --report` использует `cli_commands/report.py` |
 | `yandex/`, `spotify/`, `soundcloud/`, `local/` | Пути для совместимости. Настоящий код в `providers/` |
 

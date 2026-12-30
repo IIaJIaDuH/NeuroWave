@@ -96,7 +96,7 @@ sudo apt install pipewire wireplumber pipewire-bin dbus-daemon pipewire-pulse pu
 
 ```bash
 python3 -m pip install -e '.[franky,dev]'
-pytest tests/test_ui_wave_art.py tests/test_franky_engine2.py tests/test_franky_panel.py tests/test_franky_qt.py tests/test_ui_tray_mini_nowplaying.py
+pytest tests/test_ui_wave_art.py tests/test_franky_engine2.py tests/test_franky_panel.py tests/test_ui_tray_mini_nowplaying.py
 ```
 
 Для изолированных проверок аудиопотока используйте одну команду для выбранного сервера.
