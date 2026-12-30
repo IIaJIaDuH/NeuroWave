@@ -446,7 +446,12 @@ class PlayerViewModel:
     def _poll(self) -> None:
         while not self._stop.wait(self.poll_interval):
             try:
-                self.set_position(self.player.backend.position_ms())
+                get_token = getattr(self.player, "memory_poll_token", None)
+                token = get_token() if callable(get_token) else None
+                position = self.player.backend.position_ms()
+                self.set_position(position)
+                if token is not None:
+                    self.player.memory_poll_sample(token, int(monotonic() * 1000), position)
             except Exception:
                 # mpv мог закрыться: позиция просто не обновляется.
                 log.debug("позиция не прочитана", exc_info=True)
