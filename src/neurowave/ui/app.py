@@ -107,6 +107,8 @@ QTableView#TrackTable::item:hover, QListWidget#QueueList::item:hover, QListWidge
     background-color: #202526;
 }}
 QCheckBox {{ spacing: 7px; color: {DEEP_SPACE.muted}; }}
+QCheckBox#FrankySwitch {{ color: {DEEP_SPACE.ivory}; font-weight: bold; spacing: 10px; }}
+QCheckBox#FrankySwitch:disabled {{ color: {DEEP_SPACE.disabled}; }}
 QCheckBox:hover {{ color: {DEEP_SPACE.ivory}; }}
 QToolTip {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover};
     border: 1px solid {DEEP_SPACE.border}; padding: 6px; }}
@@ -211,8 +213,8 @@ def _build_window(
     from .data.loader import Loader as _Loader
     from .data.shell_policy import close_action
 
-    from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-    from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
+    from PySide6.QtCore import QRectF, Qt, QTimer
+    from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
     from PySide6.QtWidgets import (
         QAbstractButton,
         QApplication,
@@ -237,7 +239,9 @@ def _build_window(
 
         def pixelMetric(self, metric, option=None, widget=None):
             if metric in (QStyle.PixelMetric.PM_IndicatorWidth, QStyle.PixelMetric.PM_IndicatorHeight):
-                return 16
+                if widget is not None and widget.objectName() == "FrankySwitch":
+                    return 62 if metric == QStyle.PixelMetric.PM_IndicatorWidth else 34
+                return 38 if metric == QStyle.PixelMetric.PM_IndicatorWidth else 20
             return super().pixelMetric(metric, option, widget)
 
         def drawPrimitive(self, element, option, painter, widget=None):
@@ -245,22 +249,8 @@ def _build_window(
                 return super().drawPrimitive(element, option, painter, widget)
             enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
             checked = bool(option.state & QStyle.StateFlag.State_On)
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            rect = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
-            fill = QColor(DEEP_SPACE.mint if checked and enabled else "#424A49" if checked else "#131617")
-            stroke = QColor(DEEP_SPACE.mint if checked and enabled else "#76817D" if enabled else "#424A49")
-            painter.setPen(QPen(stroke, 1))
-            painter.setBrush(fill)
-            painter.drawRoundedRect(rect, 2, 2)
-            if checked:
-                painter.setPen(QPen(QColor(DEEP_SPACE.midnight if enabled else "#ABB0AC"), 1.8,
-                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-                painter.drawLine(QPointF(rect.left() + 3.3, rect.center().y()),
-                                 QPointF(rect.left() + 6.3, rect.bottom() - 3.8))
-                painter.drawLine(QPointF(rect.left() + 6.3, rect.bottom() - 3.8),
-                                 QPointF(rect.right() - 3.0, rect.top() + 4.0))
-            painter.restore()
+            from .components.toggle import draw_toggle
+            draw_toggle(painter, QRectF(option.rect), checked, enabled, bool(option.state & QStyle.StateFlag.State_HasFocus))
 
     app_instance = cast(QApplication | None, QApplication.instance())
     if app_instance is not None and not getattr(app_instance, "_neurowave_studio_style", False):
@@ -377,16 +367,19 @@ def _build_window(
         window.move(prefs.x, prefs.y)
     if prefs.maximized:
         window.setWindowState(window.windowState() | Qt.WindowState.WindowMaximized)
+    window.setWindowIcon(make_icon())
     window.setStyleSheet(build_stylesheet() + EXTRA_QSS)
 
     def refresh() -> None:
         # Снимок читается один раз за кадр и раздаётся компонентам.
         snap = vm.snapshot()
+        window.setProperty("reduced",prefs.franky_reduced or vm.franky_reduced_motion)
         player_bar.update_state(snap)
         nowplaying.update_state(snap)
         topbar.update_state(snap)
         mini = mini_ref["mini"]
         if mini is not None:
+            mini.setProperty("reduced",window.property("reduced"))
             mini.update_state(snap)
         tray = window_tray["tray"]
         if tray is not None:
@@ -475,9 +468,11 @@ def _build_window(
     )
     topbar = Topbar(lambda: sidebar.select("settings"))
     pages = QStackedWidget()
+    from PySide6.QtWidgets import QSizePolicy
+    pages.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Ignored)
     page_index: dict[str, int] = {}
     home = HomePage(vm, guarded, catalog, page_loader, likes=likes)
-    wave = WavePage(vm, guarded, catalog, page_loader)
+    wave = WavePage(vm, guarded, catalog, page_loader,likes=likes)
     for hero in (home.hero, wave.hero):
         hero.attach(vm, prefs)
     playlists = PlaylistsPage(vm, guarded, catalog, page_loader, likes=likes)
@@ -606,7 +601,13 @@ def _build_window(
 
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
-    for mode in ("minimal", "album"):
+    home.navigate=sidebar.select
+    home.shelf.set_covers(covers)
+    queue_page.vinyl.set_service(covers)
+    home.current_cover.set_service(covers)
+    library.shelf.set_covers(covers)
+    covers.ready.connect(lambda _:playlists.refs.viewport().update())
+    for mode in ("minimal", "album", "spectrum"):
         nowplaying.mode_buttons[mode].toggled.connect(
             lambda checked: sidebar.select("nowplaying") if checked and current["section"] == "franky" else None
         )

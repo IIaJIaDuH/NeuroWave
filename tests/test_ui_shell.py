@@ -151,7 +151,7 @@ def test_topbar_search_is_enabled_and_has_no_stage_stub(env) -> None:
     assert "UI-02" not in search.toolTip()
 
 
-def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
+def test_search_fields_stay_in_sync_and_submit_once(env) -> None:
     from PySide6.QtGui import QKeySequence
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLineEdit
@@ -169,14 +169,18 @@ def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
     field = window._topbar.search
     page = window._music_pages["search"]
     assert page.field is field
-    assert not page.widget.findChildren(QLineEdit)
+    assert page.widget.findChildren(QLineEdit)==[page.scan]
     assert field.isClearButtonEnabled()
 
     field.setText("que")
-    field.setText("queen")
+    page.scan.setText("queen")
+    assert field.text()=="queen"
     assert window._nav_buttons["search"].isChecked()
     assert "Поиск" in _visible_page_text(window)
-    QTest.qWait(400)
+    for _ in range(30):
+        QTest.qWait(40)
+        if any(k == "search" for k, _ in loader.requests):
+            break
     assert [item for item in loader.requests if item[0] == "search"] == [("search", 1)]
 
     window._nav_buttons["home"].click()
@@ -195,7 +199,10 @@ def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
     assert QApplication.focusWidget() is field
 
     field.clear()
-    QTest.qWait(400)
+    for _ in range(30):
+        QTest.qWait(40)
+        if page.area.state.message == IDLE_MESSAGE:
+            break
     assert page.area.state.message == IDLE_MESSAGE
     assert [item for item in loader.requests if item[0] == "search"] == [("search", 1)]
 

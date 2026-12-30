@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPaintEvent, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPaintEvent, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QWidget
 
 from ..theme import DEEP_SPACE
@@ -42,14 +42,8 @@ class _Signature(QWidget):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(DEEP_SPACE.mint))
-            mark = QPainterPath()
-            mark.moveTo(0, 31)
-            for x, y in ((7, 11), (13, 11), (17, 23), (21, 11), (27, 11), (30, 21),
-                         (34, 11), (40, 11), (32, 31), (27, 31), (24, 20), (20, 31),
-                         (14, 31), (10, 20), (6, 31)):
-                mark.lineTo(x, y)
-            mark.closeSubpath()
-            p.drawPath(mark)
+            from .badge import face_icon
+            face_icon().paint(p, 0, 1, 40, 40)
             font = QFont("DejaVu Sans")
             font.setWeight(QFont.Weight.Black)
             font.setPixelSize(23)
@@ -58,7 +52,9 @@ class _Signature(QWidget):
             p.setPen(QColor(DEEP_SPACE.ivory))
             p.translate(47, 29)
             p.shear(-0.17, 0)
-            p.drawText(0, 0, "NeuroWave")
+            p.drawText(0, 0, "Neuro")
+            p.setPen(QColor(DEEP_SPACE.mint))
+            p.drawText(p.fontMetrics().horizontalAdvance("Neuro"), 0, "Wave")
         finally:
             p.end()
 

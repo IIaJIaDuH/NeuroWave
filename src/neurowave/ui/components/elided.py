@@ -21,6 +21,7 @@ class ElidedLabel(QLabel):
         super().__init__("", parent)
         self._full = ""
         self._sized = False
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.set_full_text(text)
@@ -49,3 +50,45 @@ class ElidedLabel(QLabel):
         super().changeEvent(event)
         if event.type() == QEvent.Type.FontChange:
             self._apply()
+
+
+class TrackLabel(ElidedLabel):
+    """На наведении однократно прокрутить длинное название до конца."""
+    def __init__(self,text: str=""):
+        super().__init__(text)
+        from PySide6.QtCore import QVariantAnimation
+        self._slide=QVariantAnimation(self)
+        self._slide.setStartValue(0)
+        self._slide.valueChanged.connect(self._move)
+        self._offset=0
+
+    def _move(self,x):
+        self._offset=x
+        self.update()
+
+    def enterEvent(self,e):
+        super().enterEvent(e)
+        distance=self.fontMetrics().horizontalAdvance(self.full_text())-self.width()
+        if distance>0 and not self.window().property("reduced"):
+            self._slide.setDuration(min(18000,900+distance*24))
+            self._slide.setEndValue(distance)
+            self._slide.start()
+
+    def leaveEvent(self,e):
+        self._slide.stop()
+        self._move(0)
+        super().leaveEvent(e)
+
+    def hideEvent(self,e):
+        self._slide.stop()
+        self._offset=0
+        super().hideEvent(e)
+
+    def paintEvent(self,e):
+        if not self._offset or self.window().property("reduced"):
+            super().paintEvent(e)
+            return
+        from PySide6.QtGui import QPainter
+        with QPainter(self) as p:
+            box=self.rect().adjusted(-self._offset,0,0,0)
+            p.drawText(box,Qt.AlignmentFlag.AlignVCenter|Qt.AlignmentFlag.AlignLeft,self.full_text())

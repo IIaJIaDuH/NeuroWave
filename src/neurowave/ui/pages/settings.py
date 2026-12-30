@@ -159,7 +159,7 @@ class SettingsPage:
             f"QListWidget#SettingsNav::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
             "border-radius: 2px; margin: 2px 0; }"
             f"QListWidget#SettingsNav::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
-            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #273022; "
+            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: {DEEP_SPACE.hover}; "
             f"border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
         )
         self.nav.setAccessibleName("Разделы настроек")
@@ -167,6 +167,22 @@ class SettingsPage:
         self.stack.setObjectName("SettingsContent")
         outer.addWidget(self.nav)
         outer.addWidget(self.stack, 1)
+        from ..components.plate import Plate,counter
+        from ..components.meter import Meter
+        self.help_panel=Plate()
+        self.help_panel.setFixedWidth(236)
+        hints=QVBoxLayout(self.help_panel)
+        hints.setContentsMargins(19,19,19,19)
+        hints.setSpacing(16)
+        hints.addWidget(counter("ПАМЯТКА"))
+        self.help_text=QLabel()
+        self.help_text.setWordWrap(True)
+        hints.addWidget(self.help_text)
+        self.health=Meter("ПРОЙДЕНО  %")
+        hints.addWidget(self.health)
+        hints.addStretch()
+        hints.addWidget(self._muted("Ctrl + F     Поиск\nПробел     Пауза\nF11            Полный экран"))
+        outer.addWidget(self.help_panel)
         self.section_ids: list[str] = [item_id for item_id, _title in SECTION_TITLES]
 
         builders = {
@@ -359,7 +375,7 @@ class SettingsPage:
         self.ai_checkbox = QCheckBox("AI-помощник")
         self.ai_checkbox.setChecked(False)
         self.ai_checkbox.setEnabled(False)
-        self.ai_note = self._muted("Выключен и недоступен до этапа UI-08.")
+        self.ai_note = self._muted("Выключен. Голосовой диджей пока недоступен.")
         self.ai_checkbox.setToolTip(self.ai_note.text())
         layout.addWidget(self.ai_checkbox)
         layout.addWidget(self.ai_note)
@@ -396,6 +412,7 @@ class SettingsPage:
         layout.addWidget(self.diag_status)
         self.diag_table = QTableWidget(0, 3)
         self.diag_table.setObjectName("TrackTable")
+        self.diag_table.setStyleSheet(f"font:12px '{DEEP_SPACE.mono}';")
         self.diag_table.setHorizontalHeaderLabels(["Статус", "Проверка", "Подробности"])
         self.diag_table.verticalHeader().setVisible(False)
         self.diag_table.horizontalHeader().setStretchLastSection(True)
@@ -429,6 +446,16 @@ class SettingsPage:
         if row < 0:
             return
         self.stack.setCurrentIndex(row)
+        self.help_text.setText({
+            "general":"Меньше анимации останавливает винил, подсветку и движение Френки. Музыка продолжает играть.",
+            "sound":"В Sound Lab сравните сохранённый профиль A и черновик B. Pure отключает обработку.",
+            "sources":"Укажите папку с музыкой для локального источника. Возможности других источников зависят от сервиса.",
+            "cache":"Задайте объём и срок хранения загруженных треков. Исходные файлы в папке музыки сохранятся.",
+            "privacy":"Отзывы помогают сервису учитывать ваш выбор при подборе музыки.",
+            "diagnostics":"Доля успешных проверок. Подробности и предупреждения есть в отчёте.",
+            "about":"Версия приложения и сведения о сборке.",
+        }.get(self.section_id,""))
+        self.health.setVisible(self.section_id=="diagnostics" and bool(self._rows))
         self._maybe_start_diag()
 
     def on_show(self) -> None:
@@ -690,6 +717,8 @@ class SettingsPage:
         self.diag_table.resizeColumnToContents(0)
         self.diag_table.resizeColumnToContents(1)
         good = sum(1 for row in rows if row.ok)
+        self.health.setVisible(self.section_id=="diagnostics" and bool(rows))
+        self.health.set_level(good/max(1,len(rows)),True)
         self.diag_status.setText(f"Проверка завершена: в порядке {good} из {len(rows)}.")
         self._restyle(self.diag_status, "" if good == len(rows) else "warning")
         self.copy_button.setEnabled(bool(rows))

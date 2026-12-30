@@ -493,6 +493,17 @@ class YandexMusicAdapter:
         return self._tracks(raw, limit)
 
     # --- «Моя волна» ---------------------------------------------------
+    def tune_wave(self, mood: int, energy: int, novelty: int, familiar: int) -> bool:
+        # Сервис принимает два перечисления. Пустой language пропускает поле в SDK.
+        feeling="all"
+        if max(abs(mood-50),abs(energy-50))>=15:
+            if abs(energy-50)>abs(mood-50):
+                feeling="active" if energy>50 else "calm"
+            else:
+                feeling="fun" if mood>50 else "sad"
+        diversity="discover" if novelty-familiar>=15 else "favorite" if familiar-novelty>=15 else "default"
+        return bool(self._call(_vendor_method(self.client,"rotor_station_settings2"),WAVE_STATION,feeling,diversity,language="",retry=False))
+
     def wave_tracks(self, after: str | None = None) -> list[Track]:
         """Очередная пачка волны.
 

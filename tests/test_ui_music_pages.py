@@ -1069,7 +1069,9 @@ def test_queue_remove_and_move_change_core(make_window, core) -> None:
     assert [t.id for t in player.queue.items] == ["1", "2", "3", "5"]
 
 
-def test_queue_current_cannot_be_removed_and_clear_upcoming(make_window, core) -> None:
+def test_queue_current_cannot_be_removed_and_clear_upcoming(make_window, core,monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox,"question",lambda *a:QMessageBox.StandardButton.Yes)
     window, page, player, model = open_queue(make_window, core, 4)
     select_row(page, 0)  # играет первый
     assert page.remove_button.isEnabled() is False
@@ -1178,10 +1180,12 @@ def test_placeholder_texts_for_stub_sections(make_window) -> None:
     window = make_window(FakeCatalog())
     window._nav_buttons["usb"].click()
     page = window._pages.currentWidget()
-    assert any("UI-06" in text for text in texts_of(page))
+    assert window._nav_buttons["usb"].isHidden()
+    assert all("UI-06" not in text for text in texts_of(page))
     window._nav_buttons["podcasts"].click()
     page = window._pages.currentWidget()
-    assert any("после беты" in text for text in texts_of(page))
+    assert window._nav_buttons["podcasts"].isHidden()
+    assert all("после беты" not in text for text in texts_of(page))
 
 
 def test_no_secret_in_any_label_after_failures(make_window) -> None:

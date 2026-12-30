@@ -129,6 +129,11 @@ class AppTray:
     def update_state(self, snap: UiState) -> None:
         if self._closed:
             return
+        mode = "playing" if snap.is_playing else "paused" if snap.status == "paused" else "stopped"
+        if hasattr(self.icon,"setIcon") and getattr(self, "_icon_mode", None) != mode:
+            from .badge import face_icon
+            self.icon.setIcon(face_icon(mode))
+            self._icon_mode = mode
         self._snap = snap
         self.icon.setToolTip(tray_tooltip(snap, TITLE))
         self.play_action.setText(play_label(snap))

@@ -133,26 +133,8 @@ class TrayController:
 
 
 def _make_icon() -> Any:
-    """Иконка рисуется кодом: не зависим от путей внутри репозитория."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
-
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    gradient = QLinearGradient(0, 0, 64, 64)
-    gradient.setColorAt(0.0, QColor("#4fd1ff"))
-    gradient.setColorAt(1.0, QColor("#8b5cf6"))
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QBrush(gradient))
-    painter.drawEllipse(QRectF(3, 3, 58, 58))
-    painter.setPen(QPen(QColor("#08111a"), 5))
-    for index, height in enumerate((16, 30, 22)):
-        x = 21 + index * 8
-        painter.drawLine(x, 32 - height // 2, x, 32 + height // 2)
-    painter.end()
-    return QIcon(pixmap)
+    from ..ui.components.badge import face_icon
+    return face_icon()
 
 
 #: Публичное имя для окна: значок рисуется кодом и общий для трея окна и отдельного режима.

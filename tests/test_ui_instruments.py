@@ -1,0 +1,61 @@
+"""Приборы консоли на настоящих виджетах без рабочего стола."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from neurowave.ui.components.badge import SIZES, face_icon  # noqa: E402
+from neurowave.ui.components.knob import Knob  # noqa: E402
+from neurowave.ui.components.vinyl import Vinyl  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def test_face_sizes_and_state(app):
+    assert [size.width() for size in face_icon().availableSizes()] == list(SIZES)
+    icons = [face_icon(mode).pixmap(16).toImage() for mode in ("playing", "paused", "stopped")]
+    assert icons[0] != icons[1] != icons[2]
+
+
+def test_knob_keyboard_drag_and_reset(app):
+    knob = Knob("Уровень")
+    knob.show()
+    try:
+        knob.setValue(50)
+        QTest.keyClick(knob, Qt.Key.Key_Up)
+        assert knob.value() == 51
+        QTest.mousePress(knob, Qt.MouseButton.LeftButton, pos=QPoint(30, 53))
+        QTest.mouseMove(knob, QPoint(30, 21))
+        QTest.mouseRelease(knob, Qt.MouseButton.LeftButton, pos=QPoint(30, 21))
+        assert knob.value() == 71
+        QTest.mouseDClick(knob, Qt.MouseButton.LeftButton)
+        assert knob.value() == 0
+    finally:
+        knob.close()
+
+
+def test_vinyl_has_no_background_timer(app):
+    disc = Vinyl(150, arm=True)
+    disc.drive(True, False)
+    assert not disc._motor.isActive()
+    disc.show()
+    try:
+        assert disc._motor.isActive()
+        disc.drive(False, False)
+        assert not disc._motor.isActive()
+        disc.drive(True, True)
+        assert not disc._motor.isActive()
+        disc.drive(True, False)
+        disc.hide()
+        assert not disc._motor.isActive()
+    finally:
+        disc.close()

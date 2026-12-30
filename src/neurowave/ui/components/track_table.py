@@ -40,7 +40,7 @@ NO_SOURCE = "—"
 HEART = "♥"
 RETRY_PREFIX = "Повторить: "
 LIKE_HINT = "Лайки недоступны в этом режиме"
-PLAYLIST_HINT = "Добавление в плейлист появится в UI-02c"
+PLAYLIST_HINT = "Добавление в плейлист пока недоступно"
 ARTIST_HINT = "Страница исполнителя появится позже"
 ALBUM_HINT = "Страница альбома появится позже"
 UNAVAILABLE_HINT = "Трек недоступен у сервиса"
@@ -379,12 +379,48 @@ class _HeartDelegate(_RowDelegate):
         table = cast("TrackTable", self.parent())
         track = index.data(TRACK_ROLE)
         self._base(painter, option, index)
+        if isinstance(track, Track) and table.negative_feedback is not None:
+            from .plate import gradient
+
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            view = table._likes.view(track) if table._likes else None
+            half = option.rect.width() // 2
+            for i, glyph in enumerate(("♥" if view and view.liked else "♡", "−")):
+                r = QRect(option.rect.x() + half*i + 3, option.rect.center().y()-14, half-6, 28)
+                active = i == 0 and view and view.liked
+                painter.setPen(QColor(DEEP_SPACE.black))
+                painter.setBrush(QColor(DEEP_SPACE.mint) if active else gradient(
+                    r.y(), r.height(), DEEP_SPACE.steel, DEEP_SPACE.panel, DEEP_SPACE.black
+                ))
+                painter.drawRoundedRect(r, 4, 4)
+                enabled = table.feedback_enabled if i else view is not None
+                color = DEEP_SPACE.ivory if enabled else DEEP_SPACE.disabled
+                if i == 0 and view and view.status is LikeStatus.FAILED:
+                    glyph, color = "⚠", DEEP_SPACE.error
+                painter.setPen(QColor(DEEP_SPACE.black if active else color))
+                painter.drawText(r, Qt.AlignmentFlag.AlignCenter, glyph)
+            painter.restore()
+            return
         if isinstance(track, Track) and table._likes is not None:
             view = table._likes.view(track)
+            if view.status is LikeStatus.FAILED:
+                painter.save()
+                painter.setPen(QColor(DEEP_SPACE.error))
+                painter.drawText(option.rect,Qt.AlignmentFlag.AlignCenter,"⚠")
+                painter.restore()
+                return
             color = DEEP_SPACE.mint if view.liked else "#868D8C"
             icon("heart-fill" if view.liked else "heart", color, 18).paint(
                 painter, option.rect, Qt.AlignmentFlag.AlignCenter
             )
+
+    def helpEvent(self, event, view, option, index):  # noqa: N802
+        if getattr(view, "negative_feedback", None) and event.pos().x() > option.rect.center().x():
+            from PySide6.QtWidgets import QToolTip
+            QToolTip.showText(event.globalPos(), "Не нравится · отправить отзыв о треке", view)
+            return True
+        return super().helpEvent(event, view, option, index)
 
     def editorEvent(self, event, model, option, index):  # noqa: N802
         table = cast("TrackTable", self.parent())
@@ -395,6 +431,10 @@ class _HeartDelegate(_RowDelegate):
         if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
             if self._double_click:
                 self._double_click = False
+                return True
+            if table.negative_feedback and event.pos().x() > option.rect.center().x():
+                if isinstance(track, Track) and table.feedback_enabled:
+                    table.negative_feedback(track)
                 return True
             if isinstance(track, Track) and table._likes is not None and table._likes.can_like(track)[0]:
                 table._likes.toggle(track)
@@ -430,6 +470,9 @@ class _TrackTitleDelegate(_RowDelegate):
         painter.setFont(font)
         painter.setPen(QColor(DEEP_SPACE.mint if active else DEEP_SPACE.ivory if track.available else DEEP_SPACE.muted))
         title = track.title
+        query=table.property("query")
+        if query and query.casefold() in title.casefold():
+            painter.setPen(QColor(DEEP_SPACE.mint))
         painter.drawText(QRect(x, rect.top() + 7, width, 21), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, width))
         font.setWeight(font.Weight.Normal)
@@ -457,6 +500,8 @@ class TrackTable(QTableView):
         self._vm = vm
         self._guarded = guarded
         self._likes = likes
+        self.negative_feedback: Callable[[Track], None] | None = None
+        self.feedback_enabled = False
         self._model = TrackTableModel(self, likes, with_status=show_status)
         self._proxy = _FilterProxy(self)
         self._proxy.setSourceModel(self._model)
@@ -626,6 +671,9 @@ class TrackTable(QTableView):
         return tuple(tracks[row] for row in rows)
 
     # --- действия -------------------------------------------------------
+    def play_group(self, tracks: Sequence[Track]) -> None:
+        self._guarded("Играть подборку", lambda:self._vm.play_tracks(tracks,0))
+
     def play_row(self, row: int) -> None:
         """«Играть отсюда»: вся видимая таблица становится очередью, старт с ``row``."""
         tracks = self.displayed_tracks()

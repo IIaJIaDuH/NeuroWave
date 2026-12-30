@@ -46,6 +46,8 @@ class ConsoleSlider(QSlider):
     def __init__(self, *, volume: bool = False) -> None:
         super().__init__(Qt.Orientation.Horizontal)
         self._volume = volume
+        self.length=0
+        self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(20)
         self.setStyleSheet("""
@@ -53,6 +55,25 @@ class ConsoleSlider(QSlider):
             QSlider::groove:horizontal { height: 12px; background: transparent; }
             QSlider::handle:horizontal { width: 10px; margin: -3px 0; background: transparent; }
         """)
+
+    def keyPressEvent(self,event):
+        before=self.value()
+        super().keyPressEvent(event)
+        if self.value()!=before and self.length:
+            self.sliderReleased.emit()
+
+    def wheelEvent(self,event):
+        before=self.value()
+        super().wheelEvent(event)
+        if self.value()!=before and self.length:
+            self.sliderReleased.emit()
+
+    def mouseMoveEvent(self,event):
+        super().mouseMoveEvent(event)
+        if self.length and self.isEnabled():
+            from PySide6.QtWidgets import QToolTip
+            pos=max(0.,min(1.,(event.position().x()-5)/max(1,self.width()-10)))
+            QToolTip.showText(event.globalPosition().toPoint(), mmss(round(pos*self.length)),self)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         option = QStyleOptionSlider()
@@ -85,10 +106,11 @@ class ConsoleSlider(QSlider):
                     height = 7 if i % 10 == 0 else 4 if i % 5 == 0 else 2
                     p.fillRect(x, 9 - height, 1, height, dim)
             if self.isEnabled():
-                pick = QColor(colors.ivory if not self.isSliderDown() else colors.mint)
-                p.fillRect(marker - 3, 2, 6, 16, QColor(colors.midnight))
-                p.fillRect(marker - 1, 2, 3, 16, pick)
-                p.fillRect(marker - 3, 1, 7, 3, pick)
+                from .plate import gradient
+                p.setPen(QColor(colors.black))
+                p.setBrush(gradient(1,18,colors.rim,colors.steel,colors.black,colors.steel))
+                p.drawRoundedRect(QRectF(marker-5,1,11,18),2,2)
+                p.fillRect(marker-1,3,2,13,ink)
             if self.hasFocus():
                 p.setPen(QColor(colors.ivory))
                 p.drawRect(self.rect().adjusted(0, 0, -1, -1))
@@ -124,7 +146,7 @@ class IconButton(QPushButton):
         self._icon_size = 22 if primary else 19
         self.setObjectName("PrimaryButton" if primary else "IconButton")
         # Wide transport keys recall the stop/play/skip bank of a physical deck.
-        width = round(size * 1.85) if primary else round(size * 1.32) if symbol in {"previous", "next"} else size
+        width = round(size * 1.16) if primary else round(size * 1.32) if symbol in {"previous", "next"} else size
         self.setFixedSize(width, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(name)
@@ -170,7 +192,23 @@ class IconButton(QPushButton):
             enabled = self.isEnabled()
             pressed, primary = self.isDown() and enabled, self._primary
             box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            cut = 8.0 if primary else 3.0
+            if primary:
+                from .plate import gradient as face_gradient
+                p.translate(box.center())
+                r=box.height()/2
+                color=QColor(colors.mint if enabled else colors.steel)
+                if enabled and self.underMouse():
+                    color=color.lighter(114)
+                p.setPen(QPen(QColor(colors.ivory) if self.hasFocus() else color,1.6))
+                p.setBrush(QColor(colors.black))
+                p.drawEllipse(QRectF(-r+1,-r+1,2*r-2,2*r-2))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(face_gradient(-r,2*r,color.lighter(125).name(),color.name(),color.darker(125).name()))
+                r-=6 if pressed else 4.5
+                p.drawEllipse(QRectF(-r,-r,2*r,2*r))
+                self.icon().paint(p,-11,-11,22,22)
+                return
+            cut = 3.0
             p.fillPath(_deck_face(box, cut), QColor("#080A09"))
             key = box.adjusted(1, 3 if pressed else 1, -1, -2 if pressed else -4)
             face = _deck_face(key, cut)
@@ -249,6 +287,7 @@ class ProgressControl(QWidget):
         seekable = snap.duration_known and snap.duration_ms > 0
         self._seekable = seekable
         self._length = snap.duration_ms if seekable else 0
+        self.seek.length=self._length
         duration_text = mmss(snap.duration_ms if snap.duration_known else None)
         self.time_label.setText(f"{mmss(snap.position_ms)} / {duration_text}")
         self.seek.setEnabled(seekable)

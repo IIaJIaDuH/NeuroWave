@@ -14,8 +14,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMoveEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from .components.cover import CoverService, CoverView
-from .components.elided import ElidedLabel
+from .components.cover import CoverService
+from .components.elided import ElidedLabel,TrackLabel
+from .components.knob import Knob
+from .components.vinyl import Vinyl
 from .components.transport import Guarded, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
 from .data.like_controller import LikeController
 from .state import UiPreferences, clamp_geometry
@@ -62,10 +64,10 @@ class MiniPlayer(QWidget):
 
         top = QHBoxLayout()
         top.setSpacing(11)
-        self.cover = CoverView(56, service=covers, radius=3)
+        self.cover = Vinyl(56, service=covers, radius=3)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        self.title = ElidedLabel("NeuroWave")
+        self.title = TrackLabel("NeuroWave")
         self.title.setStyleSheet("font-size: 18px; font-weight: 700;")
         self.subtitle = ElidedLabel("")
         self.subtitle.setObjectName("Muted")
@@ -88,6 +90,13 @@ class MiniPlayer(QWidget):
         top.addLayout(texts, 1)
         top.addWidget(self.error_badge)
         top.addWidget(self.like_button)
+        self.volume=Knob("Громкость",40)
+        self.volume.setRange(0,130)
+        self.volume.valueChanged.connect(lambda n: guarded("Громкость",lambda:vm.set_volume(n)))
+        self.readout=QLabel()
+        self.readout.setObjectName("Muted")
+        top.addWidget(self.volume)
+        top.addWidget(self.readout)
         root.addLayout(top)
 
         middle = QHBoxLayout()
@@ -124,6 +133,12 @@ class MiniPlayer(QWidget):
     def update_state(self, snap: UiState) -> None:
         self.like_button.set_track(snap.track)
         self.cover.show_track(snap.track)
+        self.cover.drive(snap.is_playing,self._prefs.franky_reduced or self._vm.franky_reduced_motion)
+        if not self.volume.isSliderDown():
+            self.volume.blockSignals(True)
+            self.volume.setValue(snap.volume)
+            self.volume.blockSignals(False)
+        self.readout.setText(f"{snap.applied_volume}%")
         self.title.set_full_text(snap.title)
         self.subtitle.set_full_text(track_subtitle(snap))
         self.transport.update_state(snap)
