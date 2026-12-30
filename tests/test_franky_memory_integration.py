@@ -110,3 +110,36 @@ def test_zero_progress_skip_is_not_recorded(adapter, backend, tmp_path):
     finally:
         player.close()
     assert store.observations() == ()
+
+
+def test_skip_of_a_resumed_track_is_not_dislike(adapter, backend, tmp_path):
+    """Сеанс продолжил трек с середины: пропуск через секунду не значит «не нравится»."""
+    from neurowave.playback.session import encode
+    from neurowave.queue import Queue
+    from neurowave.storage.db import Database
+
+    db = Database(tmp_path / "state.db")
+    queue = Queue()
+    queue.extend([make_track(1, provider="yandex", duration_ms=180_000), make_track(2, provider="yandex")])
+    queue.jump(0)
+    db.save_queue(encode(queue.snapshot(), 150_000, False))
+    store = MemoryStore(tmp_path / "memory.db", enabled=True)
+    player = PlayerService(adapter, backend, prefetch=False, store=db)
+    player.attach_memory(ListeningRecorder(store))
+    try:
+        player.open_session()
+        player.toggle_pause()
+        assert player.current_track.id == "1"
+        sample(player, 0, 150_000)
+        sample(player, 1000, 151_000)
+        player.next_track()
+        sample(player, 2000, 0)
+        sample(player, 3000, 1000)
+        player.next_track()
+    finally:
+        player.close()
+        db.close()
+    by_id = {o.track.id: o for o in store.observations()}
+    assert by_id["1"].outcome is Outcome.STOPPED and by_id["1"].listened_ms == 1000
+    assert by_id["2"].outcome is Outcome.USER_SKIP
+    assert "yandex:1" not in store.profile().tracks

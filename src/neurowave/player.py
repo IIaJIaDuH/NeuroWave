@@ -573,7 +573,9 @@ class PlayerService:
     def next_track(self, automatic: bool = False) -> Track | None:
         if not automatic:
             self._failures = 0  # действие пользователя — новый счёт отказов
-        self._memory_action("finish", Outcome.STOPPED if automatic else Outcome.USER_SKIP)
+        # Трек, продолженный с середины, пропускают, потому что уже слышали: это не нелюбовь.
+        resumed = self._restored_offset_ms > 0
+        self._memory_action("finish", Outcome.STOPPED if automatic or resumed else Outcome.USER_SKIP)
         self._pending_resume = None
         self._send_feedback("finished" if automatic else "skip")
         track = self.queue.next(automatic=automatic)
