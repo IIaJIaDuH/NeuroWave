@@ -30,6 +30,10 @@ class ListeningRecorder:
         self._thread = threading.Thread(target=self._run, name="franky-memory", daemon=True)
         self._thread.start()
 
+    @property
+    def profile(self) -> str:
+        return self._store.path.stem
+
     def begin(self, track: Track) -> None:
         with self._lock:
             if self._stop.is_set():

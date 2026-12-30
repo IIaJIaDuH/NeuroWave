@@ -205,13 +205,23 @@ class PlayerService:
             pass
 
     def attach_memory(self, recorder: ListeningRecorder) -> None:
-        """Experimental opt-in, before playback starts. Player owns recorder."""
+        """Opt-in; the recorder starts observing at the next track start."""
         with self._lock:
-            if self._memory is not None or self._closed or self.state.status not in (
-                PlayerStatus.IDLE, PlayerStatus.READY, PlayerStatus.STOPPED
-            ):
-                raise PlayerError("Память Франки подключается только до воспроизведения")
+            if self._memory is not None or self._closed:
+                raise PlayerError("Память Франки уже подключена или плеер закрыт")
             self._memory = recorder
+
+    def memory_recorder(self) -> ListeningRecorder | None:
+        with self._lock:
+            return self._memory
+
+    def detach_memory(self) -> ListeningRecorder | None:
+        """Remove under the player lock; caller drains worker outside the lock."""
+        with self._lock:
+            if self._closed:
+                raise PlayerError("Плеер закрывается")
+            recorder, self._memory = self._memory, None
+            return recorder
 
     def _memory_action(self, action: str, *args: Any) -> None:
         if self._memory is not None:
@@ -220,23 +230,27 @@ class PlayerService:
             except Exception:
                 log.warning("Franky memory lifecycle failed")
 
-    def memory_poll_token(self) -> int | None:
+    def memory_poll_token(self) -> tuple[ListeningRecorder, int] | None:
         """GUI poller: never wait for network commands or take an extra IPC sample."""
         if self._memory is None or not self._lock.acquire(blocking=False):
             return None
         try:
             if self._closed or self.state.status is not PlayerStatus.PLAYING:
                 return None
-            return self._memory.token()
+            recorder = self._memory
+            if recorder is None:
+                return None
+            token = recorder.token()
+            return (recorder, token) if token is not None else None
         finally:
             self._lock.release()
 
-    def memory_poll_sample(self, token: int, at_ms: int, position_ms: int) -> None:
+    def memory_poll_sample(self, token: tuple[ListeningRecorder, int], at_ms: int, position_ms: int) -> None:
         if self._memory is None or not self._lock.acquire(blocking=False):
             return
         try:
-            if not self._closed and self.state.status is PlayerStatus.PLAYING:
-                self._memory_action("sample", token, at_ms, position_ms)
+            if not self._closed and self.state.status is PlayerStatus.PLAYING and self._memory is token[0]:
+                self._memory_action("sample", token[1], at_ms, position_ms)
         finally:
             self._lock.release()
 

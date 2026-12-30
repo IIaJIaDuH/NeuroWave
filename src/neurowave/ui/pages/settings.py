@@ -49,6 +49,8 @@ from ..soundlab import PENDING_TIMEOUT_S, sentence
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .scroll import scrollable
+from .franky_memory import MEMORY_KEY, MemoryPanel
+from ...franky.memory_control import MemoryControl
 
 log = logging.getLogger(__name__)
 
@@ -142,6 +144,7 @@ class SettingsPage:
         self._capabilities: dict[str, str] = {}
         self._provider_title: str | None = None
         self._provider_loaded = False
+        self._memory_panel: MemoryPanel | None = None
 
         self.widget = QWidget()
         self.widget.setObjectName("SettingsPage")
@@ -375,6 +378,11 @@ class SettingsPage:
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             layout.addWidget(label)
+        if callable(getattr(self._vm.player, "memory_recorder", None)):
+            self._memory_panel = MemoryPanel(
+                MemoryControl(self._vm.player, paths.data_dir / "franky"), self._loader
+            )
+            layout.addWidget(self._memory_panel)
         layout.addStretch(1)
         return body
 
@@ -430,11 +438,17 @@ class SettingsPage:
             return
         self.stack.setCurrentIndex(row)
         self._maybe_start_diag()
+        self._maybe_show_memory()
 
     def on_show(self) -> None:
         self._sync_all()
         self._request_provider()
         self._maybe_start_diag()
+        self._maybe_show_memory()
+
+    def _maybe_show_memory(self) -> None:
+        if self.section_id == "privacy" and self._memory_panel is not None:
+            self._memory_panel.on_show()
 
     def _maybe_start_diag(self) -> None:
         if self.section_id == "diagnostics" and not self._diag_started:
@@ -575,7 +589,7 @@ class SettingsPage:
 
     # --- результаты загрузчика ---------------------------------------------------------------------
     def handles(self, key: str) -> bool:
-        return key in (SAVE_KEY, DOCTOR_KEY, PROVIDER_KEY)
+        return key in (SAVE_KEY, DOCTOR_KEY, PROVIDER_KEY, MEMORY_KEY)
 
     def apply(self, result: LoadResult) -> None:
         if result.key == SAVE_KEY:
@@ -584,6 +598,8 @@ class SettingsPage:
             self._apply_doctor(result)
         elif result.key == PROVIDER_KEY:
             self._apply_provider(result)
+        elif result.key == MEMORY_KEY and self._memory_panel is not None:
+            self._memory_panel.apply(result)
 
     def _apply_save(self, result: LoadResult) -> None:
         state = result.state
