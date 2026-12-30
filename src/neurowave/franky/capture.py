@@ -1,8 +1,14 @@
-"""Linux audio observer. Only a unique output stream of the owned mpv is eligible."""
+"""Linux audio observer. Only a unique output stream of the owned mpv is eligible.
+
+One :class:`CaptureHub` per application owns the only recorder process. Every
+consumer (Franky, the Wave posters, Sound Lab) holds its own :class:`Capture`
+with a private analyzer, generation and bounded queue. See docs/decisions/0008.
+"""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import select
 import shutil
@@ -12,12 +18,19 @@ import time
 from collections import deque
 from typing import Any, Callable
 
-from .engine import FRAME_TTL, AnalysisFrame
+from .engine import FRAME_TTL, NEVER
+
+log = logging.getLogger(__name__)
 
 BLOCK = 3840
 WAIT = "Жду отдельный поток mpv"
 LIVE = "Анализ музыки"
 NO_AUDIO = "Нет отдельного потока mpv · доступны события плеера"
+NO_NUMPY = "Для анализа нужен NumPy"
+BROKEN = "Ошибка анализа"
+# Consumers notice the same seek or track on different timer ticks. The later
+# ones join the recorder that the first one has just restarted.
+COALESCE = 0.15
 
 
 def _json(*args: str) -> Any:
@@ -110,51 +123,69 @@ def resolve(pid: int) -> list[str] | None:
     return None
 
 
-class Capture:
-    """One worker per visible panel. Context changes discard partial PCM and old FFTs."""
+def _franky_analyzer(generation: int) -> Any:
+    from .analyzer import Analyzer
+
+    return Analyzer(generation)
+
+
+class CaptureHub:
+    """One worker and at most one recorder process, however many consumers are active.
+
+    The worker exists only while somebody listens. Analyzers run on its thread,
+    so neither Qt nor the player ever waits for PCM.
+    """
 
     def __init__(self, lookup: Callable[[int], list[str] | None] = resolve):
         self._lookup = lookup
         self._lock = threading.Lock()
-        self._wanted: tuple[int, int] | None = None
+        self._active: list[Capture] = []  # the most recent request is last and picks the PID
+        self._pid: int | None = None
         self._changed = threading.Event()
+        self._renewed: tuple[float, Capture | None] = (NEVER, None)
         self._closed = False
-        self._frames: deque[AnalysisFrame] = deque(maxlen=10)
         self._thread: threading.Thread | None = None
         self._status = WAIT
-        self._live_at = float("-inf")
 
     @property
-    def status(self) -> str:
-        if self._status == LIVE and time.monotonic() - self._live_at > FRAME_TTL:
-            return NO_AUDIO
-        return self._status
+    def consumers(self) -> int:
+        return len(self._active)
 
-    def select(self, generation: int, pid: int | None) -> None:
-        request = (generation, pid) if pid and pid > 0 else None
+    def _select(self, sub: Capture, request: tuple[int, int] | None) -> None:
+        now = time.monotonic()
         with self._lock:
-            if self._closed or request == self._wanted:
+            if self._closed or sub._closed or request == sub._request:
                 return
-            self._wanted = request
-            self._status = WAIT
-            self._frames.clear()
-            self._changed.set()
-            if request and self._thread is None:
-                self._thread = threading.Thread(target=self._run, daemon=True, name="franky-pcm")
+            old, sub._request = sub._request, request
+            sub._reset(now)
+            if sub in self._active:
+                self._active.remove(sub)
+            if request:
+                self._active.append(sub)
+            newest = self._active[-1]._request if self._active else None
+            pid = newest[1] if newest else None
+            # Same mpv, new generation: a seek, a track or an output. The stream may
+            # have been replaced, so its ownership has to be proved again.
+            context = bool(old and request and old[1] == request[1])
+            at, by = self._renewed
+            if pid != self._pid or (context and (by is sub or now - at > COALESCE)):
+                self._pid = pid
+                self._renewed = (now, sub)
+                self._status = WAIT
+                self._changed.set()
+            if pid and self._thread is None:
+                self._thread = threading.Thread(target=self._run, daemon=True, name="neurowave-pcm")
                 self._thread.start()
-
-    def drain(self) -> tuple[AnalysisFrame, ...]:
-        with self._lock:
-            frames = tuple(self._frames)
-            self._frames.clear()
-            return frames
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
-            self._wanted = None
+            self._pid = None
+            for sub in self._active:
+                sub._request = None
+                sub._reset(NEVER)
+            self._active.clear()
             self._changed.set()
-            self._frames.clear()
 
     def join(self, timeout: float = 2.0) -> None:
         worker = self._thread
@@ -164,17 +195,19 @@ class Capture:
     def _run(self) -> None:
         while True:
             with self._lock:
-                request = self._wanted
+                pid = self._pid
                 self._changed.clear()
-                if self._closed or request is None:
+                if self._closed or pid is None:
                     self._thread = None
                     return
             try:
-                cmd = self._lookup(request[1])
+                import numpy  # noqa: F401  # optional: do not start a recorder without it
+
+                cmd = self._lookup(pid)
                 if cmd and not self._changed.is_set():
-                    self._read(request, cmd)
+                    self._read(pid, cmd)
             except ImportError:
-                self._status = "Для анализа нужен NumPy"
+                self._status = NO_NUMPY
                 self._changed.wait()
                 continue
             except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
@@ -183,20 +216,38 @@ class Capture:
                 self._status = NO_AUDIO
                 self._changed.wait(1.5)
 
-    def _read(self, request: tuple[int, int], cmd: list[str]) -> None:
-        from .analyzer import Analyzer
+    def _publish(self, pid: int, data: bytes, at: float, analyzers: dict[Capture, tuple[tuple[int, int], Any]]) -> None:
+        """Give one 20 ms packet to every consumer of this mpv. A broken one does not affect the others."""
+        with self._lock:
+            targets = [(s, s._request, s._since) for s in self._active if s._request and s._request[1] == pid]
+        for sub, request, since in targets:
+            if request is None or at <= since:
+                continue
+            known = analyzers.get(sub)
+            if known is not None and known[0] == request and known[1] is None:
+                continue
+            try:
+                if known is None or known[0] != request:
+                    known = analyzers[sub] = (request, sub._analyzer(request[0]))
+                frame = known[1].push(data, at)
+            except Exception as exc:
+                log.warning("анализатор звука остановлен: %s", type(exc).__name__)
+                analyzers[sub] = (request, None)
+                sub._fail(request)
+                continue
+            if frame is not None:
+                sub._put(request, frame, at)
 
-        analyzer = Analyzer(request[0])
-        if self._changed.is_set():
-            return
+    def _read(self, pid: int, cmd: list[str]) -> None:
         proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
         )
         assert proc.stdout is not None
+        analyzers: dict[Capture, tuple[tuple[int, int], Any]] = {}
         buf = bytearray()
         skip = 0
         last = time.monotonic()
-        analyzed_at = float("-inf")
+        analyzed_at = NEVER
         try:
             while not self._changed.is_set():
                 if not select.select([proc.stdout], [], [], 0.05)[0]:
@@ -208,7 +259,7 @@ class Capture:
                     return
                 stamp = time.monotonic()
                 if stamp - last > 0.25:
-                    analyzer = Analyzer(request[0])
+                    analyzers.clear()
                     skip = (skip - len(buf)) % 4
                     buf.clear()
                 last = stamp
@@ -217,7 +268,7 @@ class Capture:
                     chunk = chunk[discarded:]
                     skip -= discarded
                 buf.extend(chunk)
-                if analyzed_at == float("-inf") and buf.startswith((b"RIFF", b"RF64", b"OggS", b"fLaC")):
+                if analyzed_at == NEVER and buf.startswith((b"RIFF", b"RF64", b"OggS", b"fLaC")):
                     return
                 count = len(buf) // BLOCK
                 # Read boundaries are arbitrary. Preserve the FFT history and the
@@ -229,14 +280,10 @@ class Capture:
                     at = start + (stamp - start) * (i + 1) / count if i + 1 < count else stamp
                     if at <= analyzed_at:
                         continue
-                    frame = analyzer.push(data, at)
+                    if self._changed.is_set():
+                        return
+                    self._publish(pid, data, at, analyzers)
                     analyzed_at = at
-                    with self._lock:
-                        if request != self._wanted or self._changed.is_set():
-                            return
-                        self._frames.append(frame)
-                        self._live_at = frame.captured_at
-                        self._status = LIVE
         finally:
             proc.stdout.close()
             if proc.poll() is None:
@@ -246,3 +293,74 @@ class Capture:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+
+class Capture:
+    """One consumer of the shared recorder. Its context change discards only its own frames and history.
+
+    Without ``hub`` the consumer gets a private one: that is for tests and the demo,
+    the window always passes the hub of its view model.
+    """
+
+    def __init__(
+        self,
+        lookup: Callable[[int], list[str] | None] = resolve,
+        *,
+        hub: CaptureHub | None = None,
+        analyzer: Callable[[int], Any] = _franky_analyzer,
+    ):
+        self._hub = hub if hub is not None else CaptureHub(lookup)
+        self._analyzer = analyzer
+        self._closed = False
+        self._request: tuple[int, int] | None = None
+        self._frames: deque[Any] = deque(maxlen=10)
+        self._reset(NEVER)
+
+    def _reset(self, since: float) -> None:
+        self._since = since
+        self._live_at = NEVER
+        self._broken = False
+        self._frames.clear()
+
+    def _put(self, request: tuple[int, int], frame: Any, at: float) -> None:
+        with self._hub._lock:
+            # A frame of a context that ended during the FFT is dropped here.
+            if request == self._request and not self._hub._changed.is_set():
+                self._frames.append(frame)
+                self._live_at = at
+
+    def _fail(self, request: tuple[int, int]) -> None:
+        with self._hub._lock:
+            self._broken = request == self._request
+
+    @property
+    def _thread(self) -> threading.Thread | None:
+        return self._hub._thread
+
+    @property
+    def status(self) -> str:
+        if self._request is None:
+            return WAIT
+        if self._broken:
+            return BROKEN
+        if self._live_at == NEVER:
+            return self._hub._status
+        return LIVE if time.monotonic() - self._live_at <= FRAME_TTL else NO_AUDIO
+
+    def select(self, generation: int, pid: int | None) -> None:
+        self._hub._select(self, (generation, pid) if pid and pid > 0 else None)
+
+    def drain(self) -> tuple[Any, ...]:
+        with self._hub._lock:
+            # A lost stream leaves nothing to show, not its last levels.
+            live = time.monotonic() - self._live_at <= FRAME_TTL
+            frames = tuple(self._frames) if live else ()
+            self._frames.clear()
+            return frames
+
+    def close(self) -> None:
+        self._hub._select(self, None)
+        self._closed = True
+
+    def join(self, timeout: float = 2.0) -> None:
+        self._hub.join(timeout)

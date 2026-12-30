@@ -21,7 +21,7 @@ class WaveSignal:
 
     def __init__(self, vm: PlayerViewModel) -> None:
         self.vm = vm
-        self.capture = Capture()
+        self.capture = Capture(hub=vm.pcm)
         self.engine = FrankyEngine(monotonic())
         self._pid: int | None = None
         self._events: deque[tuple[str, str | None, float]] = deque(maxlen=64)

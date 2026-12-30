@@ -25,6 +25,7 @@ from ..config import Settings
 from ..domain import Track
 from ..errors import NeuroWaveError
 from ..events import PlayerEvent, parse_event
+from ..franky.capture import CaptureHub
 from ..player import QueueView
 
 log = logging.getLogger(__name__)
@@ -226,6 +227,8 @@ class PlayerViewModel:
         self.player = player
         self.dispatcher = dispatcher or CommandDispatcher()
         self.poll_interval = poll_interval
+        #: Единственный владелец захвата PCM: Франки, баннеры и Sound Lab только подписываются.
+        self.pcm = CaptureHub()
         self._events: queue.Queue[PendingEvent] = queue.Queue()
         self._position_ms = 0
         self._position_lock = threading.Lock()
@@ -648,3 +651,6 @@ class PlayerViewModel:
         self.dispatcher.shutdown()
         if callable(self._unsubscribe):
             self._unsubscribe()
+        # Процесс записи не должен пережить программу.
+        self.pcm.close()
+        self.pcm.join()
