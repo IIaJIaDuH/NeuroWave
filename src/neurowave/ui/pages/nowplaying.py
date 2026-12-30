@@ -248,7 +248,7 @@ class NowPlayingPage(QWidget):
             self._apply_mode(mode)
 
     def _apply_mode(self, mode: str) -> None:
-        """Создать панель Френки только при первом выборе режима."""
+        """Создать панель Франки только при первом выборе режима."""
         if mode == "franky" and self.franky is None:
             from neurowave.franky.panel import FrankyPanel
 
