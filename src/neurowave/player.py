@@ -24,6 +24,7 @@ from .config import SAFE_VOLUME, Settings, checked_update
 from .domain import Quality, StreamInfo, Track
 from .events import (
     CacheHit,
+    OutputLost,
     Paused,
     PlaybackError,
     PlaybackFailed,
@@ -39,6 +40,7 @@ from .events import (
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable, error_kind
 from .franky.recorder import ListeningRecorder
 from .franky.taste import Outcome
+from .playback.output_loss import OutputWatcher
 from .playback.outputs import OutputManager
 from .playback.prefetch import Prefetcher
 from .playback.session import Capture, SessionKeeper, decode as decode_session, encode as encode_session
@@ -174,6 +176,9 @@ class PlayerService:
             backend, settings=self.settings, listener=self._notify_dsp, registry=self.profiles
         )
         self._outputs = OutputManager(backend, self.settings, self._emit)
+        self._output_watch = OutputWatcher(
+            lambda: getattr(backend, "audio_process_id", None), self._on_output_lost
+        )
         self.backend.set_volume(self._apply_volume_policy())
 
     # --- свойства -----------------------------------------------------
@@ -470,6 +475,7 @@ class PlayerService:
         if self.state.status is PlayerStatus.PAUSED:
             if getattr(self.backend, "is_running", True):
                 self._memory_action("invalidate")
+                self._outputs.follow()  # выбранный выход мог вернуться или пропасть
                 self.backend.play()
                 self.state.transition(PlayerStatus.PLAYING)
                 self._emit(Resumed(track=self.current_track))
@@ -704,6 +710,7 @@ class PlayerService:
             keeper.stop()
             captured = self._capture_session(timeout=2.0)  # пока mpv жив
         try:
+            self._output_watch.close()
             self.dsp.invalidate()
             self._prefetcher.close()
             self.backend.shutdown()
@@ -789,6 +796,7 @@ class PlayerService:
         self.dsp.sync()
         self._outputs.sync()
         self.backend.play()
+        self._output_watch.start()
         self.state.transition(PlayerStatus.PLAYING)
         if paused:
             # Падение на паузе не должно превращаться в громкий рестарт.
@@ -1031,6 +1039,32 @@ class PlayerService:
             self._handle_failure(
                 TrackUnavailable(f"Не удалось воспроизвести «{title}»: поток недоступен")
             )
+
+    def _on_output_lost(self) -> None:
+        """Выход, на котором играла музыка, исчез: пауза (поток слежения).
+
+        Замок может быть занят сетевым запросом следующего трека, поэтому
+        тишина ставится сразу, а состояние обновляется уже под замком.
+        """
+        active = (PlayerStatus.PLAYING, PlayerStatus.BUFFERING)
+        if not self.settings.pause_on_output_loss or self.state.status not in active:
+            return
+        try:
+            self.backend.pause()
+        except NeuroWaveError as exc:
+            log.warning("пауза после отключения выхода не удалась: %s", exc)
+        with self._lock:
+            if self._closed or self.state.status is not PlayerStatus.PLAYING:
+                return
+            try:
+                self.backend.pause()
+            except NeuroWaveError as exc:
+                log.warning("пауза после отключения выхода не удалась: %s", exc)
+                return
+            self.state.transition(PlayerStatus.PAUSED)
+            self._emit(Paused(track=self.current_track))
+            self._emit(OutputLost())
+            self._outputs.follow()
 
     def _mark_finished(self) -> None:
         """Отметить в истории, что трек дослушан (поле history.finished)."""

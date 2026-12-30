@@ -21,6 +21,7 @@ EXPECTED_PAYLOAD_KEYS = {
     "volume_limited": ("requested", "applied", "limit"),
     "stopped": ("track",),
     "output": ("output",),
+    "output_lost": (),
     "track": ("track", "quality", "from_cache"),
     "cache_hit": ("track",),
     "wave_refill_failed": ("error",),

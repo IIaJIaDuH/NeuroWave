@@ -37,6 +37,7 @@ def test_editable_set_is_exact() -> None:
         "local_music_dir",
         "cache_quota_gb",
         "cache_ttl_days",
+        "pause_on_output_loss",
     }
 
 

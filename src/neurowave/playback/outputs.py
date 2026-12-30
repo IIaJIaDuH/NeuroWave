@@ -69,17 +69,31 @@ class OutputManager:
         self._emit(OutputChanged(output=output.to_dict()))
         return output
 
-    def sync(self) -> None:
-        """Применить сохранённый выход. Исчезнувшее устройство не ломает звук."""
+    def sync(self) -> bool:
+        """Применить сохранённый выход. Исчезнувшее устройство не ломает звук.
+
+        Пока выбранного устройства нет, mpv переводится на ``auto``: с именем
+        пропавшего выхода он мог бы играть «в никуда». Настройка сохраняется,
+        и вернувшееся устройство будет применено при следующем вызове.
+        """
         desired = (self._settings.audio_output or "").strip()
         if not desired or desired == "auto":
-            return
-        if self._backend.audio_device() == desired:
-            return
+            return False
         known = {str(item.get("name")) for item in self._backend.audio_devices() if isinstance(item, dict)}
+        if not known:
+            return False
         if desired not in known:
-            return
+            desired = "auto"
+        if self._backend.audio_device() == desired:
+            return False
         try:
             self._backend.set_audio_device(desired)
         except PlayerError:
-            pass
+            return False
+        return True
+
+    def follow(self) -> None:
+        """``sync`` посреди трека: переоткрытие выхода не должно сдвинуть позицию."""
+        position = self._backend.position_ms()
+        if self.sync() and position > 0:
+            self._backend.seek(position)

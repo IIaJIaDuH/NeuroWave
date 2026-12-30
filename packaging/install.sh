@@ -131,6 +131,12 @@ check_system() {
     warn "нет pipewire-bin (или pulseaudio-utils): Франки не сможет двигаться под музыку"
   fi
 
+  # pactl показывает тип выходов и замечает, что наушники отключились.
+  if ! command -v pactl >/dev/null 2>&1; then
+    optional+=(pulseaudio-utils)
+    warn "нет pactl: музыка не встанет на паузу, когда отключатся наушники"
+  fi
+
   if [ $((${#required[@]} + ${#optional[@]})) -gt 0 ]; then
     say "Недостающие пакеты ставятся одной командой:"
     say "  sudo apt install ${required[*]}${required[*]:+ }${optional[*]}"

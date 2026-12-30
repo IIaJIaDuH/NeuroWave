@@ -39,6 +39,8 @@ def _console_listener(event: str, payload: dict[str, Any]) -> None:
             }[EventName(event)],
             flush=True,
         )
+    elif event == EventName.OUTPUT_LOST:
+        print("Выход отключён, музыка на паузе.", flush=True)
     elif event == EventName.VOLUME_LIMITED:
         print(
             f"! Громкость ограничена до {payload.get('applied')} %: усиление выше "

@@ -131,6 +131,7 @@ EVENT_LABELS = {
     "volume": "Громкость",
     "volume_limited": "Громкость ограничена",
     "output": "Аудиовыход",
+    "output_lost": "Выход отключён, музыка на паузе",
     "cache_hit": "Из кеша",
     "prefetched": "Следующий трек загружен",
     "wave_extended": "Волна догружена",
@@ -414,7 +415,7 @@ def _build_window(
                 errors["error"] = ""
                 cleared = True
                 continue
-            if event.name == "output":
+            if event.name in ("output", "output_lost"):
                 load_outputs()  # подпись выхода обновится после фоновой загрузки
             track = event.payload.get("track")
             normal = event_label(event.name) + (f" · {track.label}" if track else "")
