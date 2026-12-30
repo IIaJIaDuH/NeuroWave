@@ -769,9 +769,9 @@ class PlayerService:
             # одного повтора после падения mpv считается заново.
             self._crash_retried = False
             self._crash_resume_ms = 0
-        self._memory_action("finish", Outcome.FAILED if crash_retry else Outcome.STOPPED)
             self._restored_offset_ms = self.resume_position_ms
             resume_ms = resume_ms or self._restored_offset_ms
+        self._memory_action("finish", Outcome.FAILED if crash_retry else Outcome.STOPPED)
         self.state.transition(PlayerStatus.BUFFERING)
         self._current_quality = None
         url, from_cache = self._resolve_url(track)
