@@ -549,7 +549,8 @@ class TrackTable(QTableView):
         if sortable:
             # Исходный порядок сервиса — пока пользователь не выбрал сортировку.
             header.setSortIndicatorShown(True)
-            self.sortByColumn(COL_NUMBER, Qt.SortOrder.AscendingOrder)
+            # -1 сохраняет исходный порядок без сортировки тысяч уже упорядоченных строк.
+            self.sortByColumn(-1, Qt.SortOrder.AscendingOrder)
             header.setToolTip("Правая кнопка мыши: сортировка по исполнителю или источнику")
             header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             header.customContextMenuRequested.connect(self._show_sort_menu)

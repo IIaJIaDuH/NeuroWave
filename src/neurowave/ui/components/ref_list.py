@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any,cast
+from typing import Any, cast
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QPainter
@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QListWidget, QListWidgetItem, QStyle, QStyledItemD
 
 from neurowave.domain import NamedRef
 
-from .cover import placeholder_pixmap,render_cover,COVER_SIZE_SMALL
+from .cover import placeholder_pixmap, render_cover, COVER_SIZE_SMALL
 from ..data.covers import cover_url_for
 from .plate import gradient
 from ..theme import DEEP_SPACE as t
@@ -21,8 +21,8 @@ REF_ROLE = Qt.ItemDataRole.UserRole
 
 class _RefDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):  # noqa: N802
-        if cast("RefList",self.parent()).cards:
-            return QSize(176,194)
+        if cast("RefList", self.parent()).cards:
+            return QSize(176, 194)
         return QSize(super().sizeHint(option, index).width(), 60)
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
@@ -36,25 +36,43 @@ class _RefDelegate(QStyledItemDelegate):
         opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
         painter.save()
         rect = option.rect
-        view=cast("RefList",self.parent())
+        view = cast("RefList", self.parent())
         if view.cards:
-            painter.drawPixmap(rect.left()+10,rect.top()+6,placeholder_pixmap(150,3,ref.id))
+            service = getattr(view.window(), "_covers", None)
+            url = cover_url_for(ref.cover_url, COVER_SIZE_SMALL)
+            source = service.peek(url) if service and url else None
+            if service and url and source is None:
+                service.request(url)
+            image = render_cover(source, 150, 3) if source is not None else placeholder_pixmap(150, 3, ref.id)
+            painter.drawPixmap(rect.left() + 10, rect.top() + 6, image)
             painter.setPen(QColor(t.ivory))
-            painter.drawText(rect.adjusted(10,157,-10,0),Qt.AlignmentFlag.AlignCenter,painter.fontMetrics().elidedText(ref.name,Qt.TextElideMode.ElideRight,150))
+            painter.drawText(
+                rect.adjusted(10, 157, -10, 0),
+                Qt.AlignmentFlag.AlignCenter,
+                painter.fontMetrics().elidedText(ref.name, Qt.TextElideMode.ElideRight, 150),
+            )
             painter.restore()
             return
-        painter.fillRect(rect.adjusted(1,2,-1,-3),gradient(rect.top(),60,t.steel,t.panel,t.panel,t.black))
-        painter.fillRect(rect.left(),rect.top()+2,4,55,QColor(t.mint if option.state & QStyle.StateFlag.State_Selected else t.rim))
-        tracks=view.mosaics.get(ref.id,())
-        service=getattr(view.window(),"_covers",None)
+        painter.fillRect(rect.adjusted(1, 2, -1, -3), gradient(rect.top(), 60, t.steel, t.panel, t.panel, t.black))
+        painter.fillRect(
+            rect.left(),
+            rect.top() + 2,
+            4,
+            55,
+            QColor(t.mint if option.state & QStyle.StateFlag.State_Selected else t.rim),
+        )
+        tracks = view.mosaics.get(ref.id, ())
+        service = getattr(view.window(), "_covers", None)
         for i in range(4):
-            track=tracks[i%len(tracks)] if tracks else None
-            url=cover_url_for(track.cover_url,COVER_SIZE_SMALL) if track else None
-            src=service.peek(url) if service and url else None
+            track = tracks[i % len(tracks)] if tracks else None
+            url = cover_url_for(track.cover_url, COVER_SIZE_SMALL) if track else None
+            src = service.peek(url) if service and url else None
             if service and url and not src:
                 service.request(url)
-            pix=render_cover(src,20,1) if src else placeholder_pixmap(20,1,track.key if track else ref.id+str(i))
-            painter.drawPixmap(rect.left()+10+i%2*20,rect.top()+10+i//2*20,pix)
+            pix = (
+                render_cover(src, 20, 1) if src else placeholder_pixmap(20, 1, track.key if track else ref.id + str(i))
+            )
+            painter.drawPixmap(rect.left() + 10 + i % 2 * 20, rect.top() + 10 + i // 2 * 20, pix)
         x = rect.left() + 60
         width = max(0, rect.right() - x - 10)
         font = painter.font()
@@ -62,15 +80,21 @@ class _RefDelegate(QStyledItemDelegate):
         painter.setFont(font)
         painter.setPen(QColor("#F5F1E7"))
         y = rect.top() + (9 if ref.subtitle else 19)
-        painter.drawText(QRect(x, y, width, 21), Qt.AlignmentFlag.AlignVCenter,
-                         painter.fontMetrics().elidedText(ref.name, Qt.TextElideMode.ElideRight, width))
+        painter.drawText(
+            QRect(x, y, width, 21),
+            Qt.AlignmentFlag.AlignVCenter,
+            painter.fontMetrics().elidedText(ref.name, Qt.TextElideMode.ElideRight, width),
+        )
         if ref.subtitle:
             font.setWeight(font.Weight.Normal)
             font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
             painter.setFont(font)
             painter.setPen(QColor("#ABB0AC"))
-            painter.drawText(QRect(x, rect.top() + 31, width, 18), Qt.AlignmentFlag.AlignVCenter,
-                             painter.fontMetrics().elidedText(ref.subtitle, Qt.TextElideMode.ElideRight, width))
+            painter.drawText(
+                QRect(x, rect.top() + 31, width, 18),
+                Qt.AlignmentFlag.AlignVCenter,
+                painter.fontMetrics().elidedText(ref.subtitle, Qt.TextElideMode.ElideRight, width),
+            )
         painter.restore()
 
 
@@ -88,13 +112,13 @@ class RefList(QListWidget):
         parent: Any = None,
     ) -> None:
         super().__init__(parent)
-        self.mosaics:dict[str,tuple]={}
-        self.cards=accessible_name in ("Исполнители","Альбомы")
+        self.mosaics: dict[str, tuple] = {}
+        self.cards = accessible_name in ("Исполнители", "Альбомы")
         if self.cards:
             self.setViewMode(QListWidget.ViewMode.IconMode)
             self.setMovement(QListWidget.Movement.Static)
             self.setResizeMode(QListWidget.ResizeMode.Adjust)
-            self.setGridSize(QSize(176,194))
+            self.setGridSize(QSize(176, 194))
         self.setObjectName("RefList")
         self.setAccessibleName(accessible_name)
         self.setTextElideMode(Qt.TextElideMode.ElideRight)

@@ -606,7 +606,8 @@ def _build_window(
     queue_page.vinyl.set_service(covers)
     home.current_cover.set_service(covers)
     library.shelf.set_covers(covers)
-    covers.ready.connect(lambda _:playlists.refs.viewport().update())
+    for refs in (playlists.refs, search.artists, search.albums, search.playlists):
+        covers.ready.connect(lambda _, view=refs: view.viewport().update() if view.isVisible() else None)
     for mode in ("minimal", "album", "spectrum"):
         nowplaying.mode_buttons[mode].toggled.connect(
             lambda checked: sidebar.select("nowplaying") if checked and current["section"] == "franky" else None

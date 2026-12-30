@@ -53,8 +53,8 @@ class FakeClient:
     def search(self, text, type_="all"):
         return SimpleNamespace(
             tracks=SimpleNamespace(results=[self.track]),
-            artists=SimpleNamespace(results=[SimpleNamespace(id=1, name="Artist")]),
-            albums=SimpleNamespace(results=[SimpleNamespace(id=2, title="Album", year=2020)]),
+            artists=SimpleNamespace(results=[SimpleNamespace(id=1, name="Artist", cover=SimpleNamespace(uri="avatars.yandex.net/a/%%"))]),
+            albums=SimpleNamespace(results=[SimpleNamespace(id=2, title="Album", year=2020, cover_uri="//avatars.yandex.net/b/%%")]),
             playlists=SimpleNamespace(
                 results=[
                     SimpleNamespace(owner=SimpleNamespace(uid=3), kind=4, title="Playlist")
@@ -117,6 +117,8 @@ def test_search_mapping(adapter):
     assert track.artists == ("Artist",)
     assert track.album == "Album"
     assert results.artists[0].name == "Artist"
+    assert results.artists[0].cover_url == "https://avatars.yandex.net/a/%%"
+    assert results.albums[0].cover_url == "https://avatars.yandex.net/b/%%"
     assert results.playlists[0].id == "3:4"
 
 
