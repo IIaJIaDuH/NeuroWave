@@ -43,7 +43,7 @@ from neurowave.config import SAFE_VOLUME, Paths
 from ..data.catalog import Capability
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageStatus
-from ..data.settings_model import DiagRow, diagnostic_report, doctor_rows, sanitize, save_error_text, validate_change
+from ..data.settings_model import EDITABLE, DiagRow, diagnostic_report, doctor_rows, sanitize, save_error_text, validate_change
 from ..components.icons import icon
 from ..soundlab import PENDING_TIMEOUT_S, sentence
 from ..theme import DEEP_SPACE
@@ -297,6 +297,11 @@ class SettingsPage:
         self.soundlab_button.clicked.connect(self._open_sound_lab)
         layout.addWidget(self.soundlab_button)
         layout.addSpacing(8)
+        self.pause_on_loss = QCheckBox("Пауза, когда отключились наушники или другой выход")
+        self.pause_on_loss.setAccessibleName("Пауза при отключении выхода")
+        self.pause_on_loss.toggled.connect(lambda checked: self.submit("pause_on_output_loss", checked))
+        layout.addWidget(self.pause_on_loss)
+        layout.addWidget(self._status_label("pause_on_output_loss"))
         self.boost_label = self._muted()
         layout.addWidget(self.boost_label)
         layout.addStretch(1)
@@ -442,7 +447,7 @@ class SettingsPage:
 
     # --- значения ------------------------------------------------------------------
     def _sync_all(self) -> None:
-        for key in ("reduced_motion", "autoplay_wave_feedback", "local_music_dir", "cache_quota_gb", "cache_ttl_days"):
+        for key in EDITABLE:
             self._sync_control(key)
         self._render_boost()
 
@@ -450,6 +455,8 @@ class SettingsPage:
         settings = self._vm.settings_snapshot()
         if key == "reduced_motion":
             self._set_checked(self.reduced_motion, settings.reduced_motion)
+        elif key == "pause_on_output_loss":
+            self._set_checked(self.pause_on_loss, settings.pause_on_output_loss)
         elif key == "autoplay_wave_feedback":
             self._set_checked(self.wave_feedback, settings.autoplay_wave_feedback)
         elif key == "local_music_dir":

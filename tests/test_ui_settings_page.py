@@ -244,6 +244,17 @@ def test_close_to_tray_option_lives_on_settings_page(make) -> None:
     assert rig.window._prefs.close_to_tray is False
 
 
+def test_pause_on_output_loss_is_on_by_default_and_can_be_switched_off(make) -> None:
+    rig = make()
+    rig.open("sound")
+    assert rig.page.pause_on_loss.isChecked()
+    rig.page.pause_on_loss.setChecked(False)
+    rig.settle()
+    rig.flush()
+    assert rig.player.settings.pause_on_output_loss is False
+    assert rig.page.status("pause_on_output_loss") == "Сохранено"
+
+
 # --- гейт 1: успех только после command_done и записи ----------------------------
 def test_success_only_after_command_done_and_disk_write(make) -> None:
     rig = make()

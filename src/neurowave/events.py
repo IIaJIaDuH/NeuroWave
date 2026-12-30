@@ -23,6 +23,7 @@ class EventName(str, Enum):
     VOLUME_LIMITED = "volume_limited"
     STOPPED = "stopped"
     OUTPUT = "output"
+    OUTPUT_LOST = "output_lost"
     TRACK = "track"
     CACHE_HIT = "cache_hit"
     WAVE_REFILL_FAILED = "wave_refill_failed"
@@ -82,6 +83,13 @@ class Stopped(PlayerEvent):
 class OutputChanged(PlayerEvent):
     name = EventName.OUTPUT
     output: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class OutputLost(PlayerEvent):
+    """Выход пропал, и плеер поставил паузу."""
+
+    name = EventName.OUTPUT_LOST
 
 
 @dataclass(frozen=True)
@@ -155,6 +163,7 @@ EVENT_TYPES: dict[EventName, type[PlayerEvent]] = {
         VolumeLimited,
         Stopped,
         OutputChanged,
+        OutputLost,
         TrackStarted,
         CacheHit,
         WaveRefillFailed,
