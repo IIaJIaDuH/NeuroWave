@@ -480,7 +480,8 @@ class PlayerViewModel:
             is_playing=status == "playing",
             title=track.title if track else "NeuroWave",
             subtitle=_subtitle(track),
-            position_ms=self.position_ms(),
+            # До первого Play восстановленного сеанса mpv позиции не знает.
+            position_ms=getattr(player, "resume_position_ms", 0) or self.position_ms(),
             duration_ms=duration_ms,
             duration_known=duration_known,
             volume=settings.volume,

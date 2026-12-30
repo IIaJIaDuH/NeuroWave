@@ -593,3 +593,49 @@ def test_player_recovers_after_mpv_crash_with_real_mpv(tmp_path: Path) -> None:
         )
     finally:
         player.close()
+
+
+def test_session_restores_position_with_real_mpv(tmp_path: Path) -> None:
+    """Сыграть, закрыть, поднять новый плеер на той же базе: Play с того же места."""
+    from neurowave.storage.db import Database
+
+    adapter = LocalFilesAdapter([make_wav(tmp_path / "a.wav", seconds=30)])
+    db = Database(tmp_path / "state.db")
+
+    def build(name: str) -> PlayerService:
+        bridge = MpvBackend(
+            binary=str(MPV), socket_path=tmp_path / name, extra_args=["--ao=null", "--volume=20"]
+        )
+        player = PlayerService(
+            adapter=adapter, backend=bridge, settings=Settings(volume=20), store=db, prefetch=False
+        )
+        player.open_session()
+        return player
+
+    try:
+        first = build("one.sock")
+        try:
+            first.start_wave()
+            assert wait_until(lambda: first.backend.position_ms() > 200, timeout=8.0)
+            first.seek(12_000)
+            assert wait_until(lambda: first.backend.position_ms() >= 12_000, timeout=8.0)
+        finally:
+            first.close()
+
+        second = build("two.sock")
+        try:
+            assert second.state.status is PlayerStatus.STOPPED
+            assert second.backend.is_running is False  # до Play mpv не запускается
+            saved = second.resume_position_ms
+            assert 12_000 <= saved < 15_000
+            second.seek(saved)  # перемотка до первого Play не падает
+
+            second.toggle_pause()
+
+            assert wait_until(lambda: second.backend.position_ms() >= saved, timeout=8.0)
+            assert second.backend.position_ms() < saved + 5_000
+            assert second.backend.is_playing() is True
+        finally:
+            second.close()
+    finally:
+        db.close()

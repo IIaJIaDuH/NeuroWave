@@ -188,6 +188,7 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
             player.close()
             raise
     catalog = CatalogGateway(adapter=ctx.adapter, router=ctx.router, store=ctx.db)
+    player.open_session()  # прежняя очередь, на паузе; до запуска окна и MPRIS
     mpris = _start_mpris(player) if getattr(args, "mpris", False) else None
     try:
         try:
@@ -199,9 +200,8 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
     finally:
         _stop_quietly(mpris)
         try:
-            player.stop()
+            player.close()  # без stop(): он обнулил бы позицию в снимке
         finally:
-            player.close()
             _save_on_exit(ctx)
 
 

@@ -35,7 +35,8 @@ def _fake_player(ctx, monkeypatch):
         ctx.settings.volume = 33
         ctx.paths.settings_file.write_text("{ сломано", encoding="utf-8")
 
-    player = SimpleNamespace(stop=stop, close=lambda: None)
+    # Окно закрывает плеер без stop(), терминальная сессия зовёт оба.
+    player = SimpleNamespace(stop=stop, close=stop, open_session=lambda: None)
     monkeypatch.setattr(playback, "_build_player", lambda args, c: player)
     return player
 
