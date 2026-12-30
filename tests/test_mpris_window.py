@@ -253,3 +253,23 @@ def test_app_command_publishes_mpris_by_default(bus, tmp_path, extra, published)
             process.kill()
     assert process.returncode == 0, err
     assert "MPRIS" not in err and "Traceback" not in err, err
+
+
+def test_missing_bus_does_not_leak_the_socket(monkeypatch, tmp_path):
+    """dbus-next открывает сокет в конструкторе и теряет его, если шины нет."""
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={tmp_path}/absent")
+    opened = []
+    original = socket.socket.__init__
+
+    def remember(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        if threading.current_thread().name == "neurowave-mpris" and self.family == socket.AF_UNIX:
+            opened.append(self)
+
+    monkeypatch.setattr(socket.socket, "__init__", remember)
+    controller = MprisController(PlayerService(adapter=FakeAdapter(), backend=NullBackend(), prefetch=False))
+    service = MprisService(controller)
+    assert not service.start(timeout=3)
+    service.stop()
+    # Пара сокетов цикла asyncio закрывается сама, важен сокет шины.
+    assert opened and all(item.fileno() == -1 for item in opened)

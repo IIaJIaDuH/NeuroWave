@@ -336,8 +336,11 @@ class MprisService:
     async def _connect(self) -> Any:
         from dbus_next.aio import MessageBus
 
-        bus = MessageBus()
+        # Без шины конструктор бросает исключение и теряет открытый сокет:
+        # объект создаётся отдельно, чтобы сокет было кому закрыть.
+        bus = MessageBus.__new__(MessageBus)
         try:
+            MessageBus.__init__(bus)
             await bus.connect()
             reply = await bus.request_name(self.bus_name)
             if int(reply.value) not in (1, 4):  # PRIMARY_OWNER, ALREADY_OWNER
