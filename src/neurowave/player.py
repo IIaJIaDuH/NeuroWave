@@ -39,6 +39,7 @@ from .events import (
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
 from .playback.outputs import OutputManager
 from .playback.prefetch import Prefetcher
+from .playback.session import Capture, SessionKeeper, decode as decode_session, encode as encode_session
 from .playback.wave import (
     WAVE_DEDUP_WINDOW as WAVE_DEDUP_WINDOW,
     WAVE_KEEP_PLAYED as WAVE_KEEP_PLAYED,
@@ -158,6 +159,11 @@ class PlayerService:
         # играл): без этого ошибка открытия не доказывает, что файл кеша
         # битый, — мог отсутствовать звуковой сервер.
         self._output_proven = False
+        # Сеанс окна (open_session): позиция восстановленного трека ждёт первого
+        # Play; смещение не считается прослушанным при разборе отказов.
+        self._keeper: SessionKeeper | None = None
+        self._pending_resume: tuple[str, int] | None = None
+        self._restored_offset_ms = 0
         self._boost_notice_shown = False
         backend.on_end = self._handle_end
         self.profiles = ProfileRegistry.from_settings(self.settings)
@@ -201,6 +207,67 @@ class PlayerService:
         except ValueError:
             pass
 
+    # --- сеанс окна ---------------------------------------------------
+    def open_session(self) -> None:
+        """Восстановить очередь прошлого запуска и дальше сохранять её.
+
+        Музыка не начинается: состояние ``stopped``, Play продолжит с
+        сохранённой позиции. Без этого вызова (терминальные команды) снимок
+        не читается и не переписывается.
+        """
+        store = self.store
+        if store is None or self._keeper is not None:
+            return
+        try:
+            self._restore_session(store.load_queue())
+        except Exception as exc:
+            log.warning("сеанс не восстановлен: %s", type(exc).__name__)
+        self._keeper = SessionKeeper(self._capture_session, store.save_queue)
+        self._keeper.start()
+
+    @serialized
+    def _restore_session(self, data: object) -> None:
+        decoded = decode_session(data)
+        if decoded is None or self.queue.items:
+            return
+        queue, position, wave = decoded
+        queue.set_repeat(self.queue.repeat)  # режимы задают настройки, не снимок
+        queue.set_shuffle(self.queue.shuffle)
+        self.queue = queue
+        track = queue.current
+        assert track is not None
+        self._pending_resume = (track.key, position) if position > 0 else None
+        # Волну продолжает только тот же провайдер: догрузка идёт у основного.
+        default = self._router.default if self._router is not None else None
+        self._wave.active = wave and track.provider in (None, default)
+        self.state.transition(PlayerStatus.STOPPED)
+
+    @property
+    def resume_position_ms(self) -> int:
+        """Позиция восстановленного трека до первого Play, иначе 0."""
+        pending, track = self._pending_resume, self.queue.current
+        if pending is None or track is None or pending[0] != track.key:
+            return 0
+        return pending[1]
+
+    def _capture_session(self, timeout: float = 0.0) -> Capture | None:
+        """Снимок для записи; опрос mpv идёт вне замка."""
+        acquired = self._lock.acquire(timeout=timeout) if timeout else self._lock.acquire(blocking=False)
+        if not acquired:
+            return None
+        try:
+            queue = self.queue.snapshot()
+            track, token, status = self.queue.current, self._load_token, self.state.status
+            position = self.resume_position_ms
+            wave = self.wave_active
+        finally:
+            self._lock.release()
+        if status in (PlayerStatus.PLAYING, PlayerStatus.PAUSED):
+            position = self._position_snapshot()
+            if self.queue.current is not track or self._load_token != token:
+                return None  # пока спрашивали позицию, трек сменился
+        return status.value, encode_session(queue, position, wave)
+
     # --- запуск -------------------------------------------------------
     @serialized
     def start_wave(self) -> Track | None:
@@ -215,6 +282,7 @@ class PlayerService:
         if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
             self.state.transition(PlayerStatus.READY)
         tracks = self._wave.start()
+        self._pending_resume = None
         if not tracks:
             raise TrackUnavailable("«Моя волна» не вернула треки")
         self._wave.active = True
@@ -240,6 +308,7 @@ class PlayerService:
             raise PlayerError(f"Некорректный индекс старта: {start}")
         if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
             self.state.transition(PlayerStatus.READY)
+        self._pending_resume = None
         self._wave.active = False
         self.queue.clear()
         self.queue.extend(items)
@@ -291,6 +360,7 @@ class PlayerService:
         if self.state.status in (PlayerStatus.IDLE, PlayerStatus.STOPPED):
             self.state.transition(PlayerStatus.READY)
         self._failures = 0  # действие пользователя — новый счёт отказов
+        self._pending_resume = None
         self._send_feedback("skip")
         self.queue.jump(position)
         if self._play_current_or_skip() is not None:
@@ -436,12 +506,18 @@ class PlayerService:
         сам mpv такой seek отклоняет (QA D-01). Сигнатура и семантика для
         вызывающего не меняются.
         """
+        if self._pending_resume is not None and self.state.status is PlayerStatus.STOPPED:
+            # Перемотка до первого Play: mpv ещё нечего перематывать.
+            self._pending_resume = (self._pending_resume[0], max(0, int(position_ms)))
+            return
+        self._restored_offset_ms = min(self._restored_offset_ms, max(0, int(position_ms)))
         self.backend.seek(position_ms)
 
     @serialized
     def next_track(self, automatic: bool = False) -> Track | None:
         if not automatic:
             self._failures = 0  # действие пользователя — новый счёт отказов
+        self._pending_resume = None
         self._send_feedback("finished" if automatic else "skip")
         track = self.queue.next(automatic=automatic)
         if track is None and self._refill_wave(force=True):
@@ -458,6 +534,7 @@ class PlayerService:
     def previous_track(self) -> Track | None:
         """Предыдущий трек; отказ потока восстанавливается, как у ``next_track``."""
         with self._lock:
+            self._pending_resume = None
             track = self.queue.previous()
             if track is None:
                 return None
@@ -468,6 +545,7 @@ class PlayerService:
 
     @serialized
     def stop(self) -> None:
+        self._pending_resume = None  # после Stop трек начинается сначала
         try:
             self.backend.stop()
         finally:
@@ -559,13 +637,18 @@ class PlayerService:
         # Флаг без замка: запоздавший автопереход, ждущий замка, после
         # закрытия не должен заново поднять mpv.
         self._closed = True
+        keeper, self._keeper = self._keeper, None
+        captured = None
+        if keeper is not None:
+            keeper.stop()
+            captured = self._capture_session(timeout=2.0)  # пока mpv жив
         try:
             self.dsp.invalidate()
             self._prefetcher.close()
             self.backend.shutdown()
         finally:
-            if self.store is not None:
-                self.store.save_queue(self.queue.snapshot())
+            if keeper is not None and captured is not None:
+                keeper.save(captured[1])
 
     def _notify_dsp(self, event: str, payload: dict[str, Any]) -> None:
         parsed = parse_event(event, payload)
@@ -626,6 +709,8 @@ class PlayerService:
             # одного повтора после падения mpv считается заново.
             self._crash_retried = False
             self._crash_resume_ms = 0
+            self._restored_offset_ms = self.resume_position_ms
+            resume_ms = resume_ms or self._restored_offset_ms
         self.state.transition(PlayerStatus.BUFFERING)
         self._current_quality = None
         url, from_cache = self._resolve_url(track)
@@ -646,6 +731,7 @@ class PlayerService:
             # Падение на паузе не должно превращаться в громкий рестарт.
             self.backend.pause()
             self.state.transition(PlayerStatus.PAUSED)
+        self._pending_resume = None
         self.state.clear_overlay(Overlay.TRACK_UNAVAILABLE)
         # Счётчик отказов здесь не сбрасывается: mpv принимает loadfile сразу,
         # а битая ссылка проявляется позже событием end-file/error (R-03).
@@ -820,7 +906,7 @@ class PlayerService:
                 return
             track = self.queue.current
             position = self._position_snapshot()
-            played_enough = position >= PLAYED_ENOUGH_SECONDS * 1000
+            played_enough = position - self._restored_offset_ms >= PLAYED_ENOUGH_SECONDS * 1000
             if played_enough:
                 self._failures = 0
                 self._output_proven = True
