@@ -25,8 +25,8 @@ from ..config import Settings
 from ..domain import Track
 from ..errors import NeuroWaveError
 from ..events import PlayerEvent, parse_event
-from ..franky.capture import CaptureHub
 from ..player import QueueView
+from ..franky.capture import CaptureHub
 
 log = logging.getLogger(__name__)
 
