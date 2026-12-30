@@ -82,7 +82,7 @@ python tools/build_franky.py
 
 ![Sound Lab: сравнение профилей](docs/images/window-soundlab.webp)
 
-*Sound Lab, снимок в режиме Qt offscreen. Кривая A/B расчётная, это не измерение. Анализатор на снимке выключен.*
+*Sound Lab, снимок в режиме Qt offscreen. Играет синтетический сигнал. Спектр и уровни измерены по потоку mpv, кривая A/B расчётная.*
 
 ## Приватность
 
