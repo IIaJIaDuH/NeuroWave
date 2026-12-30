@@ -211,8 +211,9 @@ def test_running_version_is_not_removed(box: Box) -> None:
     box.ok()
     first = box.active()
     fake = box.app / "versions" / first / "venv/bin/running"
-    fake.symlink_to(box.tools / "sleep")
-    player = subprocess.Popen([str(fake), "60"])
+    # Не sleep: в новых coreutils это один файл на все команды, под чужим именем он не запускается.
+    fake.symlink_to(shutil.which("bash"))
+    player = subprocess.Popen([str(fake), "-c", "read -r _"], stdin=subprocess.PIPE)
     try:
         box.commit("второй")
         assert "закройте его и откройте заново" in box.ok()
@@ -222,7 +223,7 @@ def test_running_version_is_not_removed(box: Box) -> None:
         assert player.poll() is None
     finally:
         player.kill()
-        player.wait()
+        player.communicate()
 
 
 def test_uninstall_keeps_user_data_and_foreign_files(box: Box) -> None:
