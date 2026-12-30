@@ -1,9 +1,10 @@
 """Общие материалы приборов и гравировка."""
 
+from collections.abc import Callable
 from functools import lru_cache
 from random import Random
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QLinearGradient, QPixmap, QFont
+from PySide6.QtGui import QColor, QPainter, QPen, QLinearGradient, QPixmap, QPixmapCache, QFont
 from PySide6.QtWidgets import QWidget, QLabel
 from ..theme import DEEP_SPACE as t
 
@@ -64,10 +65,29 @@ def chassis(p: QPainter, r: QRectF, screws: bool = True) -> None:
     p.restore()
 
 
+def cached(widget: QWidget, name: str, draw: Callable[[QPainter], None]) -> QPixmap:
+    """Неподвижный слой виджета. Рисуется один раз на размер, хранится в общем кеше Qt с потолком.
+
+    Плашка лежит под анимацией, и без кеша перерисовывалась бы на каждый кадр.
+    """
+    dpr = widget.devicePixelRatioF()
+    size = widget.size() * dpr
+    key = f"nw:{name}:{size.width()}x{size.height()}@{dpr}"
+    pix = QPixmap()
+    if not QPixmapCache.find(key, pix):
+        pix = QPixmap(size)
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(Qt.GlobalColor.transparent)
+        with QPainter(pix) as p:
+            draw(p)
+        QPixmapCache.insert(key, pix)
+    return pix
+
+
 class Plate(QWidget):
     def paintEvent(self, event):
         with QPainter(self) as p:
-            chassis(p, QRectF(self.rect()))
+            p.drawPixmap(0, 0, cached(self, "plate", lambda layer: chassis(layer, QRectF(self.rect()))))
 
 
 def counter(text: str = "") -> QLabel:

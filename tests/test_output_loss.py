@@ -16,6 +16,7 @@ from neurowave.playback.output_loss import (
     parse_short_sinks,
     parse_stream_sink,
 )
+from neurowave.integrations.mpris import PlayerTarget
 from neurowave.player import PlayerService
 from neurowave.state import PlayerStatus
 
@@ -174,4 +175,18 @@ def test_silence_does_not_wait_for_busy_player(adapter) -> None:
         assert not backend.is_playing()
     thread.join(2)
     assert player.state.status is PlayerStatus.PAUSED
+    player.close()
+
+
+def test_panel_pause_does_not_undo_the_pause_after_loss(adapter) -> None:
+    """Пауза с гарнитуры ждёт замок, пока слежение само ставит паузу."""
+    player, backend, _ = _player(adapter)
+    player.play_tracks([make_track(1)])
+    with player._lock:
+        thread = threading.Thread(target=PlayerTarget(player).pause)
+        thread.start()
+        thread.join(0.05)  # команда уже пришла и ждёт замок
+        player._on_output_lost()
+    thread.join(2)
+    assert player.state.status is PlayerStatus.PAUSED and not backend.is_playing()
     player.close()

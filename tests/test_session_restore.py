@@ -394,3 +394,25 @@ def test_local_file_that_disappeared(db: Database, tmp_path: Path) -> None:
     with pytest.raises(Exception, match="Не удалось запустить"):
         player.toggle_pause()
     player.close()
+
+
+def test_skip_before_first_play_is_not_wave_feedback(db: Database) -> None:
+    player = build(db)
+    player.open_session()
+    player.start_wave()
+    player.close()
+    adapter = FakeAdapter([make_track(i) for i in (4, 5)])
+    again = reopen(db, adapter)
+
+    again.next_track()  # восстановленный трек в этом запуске не звучал
+    assert [kind for kind, *_ in adapter.feedback] == ["started"]
+    again.next_track()
+    assert [kind for kind, *_ in adapter.feedback] == ["started", "skip", "started"]
+    again.close()
+
+
+def test_panel_shows_the_saved_position_before_first_play(db: Database) -> None:
+    first_run(db)
+    player = reopen(db)
+    assert PlayerTarget(player).snapshot().position_us == player.resume_position_ms * 1000 > 0
+    player.close()

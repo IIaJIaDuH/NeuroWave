@@ -507,12 +507,19 @@ class PlayerService:
         return self.current_track
 
     @serialized
+    def pause(self) -> None:
+        """Только пауза. Если музыка уже стоит (например, пропал выход), ничего не делает."""
+        if self.state.status is not PlayerStatus.PLAYING:
+            return
+        self._memory_action("invalidate")
+        self.backend.pause()
+        self.state.transition(PlayerStatus.PAUSED)
+        self._emit(Paused(track=self.current_track))
+
+    @serialized
     def toggle_pause(self) -> PlayerStatus:
         if self.state.status is PlayerStatus.PLAYING:
-            self._memory_action("invalidate")
-            self.backend.pause()
-            self.state.transition(PlayerStatus.PAUSED)
-            self._emit(Paused(track=self.current_track))
+            self.pause()
         else:
             # Пауза, Stop и первый запуск: главная кнопка продолжает с
             # текущего трека, а не выдаёт «Пауза недоступна».
@@ -858,6 +865,8 @@ class PlayerService:
         """
         if not self._wave.active or not self.settings.autoplay_wave_feedback:
             return
+        if kind == "skip" and self._started_at is None:
+            return  # восстановленный трек в этом запуске ещё не звучал
         track_key = self._current_id()
         if track_key is None:
             return

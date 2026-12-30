@@ -137,7 +137,8 @@ class PlayerTarget:
         player = self._player
         position = 0
         try:
-            position = int(player.backend.position_ms()) * 1000
+            restored = getattr(player, "resume_position_ms", 0)  # до первого Play mpv ещё не запущен
+            position = int(restored or player.backend.position_ms()) * 1000
         except Exception:
             log.debug("MPRIS: позиция не прочитана", exc_info=True)
             position = 0
@@ -158,8 +159,7 @@ class PlayerTarget:
         self._player.play_current()
 
     def pause(self) -> None:
-        if self._player.state.status is PlayerStatus.PLAYING:
-            self._player.toggle_pause()
+        self._player.pause()
 
     def play_pause(self) -> None:
         if self._player.state.status in ACTIVE_STATES:
