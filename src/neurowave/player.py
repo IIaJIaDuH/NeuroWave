@@ -37,6 +37,8 @@ from .events import (
     parse_event,
 )
 from .errors import NeuroWaveError, PlayerError, TrackUnavailable
+from .franky.recorder import ListeningRecorder
+from .franky.taste import Outcome
 from .playback.outputs import OutputManager
 from .playback.prefetch import Prefetcher
 from .playback.wave import (
@@ -149,6 +151,7 @@ class PlayerService:
         # файла прошлого трека отличается от конца текущего.
         self._load_token: Any = None
         self._closed = False
+        self._memory: ListeningRecorder | None = None
         self._started_at: float | None = None
         # Повтор после падения mpv: один раз тот же трек с той же позиции.
         # Флаг сбрасывается обычным стартом трека, а не повторным.
@@ -200,6 +203,56 @@ class PlayerService:
             self._listeners.remove(listener)
         except ValueError:
             pass
+
+    def attach_memory(self, recorder: ListeningRecorder) -> None:
+        """Opt-in; the recorder starts observing at the next track start."""
+        with self._lock:
+            if self._memory is not None or self._closed:
+                raise PlayerError("Память Франки уже подключена или плеер закрыт")
+            self._memory = recorder
+
+    def memory_recorder(self) -> ListeningRecorder | None:
+        with self._lock:
+            return self._memory
+
+    def detach_memory(self) -> ListeningRecorder | None:
+        """Remove under the player lock; caller drains worker outside the lock."""
+        with self._lock:
+            if self._closed:
+                raise PlayerError("Плеер закрывается")
+            recorder, self._memory = self._memory, None
+            return recorder
+
+    def _memory_action(self, action: str, *args: Any) -> None:
+        if self._memory is not None:
+            try:
+                getattr(self._memory, action)(*args)
+            except Exception:
+                log.warning("Franky memory lifecycle failed")
+
+    def memory_poll_token(self) -> tuple[ListeningRecorder, int] | None:
+        """GUI poller: never wait for network commands or take an extra IPC sample."""
+        if self._memory is None or not self._lock.acquire(blocking=False):
+            return None
+        try:
+            if self._closed or self.state.status is not PlayerStatus.PLAYING:
+                return None
+            recorder = self._memory
+            if recorder is None:
+                return None
+            token = recorder.token()
+            return (recorder, token) if token is not None else None
+        finally:
+            self._lock.release()
+
+    def memory_poll_sample(self, token: tuple[ListeningRecorder, int], at_ms: int, position_ms: int) -> None:
+        if self._memory is None or not self._lock.acquire(blocking=False):
+            return
+        try:
+            if not self._closed and self.state.status is PlayerStatus.PLAYING and self._memory is token[0]:
+                self._memory_action("sample", token[1], at_ms, position_ms)
+        finally:
+            self._lock.release()
 
     # --- запуск -------------------------------------------------------
     @serialized
@@ -346,6 +399,7 @@ class PlayerService:
             return self.current_track
         if self.state.status is PlayerStatus.PAUSED:
             if getattr(self.backend, "is_running", True):
+                self._memory_action("invalidate")
                 self.backend.play()
                 self.state.transition(PlayerStatus.PLAYING)
                 self._emit(Resumed(track=self.current_track))
@@ -379,6 +433,7 @@ class PlayerService:
     @serialized
     def toggle_pause(self) -> PlayerStatus:
         if self.state.status is PlayerStatus.PLAYING:
+            self._memory_action("invalidate")
             self.backend.pause()
             self.state.transition(PlayerStatus.PAUSED)
             self._emit(Paused(track=self.current_track))
@@ -436,12 +491,14 @@ class PlayerService:
         сам mpv такой seek отклоняет (QA D-01). Сигнатура и семантика для
         вызывающего не меняются.
         """
+        self._memory_action("invalidate")
         self.backend.seek(position_ms)
 
     @serialized
     def next_track(self, automatic: bool = False) -> Track | None:
         if not automatic:
             self._failures = 0  # действие пользователя — новый счёт отказов
+        self._memory_action("finish", Outcome.STOPPED if automatic else Outcome.USER_SKIP)
         self._send_feedback("finished" if automatic else "skip")
         track = self.queue.next(automatic=automatic)
         if track is None and self._refill_wave(force=True):
@@ -468,6 +525,7 @@ class PlayerService:
 
     @serialized
     def stop(self) -> None:
+        self._memory_action("finish", Outcome.STOPPED)
         try:
             self.backend.stop()
         finally:
@@ -540,6 +598,7 @@ class PlayerService:
     @serialized
     def set_output(self, device_id: str) -> AudioOutput:
         """Выбрать выход; проверка и откат — в :class:`OutputManager`."""
+        self._memory_action("invalidate")
         return self._outputs.set_output(device_id)
 
     @serialized
@@ -564,6 +623,7 @@ class PlayerService:
             self._prefetcher.close()
             self.backend.shutdown()
         finally:
+            self._memory_action("close")
             if self.store is not None:
                 self.store.save_queue(self.queue.snapshot())
 
@@ -626,6 +686,7 @@ class PlayerService:
             # одного повтора после падения mpv считается заново.
             self._crash_retried = False
             self._crash_resume_ms = 0
+        self._memory_action("finish", Outcome.FAILED if crash_retry else Outcome.STOPPED)
         self.state.transition(PlayerStatus.BUFFERING)
         self._current_quality = None
         url, from_cache = self._resolve_url(track)
@@ -651,6 +712,7 @@ class PlayerService:
         # а битая ссылка проявляется позже событием end-file/error (R-03).
         # Трек считается рабочим, когда доиграл или играл достаточно долго.
         self._started_at = time.monotonic()
+        self._memory_action("begin", track)
         if self.store is not None and not crash_retry:
             # Повтор после падения — то же прослушивание, не новая запись.
             self._current_history_id = self.store.record_play(track)
@@ -752,6 +814,7 @@ class PlayerService:
             # mpv мёртв (падение или таймаут): фильтров в следующем процессе
             # нет, и статус DSP не должен оставаться «применён».
             self.dsp.invalidate()
+        self._memory_action("finish", Outcome.FAILED)
         self._failures += 1
         log.warning(
             "отказ %s/%s: %s: %s",
@@ -773,6 +836,7 @@ class PlayerService:
         return self._play_current_or_skip() is None
 
     def _finish(self) -> None:
+        self._memory_action("finish", Outcome.STOPPED)
         log.info("очередь завершена")
         try:
             self.backend.stop()
@@ -815,9 +879,11 @@ class PlayerService:
             if reason == "eof":
                 self._failures = 0
                 self._output_proven = True
+                self._memory_action("finish", Outcome.FINISHED)
                 self._mark_finished()
                 self.next_track(automatic=True)
                 return
+            self._memory_action("finish", Outcome.FAILED)
             track = self.queue.current
             position = self._position_snapshot()
             played_enough = position >= PLAYED_ENOUGH_SECONDS * 1000

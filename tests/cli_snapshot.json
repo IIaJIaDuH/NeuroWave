@@ -968,7 +968,7 @@
     },
     "app": {
       "help": "",
-      "option_help": "usage: neurowave app [-h] options: -h, --help show this help message and exit",
+      "option_help": "usage: neurowave app [-h] [--franky-memory PROFILE] options: -h, --help show this help message and exit --franky-memory PROFILE эксперимент: разрешить локальную память Франки для выбранного профиля",
       "options": [
         {
           "dest": "help",
@@ -983,6 +983,19 @@
           "type": null,
           "action": "_HelpAction",
           "help": "show this help message and exit"
+        },
+        {
+          "dest": "franky_memory",
+          "option_strings": [
+            "--franky-memory"
+          ],
+          "required": false,
+          "nargs": null,
+          "choices": null,
+          "default": null,
+          "type": null,
+          "action": "_StoreAction",
+          "help": "эксперимент: разрешить локальную память Франки для выбранного профиля"
         }
       ]
     }

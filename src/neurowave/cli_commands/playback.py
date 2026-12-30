@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -167,7 +168,25 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
         print(f"Окно недоступно: {reason}", file=sys.stderr)
         return 1
 
+    profile = getattr(args, "franky_memory", None)
+    if profile is not None and not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", profile):
+        raise ConfigError("Имя профиля памяти: 1–32 латинские буквы, цифры, _ или -")
+    if profile is not None and (getattr(args, "backend", None) or ctx.settings.audio_backend) != "mpv":
+        raise ConfigError("Память Франки доступна только с mpv")
     player = _build_player(args, ctx)
+    if profile is not None:
+        from ..franky.memory import MemoryStore
+        from ..franky.recorder import ListeningRecorder
+
+        recorder = ListeningRecorder(MemoryStore(
+            ctx.paths.data_dir / "franky" / f"{profile}.db", enabled=True
+        ))
+        try:
+            player.attach_memory(recorder)
+        except Exception:
+            recorder.close()
+            player.close()
+            raise
     catalog = CatalogGateway(adapter=ctx.adapter, router=ctx.router, store=ctx.db)
     mpris = _start_mpris(player) if getattr(args, "mpris", False) else None
     try:
@@ -179,9 +198,11 @@ def _cmd_app(args: argparse.Namespace, ctx: Context) -> int:
             return 1
     finally:
         _stop_quietly(mpris)
-        player.stop()
-        player.close()
-        _save_on_exit(ctx)
+        try:
+            player.stop()
+        finally:
+            player.close()
+            _save_on_exit(ctx)
 
 
 def _save_on_exit(ctx: Context) -> None:
