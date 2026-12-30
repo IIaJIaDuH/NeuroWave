@@ -311,15 +311,14 @@ def _pcm(path: Path, graph: str | None, volume: int, out: Path) -> list[float]:
     """Выгрузить PCM через mpv и вернуть сэмплы в [-1, 1]."""
     args = [
         "mpv", "--no-video", "--no-terminal", "--really-quiet",
-        "--ao=pcm", f"--ao-pcm-file={out}", "--audio-format=s16",
+        "--ao=pcm", f"--ao-pcm-file={out}", "--ao-pcm-waveheader=no", "--audio-format=s16",
         f"--audio-samplerate={RATE}", "--audio-channels=mono", f"--volume={volume}",
     ]
     if graph:
         args.append(f"--af={graph}")
     args.append(str(path))
     subprocess.run(args, check=True, capture_output=True)
-    with wave.open(str(out)) as handle:
-        data = handle.readframes(handle.getnframes())
+    data = out.read_bytes()  # без заголовка: модуль wave до Python 3.12 не читает WAV от mpv
     return [sample / 32768.0 for sample in struct.unpack(f"<{len(data) // 2}h", data)]
 
 
