@@ -37,7 +37,8 @@ NUMBERS_S = 0.2
 FREQUENCIES = (50, 100, 200, 500, 1000, 2000, 5000, 10000)
 NOTE = (
     "Поток mpv после DSP и громкости плеера, до громкости устройства. Полосы: RMS в dBFS, среднее L и R, "
-    "окно 171 мс. Пик по отсчётам (не true peak), RMS за 300 мс (не LUFS). Синус 0 dBFS даёт RMS −3 dBFS."
+    "окно 171 мс, спад сглажен. Пик по отсчётам, держится 1 с (не true peak). RMS за 300 мс (не LUFS), "
+    "синус 0 dBFS даёт −3."
 )
 OFF = "Выключен"
 IDLE = "Нет воспроизведения"
@@ -75,7 +76,7 @@ class SpectrumView(QWidget):
         self._edges = band_edges_hz(BAND_CHOICES[0])
 
     def show_bands(self, bands: Sequence[float], count: int) -> None:
-        bands = tuple(bands)
+        bands = tuple(max(FLOOR_DB, v) for v in bands)
         if bands == self.bands and len(self._edges) == count + 1:
             return
         self.bands, self._edges = bands, band_edges_hz(count)
@@ -132,6 +133,9 @@ class LevelBars(QWidget):
         self.levels: tuple[tuple[float, float], tuple[float, float]] | None = None
 
     def show_levels(self, levels: tuple[tuple[float, float], tuple[float, float]] | None) -> None:
+        if levels is not None:  # ниже шкалы картинка не меняется, перерисовка не нужна
+            (a, b), (c, d) = levels
+            levels = (max(a, METER_FLOOR_DB), max(b, METER_FLOOR_DB)), (max(c, METER_FLOOR_DB), max(d, METER_FLOOR_DB))
         if levels != self.levels:
             self.levels = levels
             self.update()
@@ -178,6 +182,7 @@ class AnalyzerCard(QWidget):
         self._detach: Callable[[], None] | None = None
         self._events: deque[str] = deque(maxlen=64)
         self._generation = 0
+        self._pid: int | None = None
         self._latest: float | None = None
         self._shown: tuple[float, ...] = ()
         self._held: list[tuple[float, float]] = []  # пик и его время для L и R
@@ -201,7 +206,7 @@ class AnalyzerCard(QWidget):
         header.addWidget(title)
         self.status = QLabel(OFF)
         self.status.setObjectName("Muted")
-        self.status.setAccessibleName("Состояние анализатора")
+        self.status.setAccessibleDescription("Состояние анализатора")  # имя для чтеца: сам текст
         header.addSpacing(8)
         header.addWidget(self.status, 1)
         self._choice = QButtonGroup(self)
@@ -242,7 +247,7 @@ class AnalyzerCard(QWidget):
                 value.setStyleSheet('font-family: "DejaVu Sans Mono";')
                 value.setMinimumWidth(52)
                 value.setAlignment(Qt.AlignmentFlag.AlignRight)
-                value.setAccessibleName(f"{name} {'LR'[column]}, dBFS")
+                value.setAccessibleDescription(f"{name} {'LR'[column]}, dBFS")
                 self.numbers[name, column] = value
                 grid.addWidget(value, line, column + 1)
         grid.addWidget(self._caption("dBFS"), 3, 2, Qt.AlignmentFlag.AlignRight)
@@ -313,6 +318,7 @@ class AnalyzerCard(QWidget):
             events = self._events = deque(maxlen=64)
             self._detach = self._vm.observe_franky(lambda name, key, at: events.append(name))
             self._generation += 1
+            self._pid = self._vm.franky_audio_pid
             self._advance()
 
     def _stop(self, reason: str) -> None:
@@ -334,7 +340,9 @@ class AnalyzerCard(QWidget):
 
     # --- кадр ---------------------------------------------------------------
     def _advance(self) -> None:
-        changed = False
+        pid = self._vm.franky_audio_pid
+        changed = pid != self._pid  # mpv перезапущен: уровни прежнего процесса не продолжаются
+        self._pid = pid
         while self._events:
             name = self._events.popleft()
             if name in {"paused", "stopped", "finished", "failed"}:
@@ -344,15 +352,15 @@ class AnalyzerCard(QWidget):
         if changed:
             self._generation += 1
             self._clear()
-        self.capture.select(self._generation, self._vm.franky_audio_pid)
+        self.capture.select(self._generation, pid)
         now = monotonic()
-        frames = [f for f in self.capture.drain() if f.generation == self._generation and now - f.captured_at <= FRAME_TTL]
-        if frames:
+        frames = [f for f in self.capture.drain() if f.generation == self._generation]
+        if frames and now - frames[-1].captured_at <= FRAME_TTL:
             self._show_frames(frames, now)
         elif self._latest is not None and now - self._latest > FRAME_TTL:
             self._clear()
         status = self.capture.status
-        self._say(STATUS.get(status, status) if self._vm.franky_audio_pid else STATUS[NO_AUDIO])
+        self._say(STATUS.get(status, status) if pid else STATUS[NO_AUDIO])
 
     def _show_frames(self, frames: list[LevelFrame], now: float) -> None:
         count = self._prefs.soundlab_bands
@@ -364,7 +372,7 @@ class AnalyzerCard(QWidget):
             bands = tuple(fall(a, b, elapsed) for a, b in zip(self._shown, bands, strict=True))
         self._shown = bands
         self.spectrum.show_bands(bands, count)
-        # Ни один пик между перерисовками не теряется.
+        # Пик берётся из всех кадров с прошлой перерисовки, а не только из последнего.
         for channel in (0, 1):
             peak = max(f.peak[channel] for f in frames)
             held, at = self._held[channel]

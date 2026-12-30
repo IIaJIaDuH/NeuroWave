@@ -33,15 +33,15 @@ def dbfs(power: float) -> float:
 def _band_bins() -> tuple[int, ...]:
     """Границы 64 полос в бинах FFT.
 
-    Шаг логарифмический там, где хватает разрешения. Внизу (до ~120 Гц) он уже
-    бина, поэтому каждая полоса получает ровно один свой бин: значения не
-    повторяются и не дорисовываются.
+    У каждой полосы хотя бы один свой бин: значения не повторяются и не
+    дорисовываются. Внизу логарифмический шаг уже бина, поэтому остаток диапазона
+    каждый раз делится заново, и ширина растёт плавно, без ступеньки в басу.
     """
     step = RATE / WINDOW
-    ratio = (HIGH_HZ / LOW_HZ) ** (1.0 / BANDS)
+    last = round(HIGH_HZ / step)
     edges = [math.ceil(LOW_HZ / step)]
-    for i in range(1, BANDS + 1):
-        edges.append(max(edges[-1] + 1, round(LOW_HZ * ratio**i / step)))
+    for left in range(BANDS, 0, -1):
+        edges.append(max(edges[-1] + 1, round(edges[-1] * (last / edges[-1]) ** (1.0 / left))))
     return tuple(edges)
 
 

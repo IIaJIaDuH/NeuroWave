@@ -166,8 +166,7 @@ def test_pid_change_never_mixes_two_players(rig):
     franky.select(2, 222)
     assert {value for _, _, value in rig.got(franky)} == {222}
     # Второй ещё не заметил нового mpv: чужих кадров он не получает.
-    assert lab.drain() == () or {value for _, _, value in lab.drain()} == {111}
-    lab.drain()
+    assert {value for _, _, value in lab.drain()} <= {111}
     time.sleep(0.1)
     assert lab.drain() == ()
     lab.select(2, 222)
@@ -221,6 +220,73 @@ def test_broken_analyzer_does_not_stop_the_other_consumer(rig):
     assert len(rig.started()) == 1
     bad.select(2, 7)
     assert bad.status != BROKEN
+
+
+def test_analyzer_that_recovers_is_reported_live(rig):
+    failed = []
+
+    class Once(Tag):
+        def push(self, pcm, at):
+            if not failed:
+                failed.append(at)
+                raise RuntimeError("сбой один раз")
+            return super().push(pcm, at)
+
+    rig.packets = 10
+    sub = rig.consumer(Once)
+    sub.select(1, 7)
+    _wait(lambda: sub.status == BROKEN)
+    rig.packets = 1000
+    rig.got(sub)  # запись началась заново, анализатор новый
+    assert sub.status == LIVE
+
+
+def test_unexpected_lookup_error_does_not_kill_the_worker(rig, monkeypatch):
+    original, calls = rig.hub._lookup, []
+
+    def fragile(pid):
+        calls.append(pid)
+        if len(calls) == 1:
+            raise RuntimeError("неожиданный сбой")
+        return original(pid)
+
+    monkeypatch.setattr(rig.hub, "_lookup", fragile)
+    sub = rig.consumer()
+    sub.select(1, 7)
+    rig.got(sub)
+    assert sub.status == LIVE
+
+
+def test_newcomer_does_not_wait_for_the_retry_pause(rig):
+    rig.missing = True
+    first, second = rig.consumer(), rig.consumer()
+    first.select(1, 7)
+    _wait(lambda: first.status == NO_AUDIO)
+    rig.missing = False
+    asked = time.monotonic()
+    second.select(1, 7)
+    assert second.status == WAIT
+    rig.got(second, 1)
+    assert time.monotonic() - asked < 1.0  # пауза между попытками 1,5 с
+    late = rig.consumer()
+    late.select(1, 7)
+    assert late.status != NO_AUDIO and len(rig.started()) == 1
+
+
+def test_signal_handler_may_close_inside_drain(rig):
+    """SIGTERM закрывает окно внутри обработчика, пока GUI-поток держит замок."""
+    sub = rig.consumer()
+    sub.select(1, 7)
+    rig.got(sub)
+    done = threading.Event()
+
+    def gui():
+        with rig.hub._lock:
+            sub.close()
+        done.set()
+
+    threading.Thread(target=gui, daemon=True).start()
+    assert done.wait(2)
 
 
 def test_closed_consumer_and_closed_hub_stay_closed(rig):

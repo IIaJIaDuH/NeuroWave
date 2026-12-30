@@ -119,6 +119,7 @@ def test_real_recorder_to_numbers_on_screen(lab):
     pytest.importorskip("numpy")
     lab.vm.pcm._lookup = lambda pid: [sys.executable, "-c", TONE]
     lab.card.toggle.click()
+    assert lab.prefs.soundlab_analyzer
     _wait(lab.app, lambda: lab.card.numbers["RMS", 0].text() == "−9.0")
     assert _numbers(lab.card)[:3] == ["−6.0", "−12.0", "−9.0"]
     assert lab.card.status.text() == STATUS[LIVE]
@@ -175,6 +176,105 @@ def test_every_way_of_hiding_releases_the_consumer(lab):
     assert stopped() and card.status.text() == OFF
 
 
+def test_no_listener_is_left_behind(lab):
+    def listeners():
+        return len(lab.player._listeners), len(lab.vm.dispatcher._completion_listeners)
+
+    before = listeners()
+    for _ in range(5):
+        lab.card.toggle.click()
+    assert listeners() == (before[0] + 1, before[1] + 1)
+    lab.card.toggle.click()
+    assert listeners() == before
+
+
+def test_restarted_mpv_does_not_continue_old_levels(lab, scripted):
+    scripted.feed(-10.0, peak=(-1.0, -1.0))
+    scripted.step()
+    old = lab.card._generation
+    lab.state.pid = 777  # события об этом может не быть
+    scripted.step()
+    assert scripted.requests[-1] == (old + 1, 777)
+    assert lab.card.spectrum.bands == () and _numbers(lab.card) == ["—"] * 4
+    scripted.feed(-57.0, peak=(-50.0, -50.0))
+    scripted.step()
+    assert _numbers(lab.card)[0] == "−50.0" and max(lab.card.spectrum.bands) < -50
+
+
+def test_peak_survives_a_slow_gui(lab, scripted):
+    scripted.feed(peak=(-1.0, -1.0), rms=(-2.0, -2.0), age=0.4)
+    scripted.feed(peak=(-40.0, -40.0), rms=(-45.0, -45.0))
+    scripted.step()
+    assert _numbers(lab.card) == ["−1.0", "−1.0", "−45.0", "−45.0"]
+
+
+def test_bars_glide_down_at_the_documented_rate(lab, scripted):
+    lab.card.band_buttons[64].click()
+    scripted.feed(-10.0)
+    scripted.step()
+    scripted.clock[0] += 0.1
+    scripted.feed(-80.0)
+    scripted.step()
+    assert lab.card.spectrum.bands == pytest.approx((-14.5,) * 64)
+
+
+def test_screen_reader_gets_the_value(lab, scripted):
+    from PySide6.QtGui import QAccessible
+
+    scripted.feed(peak=(-6.0, -12.0))
+    scripted.step()
+    text = QAccessible.queryAccessibleInterface(lab.card.numbers["Пик", 0])
+    assert text.text(QAccessible.Text.Name) == "−6.0"
+    assert text.text(QAccessible.Text.Description) == "Пик L, dBFS"
+    status = QAccessible.queryAccessibleInterface(lab.card.status)
+    assert status.text(QAccessible.Text.Name) == STATUS[LIVE]
+
+
+def _pixel(image, x, y):
+    ratio = image.devicePixelRatio()
+    return image.pixelColor(int(x * ratio), int(y * ratio)).name().upper()
+
+
+def test_drawn_heights_match_the_scale(app):
+    view = module.SpectrumView()
+    view.resize(400, 200)
+    view.show_bands((-45.0,) * 32, 32)
+    image = view.grab().toImage()
+    # График занимает y от 8 до 178; −45 dBFS из −90 это ровно середина.
+    column = 38 + 354 / 32 / 2
+    assert _pixel(image, column, 90) != module.DEEP_SPACE.cyan and _pixel(image, column, 97) == module.DEEP_SPACE.cyan
+    bars = module.LevelBars()
+    bars.resize(82, 216)
+    bars.show_levels(((-6.0, -60.0), (-30.0, -60.0)))
+    image = bars.grab().toImage()
+    # Шкала 200 точек на 60 дБ: RMS −30 дБ это y=108, пик −6 дБ это y=28. Второй канал пуст.
+    assert _pixel(image, 40, 104) == module.DEEP_SPACE.midnight and _pixel(image, 40, 112) == module.DEEP_SPACE.cyan
+    assert _pixel(image, 40, 28) == module.DEEP_SPACE.ivory
+    assert _pixel(image, 66, 112) == module.DEEP_SPACE.midnight
+
+
+@pytest.mark.parametrize("count", [32, 64])
+def test_frequency_labels_sit_on_real_band_edges(app, count):
+    from neurowave.franky.levels import band_edges_hz
+
+    view = module.SpectrumView()
+    view.show_bands((), count)
+    for i, edge in enumerate(band_edges_hz(count)[:-1]):
+        assert view.position(edge) == pytest.approx(i / count)
+    assert view.position(1) == 0.0 and view.position(30_000) == 1.0
+
+
+def test_noise_below_the_scale_does_not_repaint(lab, scripted, monkeypatch):
+    painted = []
+    for widget in (lab.card.spectrum, lab.card.bars):
+        monkeypatch.setattr(widget, "update", lambda: painted.append(1))
+    for level in (-97.0, -96.0, -98.0):
+        scripted.feed(level - 10, (level, level), (level, level))
+        scripted.step()
+        scripted.clock[0] += 0.05
+    assert len(painted) == 2
+
+
 def test_pause_event_does_not_wait_for_the_next_window_refresh(lab, scripted):
     scripted.feed()
     scripted.step()
@@ -185,7 +285,7 @@ def test_pause_event_does_not_wait_for_the_next_window_refresh(lab, scripted):
     assert scripted.requests[-1][1] is None
 
 
-@pytest.mark.parametrize("name", ["track", "seek", "output"])
+@pytest.mark.parametrize("name", ["track", "seek", "output", "resumed"])
 def test_context_change_drops_levels_and_old_generation(lab, scripted, name):
     scripted.feed()
     scripted.step()

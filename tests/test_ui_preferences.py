@@ -298,3 +298,11 @@ def test_save_keeps_unknown_keys_next_to_new_fields(tmp_path: Path) -> None:
     assert raw["mini_pinned"] is True
     assert raw["close_to_tray"] is True
     assert raw["nowplaying_mode"] == "minimal"
+
+
+def test_unknown_band_count_falls_back(tmp_path: Path) -> None:
+    path = tmp_path / "ui-state.json"
+    for value in (48, 0, True, "64"):
+        path.write_text(json.dumps({"soundlab_bands": value, "soundlab_analyzer": True}), encoding="utf-8")
+        loaded = load_preferences(path)
+        assert loaded.soundlab_bands == 32 and loaded.soundlab_analyzer

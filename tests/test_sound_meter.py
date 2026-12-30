@@ -69,10 +69,34 @@ def test_antiphase_is_not_cancelled():
     assert opposite.rms == pytest.approx((-9.03, -9.03), abs=0.05)
 
 
-def test_single_impulse_is_not_missed():
+def test_right_channel_alone_is_in_the_spectrum():
+    frame = _frames(_sine(1000, 0.0, 0.5))[-1]
+    assert dbfs(sum(10 ** (v / 10) for v in frame.bands)) == pytest.approx(-12.04, abs=0.05)
+
+
+def test_window_keeps_leakage_away_from_the_tone():
+    frame = _frames(_sine(1003, 0.5, 0.5))[-1]
+    centre = _band_of(1003, 64)
+    far = [v for i, v in enumerate(frame.bands) if abs(i - centre) > 6]
+    assert max(far) < -80
+
+
+def test_pink_noise_has_no_false_bass_hole():
+    """Полосы растут плавно: розовый шум не должен давать ступеньку больше 3,2 дБ."""
+    np = pytest.importorskip("numpy")
+    for count in (32, 64):
+        edges = band_edges_hz(count)
+        ideal = [10 * np.log10(np.log(b / a)) for a, b in zip(edges, edges[1:], strict=False)]
+        assert max(abs(b - a) for a, b in zip(ideal, ideal[1:], strict=False)) < 3.2
+    widths = [b - a for a, b in zip(BAND_BINS, BAND_BINS[1:], strict=False)]
+    assert widths == sorted(widths)
+
+
+@pytest.mark.parametrize("at", [24_100, 25_060])  # чётный и нечётный блок
+def test_single_impulse_is_not_missed(at):
     np = pytest.importorskip("numpy")
     signal = np.zeros((RATE, 2))
-    signal[24_100, 0] = -1.0
+    signal[at, 0] = -1.0
     frames = _frames(signal)
     hit = [f for f in frames if f.peak[0] > -math.inf]
     assert len(hit) == 1 and hit[0].peak == (0.0, -math.inf)

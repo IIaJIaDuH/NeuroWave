@@ -638,6 +638,7 @@ class PlayerViewModel:
     def close(self) -> None:
         """Отписаться от ошибок и остановить фоновые потоки."""
         self._closed = True
+        self.pcm.close()  # запись останавливается сразу, а не после очереди команд
         remove_listener = getattr(self.dispatcher, "remove_error_listener", None)
         if callable(remove_listener):
             remove_listener(self._on_command_error)
@@ -651,6 +652,4 @@ class PlayerViewModel:
         self.dispatcher.shutdown()
         if callable(self._unsubscribe):
             self._unsubscribe()
-        # Процесс записи не должен пережить программу.
-        self.pcm.close()
-        self.pcm.join()
+        self.pcm.join()  # процесс записи не должен пережить программу

@@ -138,7 +138,8 @@ class CaptureHub:
 
     def __init__(self, lookup: Callable[[int], list[str] | None] = resolve):
         self._lookup = lookup
-        self._lock = threading.Lock()
+        # Reentrant: a signal handler may close the window while the GUI thread is inside drain().
+        self._lock = threading.RLock()
         self._active: list[Capture] = []  # the most recent request is last and picks the PID
         self._pid: int | None = None
         self._changed = threading.Event()
@@ -168,14 +169,17 @@ class CaptureHub:
             # have been replaced, so its ownership has to be proved again.
             context = bool(old and request and old[1] == request[1])
             at, by = self._renewed
-            if pid != self._pid or (context and (by is sub or now - at > COALESCE)):
+            # A newcomer does not sit out the retry pause of the others.
+            waiting = old is None and request is not None and self._status == NO_AUDIO
+            if pid != self._pid or waiting or (context and (by is sub or now - at > COALESCE)):
                 self._pid = pid
                 self._renewed = (now, sub)
                 self._status = WAIT
                 self._changed.set()
             if pid and self._thread is None:
-                self._thread = threading.Thread(target=self._run, daemon=True, name="neurowave-pcm")
-                self._thread.start()
+                worker = threading.Thread(target=self._run, daemon=True, name="neurowave-pcm")
+                worker.start()
+                self._thread = worker
 
     def close(self) -> None:
         with self._lock:
@@ -210,8 +214,9 @@ class CaptureHub:
                 self._status = NO_NUMPY
                 self._changed.wait()
                 continue
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
-                pass
+            except Exception as exc:
+                # A dead worker would silence every consumer until the next launch.
+                log.debug("захват PCM прерван: %s", type(exc).__name__)
             if not self._changed.is_set():
                 self._status = NO_AUDIO
                 self._changed.wait(1.5)
@@ -243,6 +248,7 @@ class CaptureHub:
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
         )
         assert proc.stdout is not None
+        self._status = WAIT
         analyzers: dict[Capture, tuple[tuple[int, int], Any]] = {}
         buf = bytearray()
         skip = 0
@@ -325,9 +331,10 @@ class Capture:
     def _put(self, request: tuple[int, int], frame: Any, at: float) -> None:
         with self._hub._lock:
             # A frame of a context that ended during the FFT is dropped here.
-            if request == self._request and not self._hub._changed.is_set():
+            if request == self._request and at > self._since and not self._hub._changed.is_set():
                 self._frames.append(frame)
                 self._live_at = at
+                self._broken = False
 
     def _fail(self, request: tuple[int, int]) -> None:
         with self._hub._lock:
