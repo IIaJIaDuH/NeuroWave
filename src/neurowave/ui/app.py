@@ -214,11 +214,8 @@ def _build_window(
     from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
     from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
     from PySide6.QtWidgets import (
-        QAbstractButton,
         QApplication,
-        QComboBox,
         QHBoxLayout,
-        QLineEdit,
         QMainWindow,
         QMessageBox,
         QProxyStyle,
@@ -270,6 +267,7 @@ def _build_window(
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
     from .components.cover import CoverService
+    from .components.keyboard import PlayerKeys, allows_space, enter_as_double_click
     from .components.track_table import TrackTable
     from .components.player_bar import PlayerBar
     from .components.sidebar import Sidebar
@@ -645,6 +643,7 @@ def _build_window(
     window.setCentralWidget(central)
     for table in window.findChildren(TrackTable):
         table.set_covers(covers)  # обложки только в видимых строках
+    enter_as_double_click(queue_page.list)
 
     def apply_sidebar_width(width: int) -> None:
         if prefs.sidebar_collapsed is not None:
@@ -714,17 +713,9 @@ def _build_window(
         )
 
     def toggle_from_keyboard() -> None:
-        # Space работает как play/pause, пока пользователь не вводит текст и
-        # не нажимает кнопку (для кнопки Space означает её нажатие).
-        focus = QApplication.focusWidget()
-        if isinstance(focus, QLineEdit):
-            return
-        if isinstance(focus, QComboBox):
-            return
-        if isinstance(focus, QAbstractButton):
-            focus.click()
-            return
-        guarded("Пауза", vm.toggle)
+        # Правило «когда Space не наш» описано в components/keyboard.py.
+        if allows_space(QApplication.focusWidget()):
+            guarded("Пауза", vm.toggle)
 
     def focus_search() -> None:
         # Ctrl+F открывает «Поиск», включая поле в верхней панели.
@@ -781,6 +772,7 @@ def _build_window(
                 covers=covers,
             )
             mini_ref["mini"] = mini
+            keys.watch(mini)
         mini.update_state(vm.snapshot())
         mini.set_error(str(errors["error"]))
         mini.open()
@@ -809,9 +801,9 @@ def _build_window(
             stylesheet=window.styleSheet(),
         )
 
-    space = QShortcut(QKeySequence(Qt.Key.Key_Space), window)
-    space.setContext(Qt.ShortcutContext.WindowShortcut)
-    space.activated.connect(toggle_from_keyboard)
+    # Не QShortcut: фильтр видит клавишу раньше кнопок, таблиц и списков.
+    keys = PlayerKeys(toggle_from_keyboard, window)
+    keys.watch(window)
     find = QShortcut(QKeySequence.StandardKey.Find, window)
     find.setContext(Qt.ShortcutContext.WindowShortcut)
     find.activated.connect(focus_search)
