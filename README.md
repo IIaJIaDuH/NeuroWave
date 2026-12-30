@@ -28,34 +28,48 @@
 
 ## Быстрый старт
 
-Проверяется на Linux Mint. Нужны Python 3.10 или новее и `mpv`.
+Рассчитано на Linux Mint. Нужны Python 3.10 или новее и `mpv`.
+
+### Простая установка
 
 ```bash
-sudo apt install git python3-venv mpv
+sudo apt install git python3-venv mpv g++ pipewire-bin
 git clone https://github.com/IIaJIaDuH/NeuroWave.git
 cd NeuroWave
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e '.[desktop,local]'
+./packaging/install.sh
+```
 
+Скрипт работает без root: ставит программу в `~/.local/share/neurowave-app`, команду в `~/.local/bin/neurowave` и ярлыки в меню и на рабочий стол. `g++` и `pipewire-bin` нужны только для анимации Франки. Если чего-то не хватает, скрипт напечатает одну команду `sudo apt install`.
+
+```bash
 neurowave doctor      # проверить окружение
 neurowave login       # войти в Яндекс через браузер
 neurowave app         # открыть окно
 ```
 
-Ярлык в меню и на рабочем столе:
+Если команда `neurowave` не находится, выйдите из системы и войдите снова.
+
+| Что нужно | Команда из папки проекта |
+|---|---|
+| Обновить | `git switch main && git pull && ./packaging/install.sh` |
+| Вернуть предыдущую версию | `./packaging/install.sh rollback` |
+| Узнать активную версию | `./packaging/install.sh status` |
+| Удалить программу, оставив данные | `./packaging/install.sh uninstall` |
+
+Подробности: [Помощь](docs/HELP.md#обновление-и-откат).
+
+### Для разработки
+
+Здесь код запускается прямо из папки проекта.
 
 ```bash
-./packaging/install-desktop.sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e '.[desktop,local]'
+python tools/build_franky.py      # анимация Франки, нужен g++
+neurowave app
 ```
 
-Анимация Франки собирается отдельно, без неё виден неподвижный портрет:
-
-```bash
-sudo apt install build-essential
-python tools/build_franky.py
-```
-
-**Обновление:** `git switch main && git pull`, затем снова `pip install -e '.[desktop,local]'` и, если используете анимацию, `python tools/build_franky.py`. Ветка `front` закрыта, обновлений в ней больше нет.
+Ярлык на такую копию ставит `./packaging/install-desktop.sh`. Он заменит ярлык простой установки. Проверки и порядок работы: [CONTRIBUTING](CONTRIBUTING.md).
 
 **Без аккаунта:** `neurowave --provider local app` играет файлы из `~/Music`.
 
