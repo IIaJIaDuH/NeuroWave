@@ -503,3 +503,79 @@ def test_player_seek_after_failed_load_does_not_hang(fake_mpv, tmp_path) -> None
         assert backend.position_ms() == 0
     finally:
         player.close()
+
+
+# --- гонка ответа loadfile и конца прошлого трека ------------------------------
+class _Wire(MpvBackend):
+    """Без процесса: ответ loadfile и события читатель разбирает до возврата в load()."""
+
+    def __init__(self, after_reply=(), before_reply=()):
+        super().__init__()
+        self.sent: list[tuple] = []
+        self.after_reply, self.before_reply = after_reply, before_reply
+        self._entry_id, self._has_file = 1, True
+
+    def start(self):
+        pass
+
+    def _command(self, *args, optional=False):
+        self.sent.append(args)
+        if args[0] != "loadfile":
+            return {"error": "success"}
+        reply = {"request_id": 7, "error": "success", "data": {"playlist_entry_id": 2}}
+        self._pending[7] = (threading.Event(), {})
+        for event in self.before_reply:
+            self._handle_message(event)
+        self._handle_message(reply)
+        for event in self.after_reply:
+            self._handle_message(event)
+        return reply
+
+    def drain(self):
+        while not self._events.empty():
+            self._events.get()()
+
+
+OLD_STOPPED = {"event": "end-file", "reason": "stop", "playlist_entry_id": 1}
+OLD_FINISHED = {"event": "end-file", "reason": "eof", "playlist_entry_id": 1}
+
+
+@pytest.mark.parametrize("wire", [{"after_reply": [OLD_STOPPED]}, {"before_reply": [OLD_FINISHED]}])
+def test_end_of_previous_track_does_not_cancel_the_new_load(wire):
+    backend = _Wire(**wire)
+    ended = []
+    backend.on_end = lambda reason, token: ended.append((reason, token))
+    backend.load("new.flac")
+    backend.seek(7000)
+    assert not [args for args in backend.sent if args[0] == "seek"]  # файл ещё грузится
+    backend._handle_message({"event": "start-file", "playlist_entry_id": 2})
+    backend._handle_message({"event": "file-loaded"})
+    backend.drain()
+    assert ("seek", 7.0, "absolute") in backend.sent
+    assert ended == []
+
+
+def test_new_track_that_failed_at_once_has_nothing_to_seek():
+    failed = {"event": "end-file", "reason": "error", "playlist_entry_id": 2}
+    backend = _Wire(after_reply=[{"event": "start-file", "playlist_entry_id": 2}, failed])
+    ended = []
+    backend.on_end = lambda reason, token: ended.append((reason, token))
+    token = backend.load("broken.flac")
+    backend.drain()
+    backend.seek(7000)
+    assert not [args for args in backend.sent if args[0] == "seek"]
+    assert ended == [("error", token)]
+
+
+@pytest.mark.parametrize("place", ["before_reply", "after_reply"])
+def test_late_start_of_previous_load_is_ignored(place):
+    """Быстрые Next: старт и готовность прошлого файла приходят уже после новой загрузки."""
+    late = [{"event": "start-file", "playlist_entry_id": 1}, {"event": "file-loaded"}]
+    backend = _Wire(**{place: late})
+    backend.load("new.flac")
+    backend.seek(7000)
+    assert not [args for args in backend.sent if args[0] == "seek"]
+    backend._handle_message({"event": "start-file", "playlist_entry_id": 2})
+    backend._handle_message({"event": "file-loaded"})
+    backend.drain()
+    assert backend.sent[-1] == ("seek", 7.0, "absolute")

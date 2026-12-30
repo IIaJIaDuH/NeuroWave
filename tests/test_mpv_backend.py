@@ -321,6 +321,10 @@ def test_mpv_crash_is_reported_and_backend_recovers(fake_mpv, tmp_path) -> None:
 
         assert crashed.wait(2.0), "падение mpv не дошло до владельца"
         assert received == ["crash"]
+        # Сокет рвётся чуть раньше, чем система отчитается о конце процесса.
+        deadline = time.monotonic() + 2.0
+        while backend.is_running and time.monotonic() < deadline:
+            time.sleep(0.005)
         assert backend.is_running is False
 
         started = time.monotonic()
