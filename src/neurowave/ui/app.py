@@ -505,6 +505,7 @@ def _build_window(
         external_transport=True,
     )
     soundlab = soundlab_page(vm, confirm=lambda text: ask_confirm(window, text))
+    soundlab.analyzer.attach(prefs)
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
     music: dict[str, MusicPage] = {
         "home": home,

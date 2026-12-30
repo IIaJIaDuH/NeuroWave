@@ -29,6 +29,7 @@ from ...audio.dsp_profiles import AudioProfile, DspError
 from ..components.dsp_status import DspStatusPanel
 from ..components.eq_graph import CAPTION, POINTS, EqGraph
 from ..components.icons import icon
+from ..components.spectrum import AnalyzerCard
 from ..data.eq_curve import level_match_preamp, log_frequencies
 from ..soundlab import PENDING_TIMEOUT_S, SoundLabEditor, sentence
 from ..theme import DEEP_SPACE
@@ -139,6 +140,8 @@ class SoundLabPage:
 
         self.panel = DspStatusPanel()
         layout.addWidget(self.panel)
+        self.analyzer = AnalyzerCard(vm)
+        layout.addWidget(self.analyzer)
 
         columns = _ResponsiveColumns()
         layout.addWidget(columns, 1)
@@ -268,6 +271,7 @@ class SoundLabPage:
     # --- кадр -----------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
         self.panel.update_state(snap)
+        self.analyzer.update_state(snap)
         now = time.monotonic()
         self.editor.expire_pending(now)
         expired = [key for key, item in self._pending.items() if item.deadline <= now]
