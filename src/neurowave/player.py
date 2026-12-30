@@ -1061,6 +1061,7 @@ class PlayerService:
             except NeuroWaveError as exc:
                 log.warning("пауза после отключения выхода не удалась: %s", exc)
                 return
+            self._memory_action("invalidate")
             self.state.transition(PlayerStatus.PAUSED)
             self._emit(Paused(track=self.current_track))
             self._emit(OutputLost())
