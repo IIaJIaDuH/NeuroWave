@@ -74,7 +74,14 @@ class _NavigationButton(QPushButton):
             cap.lineTo(0.5, h - 0.5)
             cap.closeSubpath()
             if selected:
-                p.fillPath(cap, QColor("#CDCFC7" if self.isDown() else c.ivory))
+                from PySide6.QtGui import QLinearGradient
+                glow = QLinearGradient(0,0,w,0)
+                glow.setColorAt(0,QColor("#44551b"))
+                glow.setColorAt(1,QColor("#20231b"))
+                p.fillPath(cap, glow)
+                p.setPen(QPen(QColor("#66733b"),1))
+                p.drawPath(cap)
+                p.fillRect(0,1,4,h-2,QColor(c.mint))
                 if title:
                     # Finger grooves are part of the key, not another action.
                     p.setPen(QPen(QColor("#9C9F94"), 1.1))
@@ -89,7 +96,7 @@ class _NavigationButton(QPushButton):
             left = 12 + (PORTRAIT_SIZE - size) // 2 if title else (w - size) // 2
             self.icon().paint(p, QRect(left, (h - size) // 2, size, size))
             if title:
-                color = c.midnight if selected else _PENDING_COLOR if self.property("pending") else c.ivory
+                color = c.mint if selected else _PENDING_COLOR if self.property("pending") else c.ivory
                 p.setPen(QColor(color))
                 font = self.font()
                 font.setBold(selected)
@@ -137,13 +144,14 @@ class Sidebar(QWidget):
             else:
                 glyph = _NAV_ICONS.get(item.id, item.id)
                 regular = icon(glyph, "#B3BAB8" if item.ready else _PENDING_COLOR)
-                selected = icon(glyph, DEEP_SPACE.midnight)
+                selected = icon(glyph, DEEP_SPACE.mint)
             button.setIcon(regular)
             button.toggled.connect(lambda checked, b=button, a=regular, s=selected: b.setIcon(s if checked else a))
             button.toggled.connect(lambda checked, sid=item.id: on_select(sid) if checked else None)
             self._group.addButton(button)
             self.buttons[item.id] = button
             layout.addWidget(button, 1)
+            button.setVisible(item.ready)
         layout.addStretch(1)
         self.set_collapsed(False)
         self._style_navigation()
@@ -177,7 +185,7 @@ class Sidebar(QWidget):
         t = DEEP_SPACE
         self.setStyleSheet(
             f"""
-            #Sidebar {{ background: {t.panel}; border-right: 1px solid {t.border}; }}
+            #Sidebar {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1d1e21,stop:0.97 #151618,stop:1 #101113); border-right: 1px solid {t.border}; }}
             QLabel#BankLabel {{ color: #929C97; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }}
             QPushButton#NavButton {{
                 background: transparent; color: {t.ivory}; border: none; font-size: 14px; padding: 0;

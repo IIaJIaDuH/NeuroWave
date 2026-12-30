@@ -37,7 +37,7 @@
 - [brand/](brand/README.md): DJ Franky, канон v2, настройка анимации, характер.
 - [front/](front/README.md): спецификация окна, дизайн-система и макеты.
 - [features/usb-mixtape/](features/usb-mixtape/README.md): проект функции. **Кода в `main` нет.**
-- `images/`: снимки для README.
+- [Галерея пульта NeuroWave](images/console/README.md) и снимки для README.
 
 ## Архив
 

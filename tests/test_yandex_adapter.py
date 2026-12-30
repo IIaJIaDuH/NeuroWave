@@ -53,8 +53,8 @@ class FakeClient:
     def search(self, text, type_="all"):
         return SimpleNamespace(
             tracks=SimpleNamespace(results=[self.track]),
-            artists=SimpleNamespace(results=[SimpleNamespace(id=1, name="Artist")]),
-            albums=SimpleNamespace(results=[SimpleNamespace(id=2, title="Album", year=2020)]),
+            artists=SimpleNamespace(results=[SimpleNamespace(id=1, name="Artist", cover=SimpleNamespace(uri="avatars.yandex.net/a/%%"))]),
+            albums=SimpleNamespace(results=[SimpleNamespace(id=2, title="Album", year=2020, cover_uri="//avatars.yandex.net/b/%%")]),
             playlists=SimpleNamespace(
                 results=[
                     SimpleNamespace(owner=SimpleNamespace(uid=3), kind=4, title="Playlist")
@@ -117,6 +117,8 @@ def test_search_mapping(adapter):
     assert track.artists == ("Artist",)
     assert track.album == "Album"
     assert results.artists[0].name == "Artist"
+    assert results.artists[0].cover_url == "https://avatars.yandex.net/a/%%"
+    assert results.albums[0].cover_url == "https://avatars.yandex.net/b/%%"
     assert results.playlists[0].id == "3:4"
 
 
@@ -283,3 +285,20 @@ def test_stream_prefers_full_track_over_preview(client):
     client.tracks_download_info = lambda track_id, get_direct_links=False: [preview, full]  # type: ignore
     adapter = YandexMusicAdapter(client=client)
     assert adapter.stream_url("5").url == "https://cdn/full"
+
+
+@pytest.mark.parametrize("values,expected",[
+    ((50,50,50,50),("all","default")),
+    ((25,100,95,30),("active","discover")),
+    ((90,50,25,80),("fun","favorite")),
+    ((20,50,45,45),("sad","default")),
+    ((50,10,70,70),("calm","default")),
+])
+def test_wave_controls_leave_language_unchanged(adapter,client,values,expected):
+    calls=[]
+    def tune(station,mood,diversity,language):
+        calls.append((mood,diversity,language))
+        return True
+    client.rotor_station_settings2=tune
+    assert adapter.tune_wave(*values)
+    assert calls==[(*expected,"")]

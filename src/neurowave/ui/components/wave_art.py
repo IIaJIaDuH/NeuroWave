@@ -236,7 +236,10 @@ class _WaveTitle(QLabel):
         p.shear(-0.18, 0)
         p.scale(w / bounds.width(), h / bounds.height())
         p.translate(-bounds.left(), -bounds.bottom())
-        p.fillPath(letters, QColor(IVORY))
+        ink=QLinearGradient(bounds.left(),0,bounds.right(),0)
+        ink.setColorAt(0.408,QColor(IVORY))
+        ink.setColorAt(0.41,QColor(SIGNAL))
+        p.fillPath(letters,ink)
         p.end()
 
 
@@ -250,7 +253,8 @@ class _WaveKey(QPushButton):
         enabled = self.isEnabled()
         ink = QColor(INK if enabled else "#abb0ac")
         face = "#d3ff88" if self.underMouse() else SIGNAL
-        p.fillPath(edge, QColor(face if enabled else "#303534"))
+        from .plate import gradient
+        p.fillPath(edge,gradient(0,h,"#ecffb0",face,"#9dc523") if enabled else QColor("#303534"))
         if self.hasFocus():
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(IVORY), 2))
@@ -294,10 +298,10 @@ class WaveHero(QWidget):
         layout.addSpacing(4)
 
         self.title = _WaveTitle("Моя волна")
-        self.title.setFixedHeight(75)
+        self.title.setFixedHeight(64)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         layout.addWidget(self.title)
-        layout.addSpacing(3)
+        layout.addSpacing(6)
 
         self.description = QLabel(description)
         self.description.setTextFormat(Qt.TextFormat.PlainText)
@@ -306,7 +310,7 @@ class WaveHero(QWidget):
         self.description.setWordWrap(True)
         self.description.setMaximumWidth(290)
         layout.addWidget(self.description)
-        self._button_gap = QSpacerItem(0, 22)
+        self._button_gap = QSpacerItem(0, 12)
         layout.addSpacerItem(self._button_gap)
 
         self.start_button = _WaveKey("Запустить волну")
@@ -328,7 +332,7 @@ class WaveHero(QWidget):
             return
         signal = self._signal
         reduced = self._prefs.franky_reduced or bool(signal and getattr(signal.vm, "franky_reduced_motion", False))
-        if reduced or self.window().isMinimized() or self.visibleRegion().isEmpty():
+        if reduced or not snap.is_playing or self.window().isMinimized() or self.visibleRegion().isEmpty():
             self._stop()
             return
         if self._prefs.franky_audio and signal is not None:
@@ -379,9 +383,9 @@ class WaveHero(QWidget):
             if short != self._short:
                 self._short = short
                 self._layout.setContentsMargins(26, 10 if short else 22, 16, 10 if short else 22)
-                self._button_gap.changeSize(0, 10 if short else 22, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                self._button_gap.changeSize(0, 10 if short else 12, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
                 self.start_button.setFixedHeight(43 if short else 51)
-                self.title.setFixedHeight(53 if short else 75)
+                self.title.setFixedHeight(49 if short else 64)
                 self._layout.invalidate()
                 self.setFixedHeight(176 if short else self._art_height)
         return super().eventFilter(watched, event)
@@ -393,6 +397,17 @@ class WaveHero(QWidget):
             self._cache_key = key
         p = QPainter(self)
         try:
+            p.save()
             self._sleeve.paint(p, self._time, self._pose)
+            p.restore()
+            if self.underMouse() and not self._prefs.franky_reduced and not (self._signal and self._signal.vm.franky_reduced_motion):
+                jack=self._sleeve.jack
+                arc=QPainterPath(jack)
+                for i in range(1,32):
+                    x=i/32
+                    arc.lineTo(jack.x()+x*self._sleeve.side*.61, jack.y()-sin(x*3.14159)*self.height()*.44+sin(i*7.3+self._time*7)*5)
+                for width,color in [(6,QColor(149,80,255,75)),(1.6,QColor("#bcffff"))]:
+                    p.setPen(QPen(color,width))
+                    p.drawPath(arc)
         finally:
             p.end()

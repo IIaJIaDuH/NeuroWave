@@ -30,6 +30,7 @@ from ..components.dsp_status import DspStatusPanel
 from ..components.eq_graph import CAPTION, POINTS, EqGraph
 from ..components.icons import icon
 from ..components.spectrum import AnalyzerCard
+from ..components.fader import Rack
 from ..data.eq_curve import level_match_preamp, log_frequencies
 from ..soundlab import PENDING_TIMEOUT_S, SoundLabEditor, sentence
 from ..theme import DEEP_SPACE
@@ -37,10 +38,7 @@ from ..viewmodel import PlayerViewModel, UiState
 from .scroll import scrollable
 
 SWITCHING = "Переключаем…"
-LEVEL_MATCH_NOTE = (
-    "Подобран по расчётному пику A: это оценка по расчёту, "
-    "а не гарантия отсутствия клиппинга."
-)
+LEVEL_MATCH_NOTE = "Подобран по расчётному пику A: это оценка по расчёту, а не гарантия отсутствия клиппинга."
 DRAFT_CHANGED_NOTE = "Черновик изменён — нажмите «B», чтобы услышать правки."
 
 
@@ -136,7 +134,7 @@ class SoundLabPage:
         layout.addWidget(title)
         intro = QLabel("Настройте характер звучания и сравните профили на ходу.")
         intro.setObjectName("Muted")
-        layout.addWidget(intro)
+        intro.hide()
 
         self.panel = DspStatusPanel()
         layout.addWidget(self.panel)
@@ -209,6 +207,9 @@ class SoundLabPage:
             f"border-radius: {DEEP_SPACE.radius_card}px; }}"
         )
         columns.set_content(left_card, self.editor)
+        self.rack = Rack(self.editor, vm)
+        layout.insertWidget(2, self.rack)
+        self.rack.preview.clicked.connect(lambda: self.switch("B"))
 
         self.a_button.clicked.connect(lambda: self.switch("A"))
         self.b_button.clicked.connect(lambda: self.switch("B"))
@@ -249,6 +250,7 @@ class SoundLabPage:
         self.b_button.setChecked(self._view == "B")
         self.revert_button.setText(f"Вернуть «{short}»")
         self.revert_button.setToolTip(f"Вернуть «{self._a.name}»")
+        self.rack.preview.setEnabled(not busy)
         self.revert_button.setEnabled(not busy)
         self.a_button.setEnabled(not busy)
         self.b_button.setEnabled(not busy)
@@ -272,6 +274,8 @@ class SoundLabPage:
     def update_state(self, snap: UiState) -> None:
         self.panel.update_state(snap)
         self.analyzer.update_state(snap)
+        self.rack.pure.setChecked(snap.profile_mode == "pure" and not snap.dsp_unknown)
+        self.rack.meter.set_level(snap.applied_volume / 100, self._vm.franky_reduced_motion)
         now = time.monotonic()
         self.editor.expire_pending(now)
         expired = [key for key, item in self._pending.items() if item.deadline <= now]
@@ -360,8 +364,7 @@ class SoundLabPage:
         if pending.kind == "b":
             self._view = "B"
             self._show(
-                "Слушаете B: черновик (не сохранён). "
-                f"После перезапуска вернётся «{self._vm.baseline_profile().name}»."
+                f"Слушаете B: черновик (не сохранён). После перезапуска вернётся «{self._vm.baseline_profile().name}»."
             )
         elif pending.kind == "a":
             self._view = "A"

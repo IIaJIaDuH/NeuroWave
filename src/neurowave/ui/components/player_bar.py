@@ -29,9 +29,11 @@ from ..data.like_controller import LikeController
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .cover import CoverService, CoverView
-from .elided import ElidedLabel
+from .elided import ElidedLabel,TrackLabel
 from .icons import icon
-from .transport import ConsoleSlider, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
+from .knob import Knob
+from .plate import Plate
+from .transport import IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
 
 STATUS_COLOR = DEEP_SPACE.muted
 ERROR_COLOR = DEEP_SPACE.error
@@ -76,9 +78,10 @@ class _SoundChoice(QComboBox):
             painter.end()
 
 
-class PlayerBar(QWidget):
+
+class PlayerBar(Plate):
     HEIGHT = 104
-    SIDE_MIN_WIDTH = 250
+    SIDE_MIN_WIDTH = 220
     SIDE_MAX_WIDTH = 355
 
     def __init__(
@@ -110,8 +113,8 @@ class PlayerBar(QWidget):
         }
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(23, 10, 23, 10)
-        root.setSpacing(24)
+        root.setContentsMargins(15, 8, 15, 8)
+        root.setSpacing(12)
 
         # --- слева: обложка (заглушка, пока её нет), название, исполнитель ---
         left = QWidget()
@@ -125,7 +128,7 @@ class PlayerBar(QWidget):
         self.cover = CoverView(56, service=covers, radius=3)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        self.title = ElidedLabel("NeuroWave")
+        self.title = TrackLabel("NeuroWave")
         self.title.setStyleSheet("font-size: 17px; font-weight: 700; letter-spacing: -0.4px;")
         self.subtitle = ElidedLabel("")
         self.subtitle.setObjectName("Muted")
@@ -149,7 +152,7 @@ class PlayerBar(QWidget):
         center.setSpacing(8)
         buttons = QHBoxLayout()
         buttons.setSpacing(4)
-        self.transport = TransportRow(vm, guarded, size=42, play_size=46)
+        self.transport = TransportRow(vm, guarded, size=39, play_size=54)
         self.prev_button = self.transport.prev_button
         self.play_button = self.transport.play_button
         self.next_button = self.transport.next_button
@@ -167,9 +170,9 @@ class PlayerBar(QWidget):
         self.seek = self.progress.seek
         self.time_label = self.progress.time_label
         center.addWidget(self.progress)
-        root.addStretch()
-        root.addWidget(center_panel, 2, Qt.AlignmentFlag.AlignVCenter)
-        root.addStretch()
+        root.addSpacing(1)
+        root.addWidget(center_panel, 1, Qt.AlignmentFlag.AlignVCenter)
+        root.addSpacing(1)
 
         # --- справа: громкость, Pure, профиль, выход, статус --------------
         right = QWidget()
@@ -183,7 +186,7 @@ class PlayerBar(QWidget):
 
         volume_row = QHBoxLayout()
         volume_row.setSpacing(8)
-        self.volume = ConsoleSlider(volume=True)
+        self.volume = Knob("Громкость", 68)
         self.volume.setRange(0, 130)
         self.volume.setValue(80)
         self.volume.setAccessibleName("Громкость")
@@ -196,9 +199,11 @@ class PlayerBar(QWidget):
         self.limit_note.setVisible(False)
         self.volume_icon = QLabel()
         self.volume_icon.setToolTip("Громкость")
+        self.output_name=ElidedLabel()
+        self.output_name.setObjectName("Muted")
         self.volume_icon.setPixmap(icon("volume", STATUS_COLOR, 18).pixmap(18, 18))
         volume_row.addWidget(self.volume_icon)
-        volume_row.addWidget(self.volume, 1)
+        volume_row.addWidget(self.output_name,1)
         volume_row.addWidget(self.volume_label)
         right_col.addLayout(volume_row)
         right_col.addWidget(self.limit_note)
@@ -208,12 +213,7 @@ class PlayerBar(QWidget):
         self.pure = QCheckBox("Pure")
         self.pure.setToolTip("Pure — без обработки")
         self.pure.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pure.setStyleSheet(f"""
-            QCheckBox {{ font-size: 11px; spacing: 3px; color: {STATUS_COLOR}; }}
-            QCheckBox:checked {{ color: {DEEP_SPACE.mint}; }}
-            QCheckBox::indicator {{ width: 8px; height: 8px; border-radius: 1px; background: {DEEP_SPACE.border}; }}
-            QCheckBox::indicator:checked {{ background: {DEEP_SPACE.mint}; }}
-        """)
+        self.pure.setStyleSheet(f"QCheckBox {{ font-size: 11px; spacing: 3px; }} QCheckBox:checked {{ color: {DEEP_SPACE.mint}; }}")
         self.profile = _SoundChoice("Профиль звука", 6)
         for profile_id, item in BUILTIN_PROFILES.items():
             self.profile.addItem(item.name, profile_id)
@@ -227,7 +227,11 @@ class PlayerBar(QWidget):
         self.status.setFixedHeight(14)
         self.status.setStyleSheet(f"color: {STATUS_COLOR}; font-size: 11px;")
         right_col.addWidget(self.status)
-        root.addWidget(right, 1)
+        output_layout=QHBoxLayout()
+        output_layout.setSpacing(6)
+        output_layout.addWidget(right,1)
+        output_layout.addWidget(self.volume)
+        root.addLayout(output_layout,1)
 
         self._connect()
         if on_mini is not None:
@@ -262,8 +266,10 @@ class PlayerBar(QWidget):
             self.volume_icon.setProperty("muted", muted)
             self.volume_icon.setPixmap(icon("mute" if muted else "volume", STATUS_COLOR, 18).pixmap(18, 18))
         self.volume.blockSignals(True)
-        self.volume.setValue(snap.volume)
+        if not self.volume.isSliderDown():
+            self.volume.setValue(snap.volume)
         self.volume.blockSignals(False)
+        self.output_name.set_full_text(snap.profile_name)
         self.volume_label.setText(
             f"{snap.volume} %" + ("" if snap.volume == snap.applied_volume else f" → {snap.applied_volume} %")
         )

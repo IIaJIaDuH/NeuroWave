@@ -227,7 +227,7 @@ def test_general_section_defaults_and_disabled_choices(make) -> None:
     assert "Русский" in page.language.currentText()
     assert page.language_note.text()  # причина видна
     assert page.ai_checkbox.isEnabled() is False and page.ai_checkbox.isChecked() is False
-    assert "UI-08" in page.ai_note.text()
+    assert "недоступен" in page.ai_note.text() and "UI-08" not in page.ai_note.text()
 
 
 # --- гейт 6: close-to-tray переехал на страницу -----------------------------------

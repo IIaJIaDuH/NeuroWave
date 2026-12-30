@@ -7,7 +7,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from neurowave.domain import Track
 
 from ..components.page_status import StatefulArea
-from ..components.track_table import TrackTable
+from ..components.track_table import TrackTable,COL_STATUS
+from ..components.plate import counter
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import PENDING_TEXT, SECTION_FAVORITES, UNLIKE_TITLE, LikeController
 from ..data.likes import LikeStatus
@@ -43,7 +44,6 @@ class FavoritesPage:
         layout.setSpacing(12)
         title = QLabel("Избранное")
         title.setObjectName("PageTitle")
-        layout.addWidget(title)
 
         row = QHBoxLayout()
         self.remove_button = QPushButton(UNLIKE_TITLE)
@@ -55,7 +55,15 @@ class FavoritesPage:
         self.refresh_button = QPushButton("Обновить")
         self.refresh_button.setMinimumHeight(36)
         self.refresh_button.clicked.connect(self.reload)
-        row.addWidget(self.remove_button)
+        row.addWidget(title)
+        self.count=counter("ТРЕКОВ  0")
+        row.addWidget(self.count)
+        self.play_all=QPushButton("▶   Играть всё")
+        self.play_all.setObjectName("PrimaryButton")
+        self.play_all.setEnabled(False)
+        row.addWidget(self.play_all)
+        self.remove_button.setParent(body)
+        self.remove_button.hide()
         row.addWidget(self.retry_button)
         row.addStretch(1)
         row.addWidget(self.refresh_button)
@@ -68,6 +76,8 @@ class FavoritesPage:
         layout.addWidget(self.note)
 
         self.table = TrackTable(vm, guarded, sortable=True, likes=likes, show_status=True)
+        self.table.setColumnHidden(COL_STATUS,True)
+        self.play_all.clicked.connect(lambda:self.table.play_row(0))
         self.area = StatefulArea(self.table, on_retry=self.reload)
         layout.addWidget(self.area, 1)
         self.widget = body
@@ -110,6 +120,8 @@ class FavoritesPage:
         state: PageState[Track] = result.state
         if self._likes is not None and state.status is PageStatus.READY:
             self._likes.seed_liked_list(state.items)
+        self.count.setText(f"ТРЕКОВ  {len(state.items)}")
+        self.play_all.setEnabled(bool(state.items))
         self.table.set_tracks(state.items)
         self.area.show_state(state)
         self._sync_buttons()
@@ -149,6 +161,8 @@ class FavoritesPage:
         self.remove_button.setEnabled(remove)
         self.remove_button.setToolTip(tip if not remove else "")
         self.retry_button.setEnabled(retry)
+        self.retry_button.setVisible(retry)
+        self.note.setVisible(bool(note))
         self.note.setText(note)
         self.note.setObjectName("StatusError" if failed else "Muted")
         self.note.style().unpolish(self.note)
