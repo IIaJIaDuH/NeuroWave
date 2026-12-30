@@ -59,6 +59,7 @@ class LikeBook:
         self._liked: dict[str, bool] = {}
         self._pending: dict[str, str] = {}
         self._failed: dict[str, tuple[str, str]] = {}  # key -> (message, op)
+        self._revoked: set[str] = set()  # лайк снят отметкой «Не нравится»
         self._version = 0
 
     @property
@@ -75,7 +76,7 @@ class LikeBook:
         """
         for track in tracks:
             key = track.key
-            if key in self._pending or key in self._failed:
+            if key in self._pending or key in self._failed or key in self._revoked:
                 continue
             if track.liked:
                 self._set_liked(key, True)
@@ -86,7 +87,16 @@ class LikeBook:
             key = track.key
             if key in self._pending or key in self._failed:
                 continue
+            self._revoked.discard(key)
             self._set_liked(key, True)
+
+    def revoke(self, track: Track) -> None:
+        """Сервис сам снял лайк: старые ответы с ``liked=True`` его не возвращают."""
+        key = track.key
+        self._revoked.add(key)
+        self._failed.pop(key, None)
+        self._liked[key] = False
+        self._bump()
 
     def view(self, track: Track) -> LikeView:
         """Состояние трека для отображения."""
@@ -128,6 +138,7 @@ class LikeBook:
             return
         del self._pending[key]
         if ok:
+            self._revoked.discard(key)
             self._liked[key] = op == "like"
             self._failed.pop(key, None)
         else:

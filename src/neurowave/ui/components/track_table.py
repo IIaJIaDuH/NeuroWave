@@ -418,7 +418,7 @@ class _HeartDelegate(_RowDelegate):
     def helpEvent(self, event, view, option, index):  # noqa: N802
         if getattr(view, "negative_feedback", None) and event.pos().x() > option.rect.center().x():
             from PySide6.QtWidgets import QToolTip
-            QToolTip.showText(event.globalPos(), "Не нравится · отправить отзыв о треке", view)
+            QToolTip.showText(event.globalPos(), "Не нравится · не рекомендовать и убрать из избранного", view)
             return True
         return super().helpEvent(event, view, option, index)
 

@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from neurowave.audio import NullBackend
 from neurowave.player import PlayerService
 from neurowave.domain import NamedRef, SearchResults
+from neurowave.providers.yandex.adapter import YandexMusicAdapter
 from neurowave.ui.app import _build_window
 from neurowave.ui.viewmodel import PlayerViewModel
 from tests.conftest import FakeAdapter, make_track
@@ -49,6 +50,9 @@ def run(out: Path, width: int = 1366, height: int = 768):
 
         def can_tune_wave(self):
             return True
+
+        def describe_wave(self, values):
+            return YandexMusicAdapter.describe_wave(*values)
 
     catalog = DemoCatalog()
     catalog.values.update(recent=tracks, liked=tracks, playlists=refs, wave_source="Персональное радио")

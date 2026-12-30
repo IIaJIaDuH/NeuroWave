@@ -7,8 +7,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QContextMenuEvent, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QMenu,
@@ -110,6 +110,16 @@ class QueueList(QListWidget):
 
     moved = Signal(int, int, str)
 
+    def event(self, event: QEvent) -> bool:
+        # Клавиша меню: открыть у выбранной строки, а не у середины списка.
+        if isinstance(event, QContextMenuEvent) and event.reason() == QContextMenuEvent.Reason.Keyboard:
+            item = self.currentItem()
+            if item is not None and not item.isHidden():
+                self.scrollToItem(item)
+                self.customContextMenuRequested.emit(self.visualItemRect(item).center())
+                return True
+        return super().event(event)
+
     def startDrag(self, actions):
         item = self.currentItem()
         if item:
@@ -187,7 +197,17 @@ class QueuePage:
         self.list.setUniformItemSizes(True)
         self.list.setItemDelegate(_QueueDelegate(self.list))
         self.list.itemSelectionChanged.connect(self._sync_buttons)
-        self.list.itemDoubleClicked.connect(lambda item: self._play_row(self.list.row(item)))
+        self.list.itemDoubleClicked.connect(lambda item: self._play(self._slot(self.list.row(item))))
+        # Enter играет трек через components/keyboard.py (подключается в app.py).
+        for keys, run in (
+            ("Delete", self._remove_selected),
+            ("Alt+Up", lambda: self._shift(self._slot(self._selected_row()), -1)),
+            ("Alt+Down", lambda: self._shift(self._slot(self._selected_row()), 1)),
+        ):
+            shortcut = QShortcut(QKeySequence(keys), self.list)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(run)
         from PySide6.QtWidgets import QSizePolicy
 
         self.area = StatefulArea(self.list)
@@ -201,10 +221,10 @@ class QueuePage:
         self.up_button = QPushButton("Выше")
         self.down_button = QPushButton("Ниже")
         self.clear_button = QPushButton("Очистить следующие")
-        self.play_button.clicked.connect(lambda: self._play_row(self._selected_row()))
-        self.remove_button.clicked.connect(self._remove)
-        self.up_button.clicked.connect(lambda: self._shift(-1))
-        self.down_button.clicked.connect(lambda: self._shift(1))
+        self.play_button.clicked.connect(lambda: self._play(self._slot(self._selected_row())))
+        self.remove_button.clicked.connect(self._remove_selected)
+        self.up_button.clicked.connect(lambda: self._shift(self._slot(self._selected_row()), -1))
+        self.down_button.clicked.connect(lambda: self._shift(self._slot(self._selected_row()), 1))
         self.clear_button.clicked.connect(self._clear_upcoming)
         for button in (self.play_button, self.remove_button, self.up_button, self.down_button):
             button.setParent(body)
@@ -220,11 +240,18 @@ class QueuePage:
         if row < 0:
             return
         self.list.setCurrentRow(row)
+        # Пока меню открыто, трек и выделение могут смениться: действуем по строке, на которой его открыли.
+        slot = self._slot(row)
         menu = QMenu(self.list)
-        for button in (self.play_button, self.up_button, self.down_button, self.remove_button):
+        for button, run in (
+            (self.play_button, lambda: self._play(slot)),
+            (self.up_button, lambda: self._shift(slot, -1)),
+            (self.down_button, lambda: self._shift(slot, 1)),
+            (self.remove_button, lambda: self._remove(slot)),
+        ):
             action = menu.addAction(button.text())
             action.setEnabled(button.isEnabled())
-            action.triggered.connect(button.click)
+            action.triggered.connect(lambda _checked=False, run=run: run())
         menu.exec(self.list.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
@@ -367,20 +394,21 @@ class QueuePage:
             return None
         return row, self._items[row].key
 
-    def _play_row(self, row: int) -> None:
-        slot = self._slot(row)
+    def _play(self, slot: tuple[int, str] | None) -> None:
         if slot is not None:
             position, key = slot
             self._guarded("Играть", lambda: self._vm.play_at(position, key))
 
-    def _remove(self) -> None:
-        slot = self._slot(self._selected_row())
+    def _remove_selected(self) -> None:
+        if self.remove_button.isEnabled():  # текущий трек и пустой выбор не удаляются
+            self._remove(self._slot(self._selected_row()))
+
+    def _remove(self, slot: tuple[int, str] | None) -> None:
         if slot is not None:
             position, key = slot
             self._guarded("Удалить", lambda: self._vm.remove_at(position, key))
 
-    def _shift(self, delta: int) -> None:
-        slot = self._slot(self._selected_row())
+    def _shift(self, slot: tuple[int, str] | None, delta: int) -> None:
         if slot is None:
             return
         position, key = slot

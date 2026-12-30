@@ -8,14 +8,18 @@ from .plate import gradient
 
 
 class Knob(QSlider):
-    def __init__(self, name: str, side: int = 76):
+    def __init__(self, name: str, side: int = 76, *, reset: int | None = 0, wheel_needs_focus: bool = False):
         super().__init__(Qt.Orientation.Horizontal)
         self.setAccessibleName(name)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedSize(side, side)
         self.setRange(0, 100)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip(name + " · колесо или вверх/вниз · двойной щелчок для сброса")
+        hint = "" if reset is None else " · двойной щелчок для сброса"
+        self.setToolTip(name + " · колесо или вверх/вниз" + hint)
+        self._reset = reset
+        self._wheel_needs_focus = wheel_needs_focus
+        self._wheel = 0
         self._origin = 0.0
         self._base = 0
 
@@ -34,15 +38,25 @@ class Knob(QSlider):
         self.setSliderDown(False)
 
     def wheelEvent(self, e):
+        if self._wheel_needs_focus and not self.hasFocus():
+            e.ignore()  # колесо прокручивает страницу, а не меняет значение под курсором
+            return
         delta = e.angleDelta().y()
         if delta:
-            self.setValue(self.value() + self.singleStep() * (1 if delta > 0 else -1))
+            # Тачпад шлёт мелкие доли: копим до полного щелчка колеса (120).
+            if delta * self._wheel < 0:
+                self._wheel = 0
+            self._wheel += delta
+            steps = int(self._wheel / 120)
+            self._wheel -= steps * 120
+            self.setValue(self.value() + self.singleStep() * steps)
             e.accept()
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self.setSliderDown(False)
-            self.setValue(0)
+            if self._reset is not None:
+                self.setValue(self._reset)
 
     def paintEvent(self, e):
         with QPainter(self) as p:

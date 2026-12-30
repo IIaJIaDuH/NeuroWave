@@ -37,6 +37,11 @@ def _nonempty(results: SearchResults) -> list[SearchResults]:
     return [] if results.is_empty() else [results]
 
 
+def _mirror(field: QLineEdit, text: str) -> None:
+    if field.text() != text:
+        field.setText(text)
+
+
 class SearchPage:
     def __init__(
         self,
@@ -84,8 +89,9 @@ class SearchPage:
             self.scan.setClearButtonEnabled(True)
             self.scan.setStyleSheet("font-size:18px;padding:10px;")
             self.scan.setText(field.text())
-            self.scan.textChanged.connect(field.setText)
-            field.textChanged.connect(self.scan.setText)
+            # setText только при отличии: повторная запись того же текста уносит курсор в конец.
+            self.scan.textChanged.connect(lambda text, other=field: _mirror(other, text))
+            field.textChanged.connect(lambda text, other=self.scan: _mirror(other, text))
             channel.addWidget(self.scan, 1)
             channel.addWidget(counter("Ctrl + F"))
             layout.addWidget(frame)

@@ -139,7 +139,6 @@ class SoundLabPage:
         self.panel = DspStatusPanel()
         layout.addWidget(self.panel)
         self.analyzer = AnalyzerCard(vm)
-        layout.addWidget(self.analyzer)
 
         columns = _ResponsiveColumns()
         layout.addWidget(columns, 1)
@@ -206,9 +205,11 @@ class SoundLabPage:
             f"#SoundLabEditorCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
             f"border-radius: {DEEP_SPACE.radius_card}px; }}"
         )
-        columns.set_content(left_card, self.editor)
+        # Пульт, анализатор и колонки получают родителя в порядке экрана: так же идёт Tab.
         self.rack = Rack(self.editor, vm)
         layout.insertWidget(2, self.rack)
+        layout.insertWidget(3, self.analyzer)
+        columns.set_content(left_card, self.editor)
         self.rack.preview.clicked.connect(lambda: self.switch("B"))
 
         self.a_button.clicked.connect(lambda: self.switch("A"))

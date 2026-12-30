@@ -6,7 +6,7 @@ import pytest
 from yandex_music.exceptions import NetworkError as YMNetworkError
 from yandex_music.exceptions import UnauthorizedError as YMUnauthorizedError
 
-from neurowave.errors import AuthError, NetworkError, SubscriptionRequired, TrackUnavailable
+from neurowave.errors import ApiError, AuthError, NetworkError, SubscriptionRequired, TrackUnavailable
 from neurowave.yandex import YandexMusicAdapter
 
 
@@ -302,3 +302,35 @@ def test_wave_controls_leave_language_unchanged(adapter,client,values,expected):
     client.rotor_station_settings2=tune
     assert adapter.tune_wave(*values)
     assert calls==[(*expected,"")]
+
+
+def test_dislike_uses_the_documented_track_mark(adapter, client):
+    calls = []
+    client.users_dislikes_tracks_add = lambda ids: calls.append(ids) or True
+    assert adapter.dislike("5") is True
+    assert calls == [["5"]]
+    assert not client.feedback_calls
+
+
+@pytest.mark.parametrize("values,expected", [
+    ((None, None, 90, None), ("sad", "discover")),
+    ((None, 90, None, None), ("active", "popular")),
+])
+def test_wave_tuning_keeps_the_untouched_setting_of_the_account(adapter, client, values, expected):
+    from types import SimpleNamespace
+
+    calls = []
+    current = SimpleNamespace(settings2=SimpleNamespace(mood_energy="sad", diversity="popular"))
+    client.rotor_station_info = lambda station: [current]
+    client.rotor_station_settings2 = lambda station, mood, diversity, language: calls.append((mood, diversity)) or True
+    assert adapter.tune_wave(*values)
+    assert calls == [expected]
+
+
+def test_wave_tuning_does_not_guess_unread_settings(adapter, client):
+    calls = []
+    client.rotor_station_info = lambda station: []
+    client.rotor_station_settings2 = lambda *a, **k: calls.append(a) or True
+    with pytest.raises(ApiError):
+        adapter.tune_wave(None, None, 90, None)
+    assert not calls
