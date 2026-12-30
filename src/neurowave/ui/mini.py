@@ -90,7 +90,7 @@ class MiniPlayer(QWidget):
         top.addLayout(texts, 1)
         top.addWidget(self.error_badge)
         top.addWidget(self.like_button)
-        self.volume=Knob("Громкость",40)
+        self.volume=Knob("Громкость",40,reset=None)
         self.volume.setRange(0,130)
         self.volume.valueChanged.connect(lambda n: guarded("Громкость",lambda:vm.set_volume(n)))
         self.readout=QLabel()

@@ -83,6 +83,8 @@ class PlayerBar(Plate):
     HEIGHT = 104
     SIDE_MIN_WIDTH = 220
     SIDE_MAX_WIDTH = 355
+    #: Уже этой ширины двум спискам нужна вся строка: Pure переезжает к громкости.
+    COMPACT_BELOW = 1100
 
     def __init__(
         self,
@@ -186,7 +188,7 @@ class PlayerBar(Plate):
 
         volume_row = QHBoxLayout()
         volume_row.setSpacing(8)
-        self.volume = Knob("Громкость", 68)
+        self.volume = Knob("Громкость", 68, reset=None)
         self.volume.setRange(0, 130)
         self.volume.setValue(80)
         self.volume.setAccessibleName("Громкость")
@@ -222,6 +224,8 @@ class PlayerBar(Plate):
         sound_row.addWidget(self.profile, 8)
         sound_row.addWidget(self.output, 4)
         right_col.addLayout(sound_row)
+        self._volume_row, self._sound_row = volume_row, sound_row
+        self._right_col, self._compact = right_col, False
 
         self.status = ElidedLabel()
         self.status.setFixedHeight(14)
@@ -236,6 +240,27 @@ class PlayerBar(Plate):
         self._connect()
         if on_mini is not None:
             self.mini_button.clicked.connect(lambda: on_mini())
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        compact = event.size().width() < self.COMPACT_BELOW
+        if compact == self._compact:
+            return
+        self._compact = compact
+        # Название профиля над списком повторяет сам список: в узком окне вместо него Pure.
+        self.output_name.setVisible(not compact)
+        # Ширина под самый частый пункт целиком; выходу остаётся остальное.
+        need = self.profile.fontMetrics().horizontalAdvance("Без обработки") + 44
+        self.profile.setMinimumWidth(need if compact else 0)
+        self._right_col.setContentsMargins(8 if compact else 15, 0, 0, 0)
+        if compact:
+            self._sound_row.removeWidget(self.pure)
+            self._volume_row.insertWidget(1, self.pure)
+            self._volume_row.insertStretch(2, 1)
+        else:
+            self._volume_row.takeAt(2)
+            self._volume_row.removeWidget(self.pure)
+            self._sound_row.insertWidget(0, self.pure)
 
     # --- связки с view-model ----------------------------------------------
     def _connect(self) -> None:

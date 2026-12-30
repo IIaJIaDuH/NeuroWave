@@ -100,7 +100,9 @@ class Scope(QWidget):
                 for i, v in enumerate(bands):
                     size = (w - 64) / 7
                     for n in range(round(25 * v)):
-                        p.fillRect(QRectF(34 + i * size, h - 37 - n * (h - 79) / 25, size - 7, (h - 79) / 25 - 2), g)
+                        step = (h - 79) / 25
+                        # Низ нижнего сегмента на h-33, подписи частот начинаются с h-29 при любой высоте.
+                        p.fillRect(QRectF(34 + i * size, h - 31 - (n + 1) * step, size - 7, step - 2), g)
                     p.drawText(
                         QRectF(32 + i * size, h - 29, size, 16),
                         Qt.AlignmentFlag.AlignCenter,

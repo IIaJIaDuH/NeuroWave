@@ -83,7 +83,7 @@ class WavePage:
         for name in ["Настроение", "Энергия", "Новизна", "Знакомое"]:
             column = QVBoxLayout()
             column.setSpacing(2)
-            knob = Knob(name, 67)
+            knob = Knob(name, 67, reset=50, wheel_needs_focus=True)
             knob.setValue(50)
             value = counter("50 %")
             label = QLabel(name)

@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -82,6 +82,22 @@ SECTION_TITLES: tuple[tuple[str, str], ...] = (
 )
 
 _KIND_NAMES = {"error": "StatusError", "warning": "Warning"}
+
+
+#: Уже этой ширины страницы боковая «Памятка» обрезала бы настройки.
+HELP_PANEL_FROM = 1000
+
+
+class _HideWhenNarrow(QObject):
+    def __init__(self, page: QWidget, panel: QWidget, width: int) -> None:
+        super().__init__(page)
+        self._page, self._panel, self._width = page, panel, width
+        page.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self._page and event.type() == QEvent.Type.Resize:
+            self._panel.setVisible(self._page.width() >= self._width)
+        return False
 
 
 @dataclass
@@ -185,6 +201,7 @@ class SettingsPage:
         hints.addStretch()
         hints.addWidget(self._muted("Ctrl + F     Поиск\nПробел     Пауза\nF11            Полный экран"))
         outer.addWidget(self.help_panel)
+        self._help_fit = _HideWhenNarrow(self.widget, self.help_panel, HELP_PANEL_FROM)
         self.section_ids: list[str] = [item_id for item_id, _title in SECTION_TITLES]
 
         builders = {

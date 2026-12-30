@@ -32,9 +32,16 @@ class Fader(QSlider):
         self.setPageStep(10)
         self.setAccessibleName(name)
         self.setFixedSize(39, 112)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setStyleSheet(
             "QSlider::groove:vertical {width:7px;} QSlider::handle:vertical {height:24px;margin:0 -12px;}"
         )
+
+    def wheelEvent(self, event):
+        if not self.hasFocus():
+            event.ignore()  # без фокуса колесо прокручивает страницу
+            return
+        super().wheelEvent(event)  # Qt сам копит мелкие доли тачпада
 
     def mouseDoubleClickEvent(self, event):
         self.setValue(0)
@@ -82,7 +89,7 @@ class Rack(Plate):
             heading = QLabel()
             heading.setObjectName("Legend")
             fader = Fader("Усиление")
-            knob = Knob("Точно", 39)
+            knob = Knob("Точно", 39, wheel_needs_focus=True)
             knob.setRange(-240, 240)
             value = QLabel()
             value.setStyleSheet(f"color:{t.mint};font: bold 11px '{t.mono}';")
@@ -96,7 +103,7 @@ class Rack(Plate):
         self.meter = Meter("ГРОМКОСТЬ  %")
         self.meter.setFixedSize(165, 80)
         meter.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignCenter)
-        self.preamp = Knob("Предусиление", 54)
+        self.preamp = Knob("Предусиление", 54, wheel_needs_focus=True)
         self.preamp.setRange(-240, 120)
         self.preamp.valueChanged.connect(lambda v: editor.set_preamp(v / 10))
         self.readout = QLabel()
@@ -147,8 +154,9 @@ class Rack(Plate):
             gain = self.editor.bands.cellWidget(i, 2).value() if count else 0
             title.setText(f"{freq / 1000:.2g}k" if freq >= 1000 else f"{freq:.0f}")
             value.setText(f"{gain:+.1f}")
+            slider.setAccessibleName(f"{freq:g} Гц · фейдер, усиление {gain:+.1f} дБ")
+            knob.setAccessibleName(f"{freq:g} Гц · точная ручка, усиление {gain:+.1f} дБ")
             for control in (slider, knob):
-                control.setAccessibleName(f"{freq:g} Гц · усиление {gain:+.1f} дБ")
                 control.blockSignals(True)
                 control.setValue(round(gain * 10))
                 control.blockSignals(False)

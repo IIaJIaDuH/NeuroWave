@@ -212,3 +212,147 @@ def test_search_fields_keep_the_cursor(make, edited):
     assert (field.text(), field.cursorPosition(), other.text()) == ("aXbcd", 2, "aXbcd")
     field.insert("ЖЖ")  # вставка и подтверждённый ввод IME идут тем же путём
     assert (field.text(), field.cursorPosition(), other.text()) == ("aXЖЖbcd", 4, "aXЖЖbcd")
+
+
+# --- ручки и колесо ---------------------------------------------------------
+def test_double_click_reset_values(make):
+    window, player, tracks, _ = make()
+    player.play_tracks(tracks, 0)
+    settle(window)
+    volume = window._player_bar.volume
+    before = volume.value()
+    QTest.mouseDClick(volume, Qt.MouseButton.LeftButton)
+    assert volume.value() == before
+    page = open_page(window, "wave")
+    knob = page.knobs[0]
+    knob.setValue(80)
+    QTest.mouseDClick(knob, Qt.MouseButton.LeftButton)
+    assert knob.value() == 50
+
+
+def test_knob_wheel_collects_touchpad_steps(qapp):
+    knob = Knob("Проба")
+    knob.setValue(50)
+    for _ in range(20):
+        wheel(knob, -3)
+    assert knob.value() == 50
+    for _ in range(20):
+        wheel(knob, -3)
+    assert knob.value() == 49
+    wheel(knob, 240)
+    assert knob.value() == 51
+
+
+def test_volume_wheel_works_without_focus(make):
+    window, *_ = make()
+    volume = window._player_bar.volume
+    before = volume.value()
+    wheel(volume)
+    assert volume.value() == before - 1
+
+
+@pytest.mark.parametrize("section", ["wave", "soundlab"])
+def test_wheel_without_focus_scrolls_the_page(make, section):
+    window, player, tracks, _ = make(900, 600)
+    player.start_wave()
+    open_page(window, section)
+    if section == "wave":
+        area, controls = window._music_pages["wave"].widget, [window._music_pages["wave"].knobs[1]]
+    else:
+        rack = window._soundlab.rack
+        area, controls = window._soundlab.widget, [rack.channels[0][1], rack.channels[0][2], rack.preamp]
+    assert isinstance(area, QScrollArea) and area.verticalScrollBar().maximum() > 0
+    window.setFocus()
+    for control in controls:
+        area.verticalScrollBar().setValue(0)
+        area.ensureWidgetVisible(control, 0, 0)
+        QApplication.processEvents()
+        value, scrolled = control.value(), area.verticalScrollBar().value()
+        # Синтетический sendEvent не всплывает к странице: нужно событие, как от мыши.
+        at = control.mapTo(window, control.rect().center())
+        QTest.wheelEvent(window.windowHandle(), QPointF(at), QPoint(0, -120))
+        QApplication.processEvents()
+        assert control.value() == value
+        assert area.verticalScrollBar().value() > scrolled
+        control.setFocus()
+        for _ in range(4):
+            wheel(control)
+        assert control.value() < value
+
+
+# --- узкое окно -------------------------------------------------------------
+def test_settings_fit_narrow_window(make):
+    window, *_ = make(900, 600)
+    window._sidebar.select("settings")
+    settle(window)
+    page = window._settings
+    for row in range(page.nav.count()):
+        page.nav.setCurrentRow(row)
+        settle(window, 30)
+        assert not page.help_panel.isVisible()
+        assert page.stack.currentWidget().horizontalScrollBar().maximum() == 0, page.section_id
+    window.resize(1366, 768)
+    settle(window)
+    assert page.help_panel.isVisible()
+
+
+def test_player_bar_choices_are_readable(make):
+    window, *_ = make(900, 600)
+    settle(window)
+    bar = window._player_bar
+    bar.set_outputs([("auto", "Авто")])
+    assert _text_room(bar.profile) >= bar.profile.fontMetrics().horizontalAdvance("Без обработки")
+    assert _text_room(bar.output) >= bar.output.fontMetrics().horizontalAdvance("Авто")
+    assert not bar.profile.geometry().intersects(bar.output.geometry())
+    long_name = "Наушники Bluetooth с очень длинным названием"
+    bar.set_outputs([("bt", long_name)])
+    assert bar.output.toolTip() == long_name
+    window.resize(1366, 768)
+    settle(window)
+    assert bar.output_name.isVisible()
+
+
+def _text_room(combo) -> int:
+    option = QStyleOptionComboBox()
+    combo.initStyleOption(option)
+    control = QStyle.ComplexControl.CC_ComboBox
+    field = combo.style().subControlRect(control, option, QStyle.SubControl.SC_ComboBoxEditField, combo)
+    return field.width()
+
+
+# --- мелочи -----------------------------------------------------------------
+def test_rack_names_and_tab_order(make):
+    window, *_ = make()
+    window._sidebar.select("soundlab")
+    settle(window)
+    page = window._soundlab
+    _, fader, knob, _ = page.rack.channels[0]
+    assert fader.accessibleName() != knob.accessibleName()
+    order = []
+    widget = page.rack.channels[0][1].nextInFocusChain()
+    for _ in range(500):
+        order.append(widget)
+        widget = widget.nextInFocusChain()
+    combo = order.index(page.analyzer.findChildren(QAbstractButton)[0])
+    assert order.index(page.rack.preview) < combo < order.index(page.a_button)
+
+
+def test_spectrum_segments_stay_above_labels(qapp):
+    scope = Scope(spectrum=True)
+    scope.resize(900, 480)
+    image = scope.grab().toImage()
+    background = image.pixelColor(36, 40)
+    lit = [y for y in range(480 - 29, 480 - 13) if image.pixelColor(36, y).green() > background.green() + 60]
+    assert lit == []
+
+
+def test_memory_status_says_state_once(qapp, tmp_path, player):
+    from neurowave.franky.memory_control import MemoryControl
+    from neurowave.ui.pages.franky_memory import MemoryPanel
+
+    panel = MemoryPanel(MemoryControl(player, tmp_path), ManualLoader())
+    for active, message in [(True, "Сбор включён. Начнём со следующего трека."), (False, "Сбор выключен.")]:
+        view = MemoryView("personal", active, message=message)
+        panel.apply(LoadResult("settings-franky-memory", 1, PageState.ready((view,))))
+        assert panel.status.text() == message
+    panel.close()

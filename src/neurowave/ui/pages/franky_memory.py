@@ -122,7 +122,10 @@ class MemoryPanel(QWidget):
                 state = "Сбор включён" if view.active else "Сбор выключен"
                 if view.draining:
                     state += " · завершение записи"
-                self.status.setText(state + (". " + view.message if view.message else ""))
+                if view.message.startswith(state.partition(" · ")[0]):
+                    self.status.setText(view.message)  # сообщение уже начинается с состояния
+                else:
+                    self.status.setText(state + (". " + view.message if view.message else ""))
                 minutes = view.listened_ms // 60_000
                 if view.read_ok:
                     self.stats.setText(f"Сессий: {view.sessions} · Минут: {minutes} · "
