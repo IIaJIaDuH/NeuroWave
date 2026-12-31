@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
 from PySide6.QtCore import QRectF  # noqa: E402
-from PySide6.QtGui import QFont, QFontInfo, QImage, QPainter  # noqa: E402
+from PySide6.QtGui import QFont, QFontInfo, QImage, QPainter, QRawFont  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from neurowave.ui.components import skin  # noqa: E402
@@ -58,10 +58,12 @@ def test_fonts_load_with_cyrillic(app):
     for display in (False, True):
         font: QFont = skin.face(20, display=display)
         assert QFontInfo(font).family() == (skin.DISPLAY if display else skin.TEXT)
-    from PySide6.QtGui import QFontMetrics
-
-    metrics = QFontMetrics(QFont(skin.TEXT, 12))
-    assert all(metrics.inFont(char) for char in "АБВГДЕЁЖЗИЙЛФЩЪЫЬЭЮЯабвдёжйлтщъыьэюяіїєNeuro0123•×")
+    # QFontMetrics.inFont в PySide неверно принимает нелатинские буквы, поэтому сверяются номера глифов.
+    text = "АБВГДЕЁЖЗИЙЛФЩЪЫЬЭЮЯабвдёжйлтщъыьэюяіїєNeuro0123•×"
+    files = sorted((SOURCE / "ui/fonts").glob("*.ttf"))
+    assert len(files) == 3
+    for path in files:
+        assert all(QRawFont(str(path), 16).glyphIndexesForString(text)), path.name
 
 
 @pytest.mark.parametrize("name", sorted(skin.CORNERS))
