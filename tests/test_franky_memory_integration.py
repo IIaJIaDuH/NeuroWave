@@ -143,3 +143,22 @@ def test_skip_of_a_resumed_track_is_not_dislike(adapter, backend, tmp_path):
     assert by_id["1"].outcome is Outcome.STOPPED and by_id["1"].listened_ms == 1000
     assert by_id["2"].outcome is Outcome.USER_SKIP
     assert "yandex:1" not in store.profile().tracks
+
+
+def test_skip_after_seek_is_not_dislike(adapter, backend, tmp_path):
+    store = MemoryStore(tmp_path / "memory.db", enabled=True)
+    player = PlayerService(adapter, backend, prefetch=False)
+    player.attach_memory(ListeningRecorder(store))
+    try:
+        player.play_tracks([make_track(n, provider="yandex", duration_ms=180_000) for n in (1, 2, 3)])
+        player.seek(170_000)
+        sample(player, 0, 170_000)
+        sample(player, 1000, 171_000)
+        player.next_track()
+        sample(player, 2000, 0)
+        sample(player, 3000, 1000)
+        player.next_track()  # без перемотки это по-прежнему ручной пропуск
+    finally:
+        player.close()
+    by_id = {o.track.id: o.outcome for o in store.observations()}
+    assert by_id == {"1": Outcome.STOPPED, "2": Outcome.USER_SKIP}

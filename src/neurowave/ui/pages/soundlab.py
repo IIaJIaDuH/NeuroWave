@@ -158,6 +158,13 @@ class SoundLabPage:
         for dial in self.analyzer.needles:
             dial.setFixedSize(188, 134)
             column.addWidget(dial, 1, Qt.AlignmentFlag.AlignCenter)
+        reason = QLabel(self.analyzer.status.text())
+        reason.setObjectName("Muted")
+        reason.setStyleSheet("font-size: 12px;")
+        reason.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        reason.setWordWrap(True)
+        self.analyzer.mirror = reason
+        column.addWidget(reason)
 
     def _build_compare(self) -> None:
         column = QVBoxLayout(self.rack.compare)

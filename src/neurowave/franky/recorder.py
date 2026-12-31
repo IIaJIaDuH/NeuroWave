@@ -27,6 +27,7 @@ class ListeningRecorder:
         self._stop = threading.Event()
         self._session: ListeningSession | None = None
         self._epoch = 0
+        self._seeked = False
         self._thread = threading.Thread(target=self._run, name="franky-memory", daemon=True)
         self._thread.start()
 
@@ -39,6 +40,7 @@ class ListeningRecorder:
             if self._stop.is_set():
                 return
             self._finish(Outcome.STOPPED)
+            self._seeked = False
             if track.provider and track.id:
                 self._session = ListeningSession(uuid.uuid4().hex, track)
 
@@ -47,6 +49,18 @@ class ListeningRecorder:
             self._epoch += 1
             if self._session is not None:
                 self._session.invalidate()
+
+    def seeked(self) -> None:
+        """Listening time no longer tells how far the track was heard."""
+        self.invalidate()
+        with self._lock:
+            self._seeked = True
+
+    def discard(self) -> None:
+        """Consent withdrawn: the unfinished session must not reach the disk."""
+        with self._lock:
+            self._epoch += 1
+            self._session = None
 
     def token(self) -> int | None:
         with self._lock:
@@ -69,6 +83,8 @@ class ListeningRecorder:
         # No confirmed progress: cannot distinguish buffering from a quick skip.
         if not session.listened_ms:
             return
+        if self._seeked and outcome is Outcome.USER_SKIP:
+            outcome = Outcome.STOPPED  # skip after a seek is not a quick dislike
         observation = session.finish(outcome)
         if observation is not None:
             try:

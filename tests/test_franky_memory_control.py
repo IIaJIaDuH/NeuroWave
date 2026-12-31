@@ -52,8 +52,23 @@ def test_switch_drops_old_poll_token(player, tmp_path):
     player.memory_poll_sample(token, 0, 0)
     player.memory_poll_sample(fresh, 1000, 1000)
     player.memory_poll_sample(fresh, 2000, 2000)
+    player.backend.finish()
     view = control.run("disable", "two")
     assert view.listened_ms == 1000
+
+
+def test_disable_does_not_save_the_unfinished_track(player, tmp_path):
+    directory = tmp_path / "franky"
+    control = MemoryControl(player, directory)
+    control.run("enable", "personal")
+    player.play_track(make_track(1, provider="yandex"))
+    token = player.memory_poll_token()
+    assert token is not None
+    player.memory_poll_sample(token, 0, 0)
+    player.memory_poll_sample(token, 1000, 1000)
+    view = control.run("disable", "personal")
+    assert not view.active and not view.draining and view.sessions == 0
+    assert not directory.exists()
 
 
 def test_export_and_clear_only_when_inactive(player, tmp_path):

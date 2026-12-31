@@ -217,7 +217,7 @@ def _build_window(
     from .data.shell_policy import close_action
 
     from PySide6.QtCore import QRectF, Qt, QTimer
-    from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmapCache, QShortcut
+    from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPalette, QPixmapCache, QShortcut
     from PySide6.QtWidgets import (
         QApplication,
         QHBoxLayout,
@@ -255,6 +255,18 @@ def _build_window(
     app_instance = cast(QApplication | None, QApplication.instance())
     if app_instance is not None and not getattr(app_instance, "_neurowave_studio_style", False):
         app_instance.setStyle(StudioStyle())
+        # Рамку выпадающих списков стили не красят: она берёт цвет из палитры системы.
+        palette = app_instance.palette()
+        for role, color in (
+            (QPalette.ColorRole.Window, DEEP_SPACE.panel),
+            (QPalette.ColorRole.Base, DEEP_SPACE.panel),
+            (QPalette.ColorRole.Button, DEEP_SPACE.panel),
+            (QPalette.ColorRole.WindowText, DEEP_SPACE.ivory),
+            (QPalette.ColorRole.Text, DEEP_SPACE.ivory),
+            (QPalette.ColorRole.ButtonText, DEEP_SPACE.ivory),
+        ):
+            palette.setColor(role, QColor(color))
+        app_instance.setPalette(palette)
         app_instance._neurowave_studio_style = True  # type: ignore[attr-defined]
 
     from .components.skin import install_fonts

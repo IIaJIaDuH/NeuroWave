@@ -201,6 +201,7 @@ class AnalyzerCard(Plate):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._advance)
 
+        self.mirror: QLabel | None = None  # та же строка состояния рядом со стрелками
         self.setObjectName("AnalyzerCard")
         self._build()
         self.attach(self._prefs)
@@ -371,6 +372,8 @@ class AnalyzerCard(Plate):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        if self.stage and self.toggle.isChecked() != self._prefs.stage_analyzer:
+            self.attach(self._prefs)  # переключили у пластинки
         # Два независимых разрешения, общий выбор разрешения спектра.
         if not self.band_buttons[self._prefs.soundlab_bands].isChecked():
             self.band_buttons[self._prefs.soundlab_bands].setChecked(True)
@@ -453,6 +456,8 @@ class AnalyzerCard(Plate):
         if self.status.text() != text:
             self.status.setText(text)
             self.status.setToolTip(text)
+            if self.mirror is not None:
+                self.mirror.setText(text)
 
 
 class _Quiet:
@@ -573,7 +578,10 @@ class SignalDeck(AnalyzerCard):
         self.sum.setText("—")
 
     def _hint(self) -> str:
-        return "АНАЛИЗ ВЫКЛЮЧЕН" if not self.toggle.isChecked() else self.status.text().upper()
+        if not self.toggle.isChecked():
+            return "АНАЛИЗ ВЫКЛЮЧЕН"
+        text = self.status.text()
+        return "НЕТ ПОТОКА MPV" if text == STATUS[NO_AUDIO] else text.upper()
 
     def _say(self, text: str) -> None:
         super()._say(text)

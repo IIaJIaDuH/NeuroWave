@@ -574,7 +574,7 @@ class PlayerService:
         сам mpv такой seek отклоняет (QA D-01). Сигнатура и семантика для
         вызывающего не меняются.
         """
-        self._memory_action("invalidate")
+        self._memory_action("seeked")
         if self._pending_resume is not None and self.state.status is PlayerStatus.STOPPED:
             # Перемотка до первого Play: mpv ещё нечего перематывать.
             self._pending_resume = (self._pending_resume[0], max(0, int(position_ms)))

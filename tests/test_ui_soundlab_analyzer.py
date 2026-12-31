@@ -16,12 +16,12 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from neurowave.audio import NullBackend  # noqa: E402
-from neurowave.franky.capture import LIVE, NO_NUMPY  # noqa: E402
+from neurowave.franky.capture import LIVE, NO_AUDIO, NO_NUMPY  # noqa: E402
 from neurowave.franky.levels import BANDS, LevelFrame  # noqa: E402
 from neurowave.player import PlayerService  # noqa: E402
 from neurowave.ui.app import _build_window  # noqa: E402
 from neurowave.ui.components import spectrum as module  # noqa: E402
-from neurowave.ui.components.spectrum import IDLE, OFF, STATUS, db_text, fall  # noqa: E402
+from neurowave.ui.components.spectrum import IDLE, OFF, STATUS, SignalDeck, db_text, fall  # noqa: E402
 from neurowave.ui.state import UiPreferences  # noqa: E402
 from neurowave.ui.viewmodel import PlayerViewModel, UiState  # noqa: E402
 from tests.conftest import FakeAdapter  # noqa: E402
@@ -442,3 +442,44 @@ def test_analog_readout_is_rms_and_blanks_on_loss(lab, scripted):
     assert (left._target, right._target) == (0.5, 0.75)
     lab.card.toggle.click()
     assert not any(dial.has_signal for dial in lab.card.needles)
+
+
+def test_deck_and_spectrum_share_one_switch(lab):
+    """Переключили у пластинки — на «Спектре» та же галка, и захват не остаётся тайно включённым."""
+    window = lab.window
+    window.resize(1440, 900)
+    window._sidebar.select("nowplaying")
+    page = window._nowplaying
+    deck, stage = window.findChild(SignalDeck), page.scope
+    assert deck is not None
+
+    def show(mode):
+        page.mode_buttons[mode].click()
+        lab.app.processEvents()
+
+    show("spectrum")
+    stage.toggle.click()
+    show("minimal")
+    assert deck.isVisible() and deck.toggle.isChecked()
+    deck.toggle.click()
+    show("spectrum")
+    assert not stage.toggle.isChecked() and not lab.prefs.stage_analyzer
+    _wait(lab.app, lambda: lab.vm.pcm.consumers == 0)
+
+
+def test_reason_is_visible_next_to_the_needles(lab):
+    lab.window.resize(1280, 800)
+    lab.app.processEvents()
+    lab.state.pid = None
+    lab.card.toggle.click()
+    lab.app.processEvents()
+    assert lab.card.mirror.text() == lab.card.status.text() == STATUS[NO_AUDIO]
+    assert not lab.card.mirror.visibleRegion().isEmpty()
+
+
+def test_deck_hint_keeps_its_meaning(lab):
+    """Прибор узкий: обрезанное «Недоступно» читалось как «Доступно»."""
+    deck = lab.window.findChild(SignalDeck)
+    deck.toggle.setChecked(True)
+    deck._say(STATUS[NO_AUDIO])
+    assert deck._hint() == "НЕТ ПОТОКА MPV"

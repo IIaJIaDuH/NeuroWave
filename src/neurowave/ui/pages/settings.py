@@ -414,6 +414,7 @@ class SettingsPage:
             f"Журнал: {sanitize(str(paths.log_dir / 'neurowave.log'))}",
             f"История прослушивания: {sanitize(str(paths.database_file))}",
             f"Настройки: {sanitize(str(paths.settings_file))}",
+            f"Память Франки (если включали): {sanitize(str(paths.data_dir / 'franky'))}",
         ]
         for text in self.privacy_paths:
             label = QLabel(text)

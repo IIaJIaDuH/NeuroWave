@@ -96,6 +96,8 @@ class MemoryControl:
                     if active is not None:
                         profile = active.profile
                         self._draining = self.player.detach_memory()
+                        if self._draining is not None:
+                            self._draining.discard()
                     if self._finish_draining():
                         message = "Сбор выключен."
                     else:

@@ -342,3 +342,21 @@ def test_status_event_labels_cover_all_core_events() -> None:
     assert event_label("нечто") == "нечто"
     # Слово «Ошибка» зарезервировано за ошибками команд (D-05).
     assert not any("Ошибка" in label for label in EVENT_LABELS.values())
+
+
+def test_output_popup_is_dark_and_every_row_is_readable(env, qapp) -> None:
+    build, *_ = env
+    window = build()
+    _show(window, 1280, 800)
+    combo = window._player_bar.output
+    window._player_bar.set_outputs([("auto", "Авто"), ("pulse/dac", "DAC USB"), ("pulse/bt", "Наушники BT")])
+    combo.showPopup()
+    qapp.processEvents()
+    popup = combo.view().window().grab().toImage()
+    top = combo.view().mapTo(combo.view().window(), combo.view().viewport().pos())
+    assert popup.pixelColor(popup.width() // 2, 2).lightness() < 60, "рамка списка не должна быть белой"
+    for row in range(3):
+        rect = combo.view().visualRect(combo.model().index(row, 0)).translated(top)
+        shades = {popup.pixelColor(x, rect.center().y()).lightness() // 16 for x in range(rect.left(), rect.right())}
+        assert len(shades) > 2, f"в строке {row} не видно текста"
+    combo.hidePopup()

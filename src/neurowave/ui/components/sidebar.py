@@ -170,9 +170,9 @@ class _Status(QWidget):
             if live:
                 lamp(p, 24, 64, 11)
             p.drawText(QRectF(34, 55, w - 52, 18), Qt.AlignmentFlag.AlignVCenter, title)
-            p.setFont(skin.face(13))
+            p.setFont(skin.face(12))
             p.setPen(QColor(DEEP_SPACE.muted))
-            shown = p.fontMetrics().elidedText(note, Qt.TextElideMode.ElideRight, w - 52)
+            shown = p.fontMetrics().elidedText(note, Qt.TextElideMode.ElideRight, w - 62)
             p.drawText(QRectF(34, 71, w - 52, 17), Qt.AlignmentFlag.AlignVCenter, shown)
 
     def _draw(self, p: QPainter) -> None:

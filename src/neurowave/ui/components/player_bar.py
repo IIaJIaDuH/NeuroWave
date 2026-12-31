@@ -86,7 +86,7 @@ class _OutputChoice(_SoundChoice):
     def __init__(self) -> None:
         super().__init__("Аудиовыход", 2)
         self.setStyleSheet(f"""
-            QComboBox {{ background: transparent; border: none; color: transparent; }}
+            QComboBox {{ background: transparent; border: none; }}
             QComboBox QAbstractItemView {{ color: {DEEP_SPACE.ivory}; min-width: 220px; }}
         """)
 
