@@ -62,6 +62,20 @@ def _variant_metadata(data: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _safely(action: Callable[[], Any]) -> Any:
+    """Выполнить команду клиента, не выпуская ошибку в dbus-next.
+
+    dbus-next после ответа об ошибке всё равно печатает трассировку в
+    терминал и отдаёт её клиенту. По MPRIS команда без эффекта не ошибка, а
+    сбои самого трека окно узнаёт из событий плеера.
+    """
+    try:
+        return action()
+    except Exception as exc:
+        log.info("MPRIS: команда не выполнена: %s", type(exc).__name__)
+        return None
+
+
 def _build_interfaces(controller: MprisController) -> tuple[Any, Any]:
     """Собрать два интерфейса MPRIS. Импорт dbus-next происходит здесь."""
     from dbus_next.service import (
@@ -86,7 +100,7 @@ def _build_interfaces(controller: MprisController) -> tuple[Any, Any]:
 
         @dbus_property(access=PropertyAccess.READ)
         def CanRaise(self) -> "b":
-            return False
+            return controller.can_raise
 
         @dbus_property(access=PropertyAccess.READ)
         def HasTrackList(self) -> "b":
@@ -106,11 +120,11 @@ def _build_interfaces(controller: MprisController) -> tuple[Any, Any]:
 
         @method()
         def Raise(self):
-            controller.raise_player()
+            _safely(controller.raise_player)
 
         @method()
         def Quit(self):
-            controller.quit()
+            _safely(controller.quit)
 
     class PlayerInterface(ServiceInterface):
         def __init__(self):
@@ -135,7 +149,7 @@ def _build_interfaces(controller: MprisController) -> tuple[Any, Any]:
 
         @Volume.setter
         def Volume(self, value: "d") -> "d":
-            return float(controller.set_volume(float(value)))
+            _safely(lambda: controller.set_volume(float(value)))
 
         @dbus_property(access=PropertyAccess.READ)
         def Rate(self) -> "d":
@@ -176,37 +190,37 @@ def _build_interfaces(controller: MprisController) -> tuple[Any, Any]:
         # --- методы -----------------------------------------------
         @method()
         def Play(self):
-            controller.play()
+            _safely(controller.play)
 
         @method()
         def Pause(self):
-            controller.pause()
+            _safely(controller.pause)
 
         @method()
         def PlayPause(self):
-            controller.play_pause()
+            _safely(controller.play_pause)
 
         @method()
         def Stop(self):
-            controller.stop()
+            _safely(controller.stop)
 
         @method()
         def Next(self):
-            controller.next()
+            _safely(controller.next)
 
         @method()
         def Previous(self):
-            controller.previous()
+            _safely(controller.previous)
 
         @method()
         def Seek(self, offset: "x"):
-            position = controller.seek(int(offset))
+            position = _safely(lambda: controller.seek(int(offset)))
             if position is not None:
                 self.Seeked(int(position))
 
         @method()
         def SetPosition(self, track_id: "o", position: "x"):
-            controller.set_position(str(track_id), int(position))
+            _safely(lambda: controller.set_position(str(track_id), int(position)))
 
         @method()
         def OpenUri(self, uri: "s"):
@@ -221,6 +235,21 @@ def _build_interfaces(controller: MprisController) -> tuple[Any, Any]:
     return RootInterface(), PlayerInterface()
 
 
+async def _close_bus(bus: Any) -> None:
+    """Отключиться и закрыть сокет: dbus-next сам его только глушит."""
+    try:
+        if bus.connected:
+            bus.disconnect()
+            await asyncio.wait_for(bus.wait_for_disconnect(), 0.5)
+    except Exception:
+        log.debug("MPRIS: шина не отключена чисто", exc_info=True)
+    for name in ("_stream", "_sock"):
+        try:
+            getattr(bus, name).close()
+        except Exception:
+            log.debug("MPRIS: %s не закрыт", name, exc_info=True)
+
+
 class MprisService:
     """Сервис ``org.mpris.MediaPlayer2.neurowave`` в фоновом потоке."""
 
@@ -230,17 +259,20 @@ class MprisService:
         bus_name: str = BUS_NAME,
         object_path: str = OBJECT_PATH,
         connect_timeout: float = 5.0,
+        failure_level: int = logging.WARNING,
     ):
         self.controller = controller
         self.bus_name = bus_name
         self.object_path = object_path
         self.connect_timeout = connect_timeout
+        self.failure_level = failure_level
         self.error: str | None = None
         self.available = False
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop_event: asyncio.Event | None = None
         self._ready = threading.Event()
+        self._stopping = threading.Event()
         self._root: Any = None
         self._player: Any = None
         self._last_properties: dict[str, Any] | None = None
@@ -256,16 +288,29 @@ class MprisService:
                 "(или extras 'desktop')"
             )
             return False
+        self.start_background()
+        self._ready.wait(self.connect_timeout if timeout is None else timeout)
+        return self.available
+
+    def start_background(self) -> None:
+        """Подключаться в своём потоке и не ждать: для окна.
+
+        Итог виден по ``available`` и ``error``; сбой пишется в журнал.
+        """
+        if self._thread is not None and self._thread.is_alive():
+            return
         self._ready.clear()
+        self._stopping.clear()
+        self._loop = None
+        self._stop_event = None
         self.error = None
         self._thread = threading.Thread(
             target=self._run, name="neurowave-mpris", daemon=True
         )
         self._thread.start()
-        self._ready.wait(self.connect_timeout if timeout is None else timeout)
-        return self.available
 
     def stop(self, timeout: float = 2.0) -> None:
+        self._stopping.set()
         loop, event = self._loop, self._stop_event
         if loop is not None and event is not None:
             try:
@@ -282,26 +327,53 @@ class MprisService:
         try:
             asyncio.run(self._serve())
         except Exception as exc:  # шина недоступна, имя занято и т. п.
-            log.warning("MPRIS недоступен: %s: %s", type(exc).__name__, exc)
+            log.log(self.failure_level, "MPRIS недоступен: %s: %s", type(exc).__name__, exc)
             self.error = f"{type(exc).__name__}: {exc}"
             self.available = False
         finally:
             self._ready.set()
 
-    async def _serve(self) -> None:
+    async def _connect(self) -> Any:
         from dbus_next.aio import MessageBus
 
-        bus = await MessageBus().connect()
-        reply = await bus.request_name(self.bus_name)
-        if int(reply.value) not in (1, 4):  # PRIMARY_OWNER, ALREADY_OWNER
-            raise RuntimeError(f"имя {self.bus_name} уже занято (reply={reply.name})")
+        # Без шины конструктор бросает исключение и теряет открытый сокет:
+        # объект создаётся отдельно, чтобы сокет было кому закрыть.
+        bus = MessageBus.__new__(MessageBus)
+        try:
+            MessageBus.__init__(bus)
+            await bus.connect()
+            reply = await bus.request_name(self.bus_name)
+            if int(reply.value) not in (1, 4):  # PRIMARY_OWNER, ALREADY_OWNER
+                raise RuntimeError(f"имя {self.bus_name} уже занято (reply={reply.name})")
+        except BaseException:
+            await _close_bus(bus)
+            raise
+        return bus
+
+    async def _serve(self) -> None:
+        # Событие остановки готово до подключения: stop() не должен ждать шину.
+        self._stop_event = asyncio.Event()
+        self._loop = asyncio.get_running_loop()
+        if self._stopping.is_set():
+            return
+        connecting = asyncio.ensure_future(self._connect())
+        stopping = asyncio.ensure_future(self._stop_event.wait())
+        await asyncio.wait(
+            {connecting, stopping}, timeout=self.connect_timeout, return_when=asyncio.FIRST_COMPLETED
+        )
+        stopping.cancel()
+        if not connecting.done():
+            connecting.cancel()
+            await asyncio.wait({connecting})  # дать закрыть сокет
+            if self._stopping.is_set():
+                return
+            raise TimeoutError("шина D-Bus не ответила")
+        bus = connecting.result()
 
         self._root, self._player = _build_interfaces(self.controller)
         bus.export(self.object_path, self._root)
         bus.export(self.object_path, self._player)
 
-        self._loop = asyncio.get_running_loop()
-        self._stop_event = asyncio.Event()
         self.available = True
         self._ready.set()
 
@@ -315,7 +387,7 @@ class MprisService:
                 bus.unexport(self.object_path, self._root)
             except Exception:
                 log.debug("MPRIS: объект не снят с шины", exc_info=True)
-            bus.disconnect()
+            await _close_bus(bus)
             self.available = False
 
     async def _poll(self) -> None:

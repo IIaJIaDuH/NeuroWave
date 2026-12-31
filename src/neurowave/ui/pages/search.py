@@ -6,11 +6,12 @@ import time
 from collections.abc import Callable
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QLabel, QLineEdit, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QTabWidget, QVBoxLayout, QWidget
 
 from neurowave.domain import NamedRef, SearchResults
 
 from ..components.page_status import StatefulArea
+from ..components.plate import Plate, counter
 from ..components.ref_list import RefList
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
@@ -37,6 +38,11 @@ def _nonempty(results: SearchResults) -> list[SearchResults]:
     return [] if results.is_empty() else [results]
 
 
+def _mirror(field: QLineEdit, text: str) -> None:
+    if field.text() != text:
+        field.setText(text)
+
+
 class SearchPage:
     def __init__(
         self,
@@ -60,17 +66,31 @@ class SearchPage:
 
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
-        heading = QLabel("Поиск")
-        heading.setObjectName("PageTitle")
-        layout.addWidget(heading)
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
         self.field = field if field is not None else QLineEdit()
         if field is None:
             self.field.setPlaceholderText("Поиск треков, исполнителей, альбомов")
             self.field.setAccessibleName("Поиск")
             self.field.setClearButtonEnabled(True)
             layout.addWidget(self.field)
+        self.scan = QLineEdit() if field is not None else self.field
+        if field is not None:
+            frame = Plate()
+            channel = QHBoxLayout(frame)
+            channel.setContentsMargins(28, 13, 28, 13)
+            channel.setSpacing(12)
+            self.scan.setPlaceholderText("Трек, исполнитель, альбом или плейлист")
+            self.scan.setAccessibleName("Найти музыку")
+            self.scan.setClearButtonEnabled(True)
+            self.scan.setStyleSheet("font-size: 18px; padding: 9px 12px;")
+            self.scan.setText(field.text())
+            # setText только при отличии: повторная запись того же текста уносит курсор в конец.
+            self.scan.textChanged.connect(lambda text, other=field: _mirror(other, text))
+            field.textChanged.connect(lambda text, other=self.scan: _mirror(other, text))
+            channel.addWidget(self.scan, 1)
+            channel.addWidget(counter("Ctrl + F"))
+            layout.addWidget(frame)
         self.field.textChanged.connect(self._on_text)
 
         self.tabs = QTabWidget()
@@ -81,7 +101,11 @@ class SearchPage:
         for widget, title in zip((self.tracks, self.artists, self.albums, self.playlists), TAB_TITLES, strict=True):
             self.tabs.addTab(widget, title)
         self.area = StatefulArea(self.tabs, on_retry=self.reload)
-        layout.addWidget(self.area, 1)
+        case = Plate()
+        shelf = QVBoxLayout(case)
+        shelf.setContentsMargins(17, 24, 17, 16)
+        shelf.addWidget(self.area)
+        layout.addWidget(case, 1)
         self.widget = body
 
         if catalog is None or loader is None:
@@ -172,6 +196,7 @@ class SearchPage:
         self.playlists.set_refs(())
 
     def _fill(self, found: SearchResults) -> None:
+        self.tracks.setProperty("query", self._query)
         self.tracks.set_tracks(found.tracks)
         self.artists.set_refs(found.artists)
         self.albums.set_refs(found.albums)

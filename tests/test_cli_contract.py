@@ -5,7 +5,9 @@ Baseline (`tests/cli_snapshot.json`) снят с `main` 7a82119 **до** выд�
 внутреннее расположение кода: перенос `build_parser()` не должен их менять.
 
 Снимок меняется только сознательно, вместе с решением менять публичный контракт.
-Последний раз — WO-08b (12.12.2026): глобальный `--verbose` и `doctor --report`.
+Изменения публичного контракта: WO-08b — `--verbose` и `doctor --report`;
+C2b — `app --franky-memory PROFILE`, запись только по явному согласию;
+`app --no-mpris` — окно публикует MPRIS по умолчанию.
 Регенерация: `_describe_parser(build_parser())` при `COLUMNS=80`,
 `json.dumps(…, ensure_ascii=False, indent=2)` и перевод строки в конце.
 """
@@ -162,6 +164,14 @@ def test_minimal_invocation_defaults() -> None:
         "verbose": False,
         "command": "status",
     }
+
+
+def test_franky_memory_is_explicit_and_app_only() -> None:
+    assert _parse("app").franky_memory is None
+    assert _parse("app", "--franky-memory", "personal").franky_memory == "personal"
+    with pytest.raises(SystemExit) as exc:
+        _parse("status", "--franky-memory", "personal")
+    assert exc.value.code == 2
 
 
 def test_playback_options_are_shared() -> None:

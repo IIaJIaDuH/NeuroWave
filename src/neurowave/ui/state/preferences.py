@@ -48,6 +48,10 @@ class UiPreferences:
     franky_auto: bool = False
     franky_audio: bool = False
     franky_reduced: bool = False
+    #: Спектр и уровни в Sound Lab: включаются вручную, 32 или 64 полосы.
+    stage_analyzer: bool = False
+    soundlab_analyzer: bool = False
+    soundlab_bands: int = 32
 
 
 def default_path() -> Path:
@@ -81,6 +85,10 @@ def _is_nowplaying_mode(value: object) -> bool:
     return isinstance(value, str) and value in NOWPLAYING_MODES
 
 
+def _is_band_count(value: object) -> bool:
+    return _is_int(value) and value in (32, 64)
+
+
 # Проверка типа для каждого поля UiPreferences. Тест следит, что поля не пропущены.
 _CHECKS: dict[str, Callable[[object], bool]] = {
     "width": _is_int,
@@ -98,6 +106,9 @@ _CHECKS: dict[str, Callable[[object], bool]] = {
     "franky_auto": _is_bool,
     "franky_audio": _is_bool,
     "franky_reduced": _is_bool,
+    "stage_analyzer": _is_bool,
+    "soundlab_analyzer": _is_bool,
+    "soundlab_bands": _is_band_count,
 }
 
 _OWN_KEYS = frozenset(f.name for f in fields(UiPreferences))

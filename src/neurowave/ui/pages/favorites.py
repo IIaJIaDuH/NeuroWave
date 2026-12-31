@@ -7,7 +7,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from neurowave.domain import Track
 
 from ..components.page_status import StatefulArea
-from ..components.track_table import TrackTable
+from ..components.keys import PlayAllKey
+from ..components.track_table import TrackTable,COL_STATUS
+from ..components.plate import Plate, counter
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import PENDING_TEXT, SECTION_FAVORITES, UNLIKE_TITLE, LikeController
 from ..data.likes import LikeStatus
@@ -39,13 +41,13 @@ class FavoritesPage:
         self._requested = False
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
-        title = QLabel("Избранное")
-        title.setObjectName("PageTitle")
-        layout.addWidget(title)
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
 
-        row = QHBoxLayout()
+        frame = Plate()
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(26, 11, 26, 11)
+        row.setSpacing(10)
         self.remove_button = QPushButton(UNLIKE_TITLE)
         self.remove_button.setMinimumHeight(36)
         self.remove_button.clicked.connect(self._remove)
@@ -55,21 +57,34 @@ class FavoritesPage:
         self.refresh_button = QPushButton("Обновить")
         self.refresh_button.setMinimumHeight(36)
         self.refresh_button.clicked.connect(self.reload)
-        row.addWidget(self.remove_button)
+        self.count = counter("ТРЕКОВ  0")
+        self.play_all = PlayAllKey("Играть всё")
+        self.play_all.setEnabled(False)
+        row.addWidget(self.play_all)
+        row.addWidget(self.count)
+        self.remove_button.setParent(body)
+        self.remove_button.hide()
         row.addWidget(self.retry_button)
         row.addStretch(1)
         row.addWidget(self.refresh_button)
-        layout.addLayout(row)
+        layout.addWidget(frame)
         # Строка под кнопками занимает место всегда: текст не двигает таблицу.
         self.note = QLabel("")
         self.note.setObjectName("Muted")
         self.note.setWordWrap(True)
         self.note.setMinimumHeight(20)
-        layout.addWidget(self.note)
+        case = Plate()
+        shelf = QVBoxLayout(case)
+        shelf.setContentsMargins(17, 12, 17, 15)
+        shelf.setSpacing(2)
+        shelf.addWidget(self.note)
+        layout.addWidget(case, 1)
 
         self.table = TrackTable(vm, guarded, sortable=True, likes=likes, show_status=True)
+        self.table.setColumnHidden(COL_STATUS,True)
+        self.play_all.clicked.connect(lambda:self.table.play_row(0))
         self.area = StatefulArea(self.table, on_retry=self.reload)
-        layout.addWidget(self.area, 1)
+        shelf.addWidget(self.area, 1)
         self.widget = body
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._sync_buttons())
         if likes is not None:
@@ -110,6 +125,8 @@ class FavoritesPage:
         state: PageState[Track] = result.state
         if self._likes is not None and state.status is PageStatus.READY:
             self._likes.seed_liked_list(state.items)
+        self.count.setText(f"ТРЕКОВ  {len(state.items)}")
+        self.play_all.setEnabled(bool(state.items))
         self.table.set_tracks(state.items)
         self.area.show_state(state)
         self._sync_buttons()
@@ -149,6 +166,8 @@ class FavoritesPage:
         self.remove_button.setEnabled(remove)
         self.remove_button.setToolTip(tip if not remove else "")
         self.retry_button.setEnabled(retry)
+        self.retry_button.setVisible(retry)
+        self.note.setVisible(bool(note))
         self.note.setText(note)
         self.note.setObjectName("StatusError" if failed else "Muted")
         self.note.style().unpolish(self.note)

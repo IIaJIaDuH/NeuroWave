@@ -14,10 +14,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
-    QGridLayout,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -29,6 +28,9 @@ from ...audio.dsp_profiles import AudioProfile, DspError
 from ..components.dsp_status import DspStatusPanel
 from ..components.eq_graph import CAPTION, POINTS, EqGraph
 from ..components.icons import icon
+from ..components.plate import Plate
+from ..components.spectrum import AnalyzerCard
+from ..components.fader import Rack
 from ..data.eq_curve import level_match_preamp, log_frequencies
 from ..soundlab import PENDING_TIMEOUT_S, SoundLabEditor, sentence
 from ..theme import DEEP_SPACE
@@ -36,10 +38,7 @@ from ..viewmodel import PlayerViewModel, UiState
 from .scroll import scrollable
 
 SWITCHING = "Переключаем…"
-LEVEL_MATCH_NOTE = (
-    "Подобран по расчётному пику A: это оценка по расчёту, "
-    "а не гарантия отсутствия клиппинга."
-)
+LEVEL_MATCH_NOTE = "Подобран по расчётному пику A: это оценка по расчёту, а не гарантия отсутствия клиппинга."
 DRAFT_CHANGED_NOTE = "Черновик изменён — нажмите «B», чтобы услышать правки."
 
 
@@ -51,67 +50,11 @@ class _AbPending:
 
 
 #: Длиннее — обрезка «…» на кнопках A и «Вернуть» (полное имя в подсказке).
-BUTTON_NAME_LIMIT = 24
+BUTTON_NAME_LIMIT = 18
 
 
 def _short(name: str, limit: int = BUTTON_NAME_LIMIT) -> str:
     return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
-
-
-class _ResponsiveColumns(QWidget):
-    """Keep the graph and editor side by side on wide windows and stack them on narrow ones."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setObjectName("SoundLabColumns")
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setHorizontalSpacing(18)
-        self._grid.setVerticalSpacing(18)
-        self._first: QWidget | None = None
-        self._second: QWidget | None = None
-        self._stacked: bool | None = None
-        self._viewport: QWidget | None = None
-
-    def watch_viewport(self, viewport: QWidget) -> None:
-        self._viewport = viewport
-        viewport.installEventFilter(self)
-        self._arrange(viewport.width() < 1200)
-
-    def eventFilter(self, watched: Any, event: QEvent) -> bool:
-        if watched is self._viewport and event.type() == QEvent.Type.Resize:
-            self._arrange(self._viewport.width() < 1200)
-        return super().eventFilter(watched, event)
-
-    def set_content(self, first: QWidget, second: QWidget) -> None:
-        self._first, self._second = first, second
-        viewport_width = self._viewport.width() if self._viewport is not None else self.width()
-        self._arrange(viewport_width < 1200)
-
-    def _arrange(self, stacked: bool) -> None:
-        if self._first is None or self._second is None or stacked == self._stacked:
-            return
-        self._grid.removeWidget(self._first)
-        self._grid.removeWidget(self._second)
-        if stacked:
-            self._grid.addWidget(self._first, 0, 0)
-            self._grid.addWidget(self._second, 1, 0)
-            self._grid.setColumnStretch(0, 1)
-            self._grid.setColumnStretch(1, 0)
-            self._grid.setRowStretch(0, 0)
-            self._grid.setRowStretch(1, 1)
-        else:
-            self._grid.addWidget(self._first, 0, 0)
-            self._grid.addWidget(self._second, 0, 1)
-            self._grid.setColumnStretch(0, 5)
-            self._grid.setColumnStretch(1, 7)
-            self._grid.setRowStretch(0, 1)
-            self._grid.setRowStretch(1, 0)
-        self._stacked = stacked
-        self.updateGeometry()
-        parent = self.parentWidget()
-        if parent is not None:
-            parent.updateGeometry()
 
 
 class SoundLabPage:
@@ -128,66 +71,39 @@ class SoundLabPage:
         body = QWidget()
         body.setObjectName("SoundLabPage")
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
-        title = QLabel("Sound Lab")
-        title.setObjectName("PageTitle")
-        layout.addWidget(title)
-        intro = QLabel("Настройте характер звучания и сравните профили на ходу.")
-        intro.setObjectName("Muted")
-        layout.addWidget(intro)
-
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
         self.panel = DspStatusPanel()
-        layout.addWidget(self.panel)
+        self.analyzer = AnalyzerCard(vm)
 
-        columns = _ResponsiveColumns()
-        layout.addWidget(columns, 1)
-
-        left = QVBoxLayout()
-        left.setSpacing(12)
-        left_card = QWidget()
-        left_card.setObjectName("SoundLabCard")
-        left_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        left_card.setStyleSheet(
-            f"#SoundLabCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
-            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
-        )
-        left_card.setLayout(left)
-        left.setContentsMargins(16, 12, 16, 16)
+        # Сравнение A/B стоит на первом экране рядом с пресетами.
+        self.graph = EqGraph()
         self.caption = QLabel(CAPTION)
         self.caption.setObjectName("Muted")
-        self.graph = EqGraph()
-        legend = QHBoxLayout()
-        meter = QLabel("СРАВНЕНИЕ  A/B")
-        meter.setObjectName("RackLabel")
-        legend.addWidget(meter)
-        legend.addStretch(1)
-        legend.addWidget(self.caption)
-        left.addLayout(legend)
-        left.addWidget(self.graph, 1)
-
-        ab = QHBoxLayout()
         self.a_button = QPushButton()
         self.b_button = QPushButton("B: черновик")
         for button in (self.a_button, self.b_button):
             button.setCheckable(True)
-            button.setMinimumHeight(42)
-            button.setObjectName("SegmentedTab")
-            ab.addWidget(button)
-        ab.addStretch(1)
-        left.addLayout(ab)
-        # «Вернуть» — во втором ряду: длинное имя профиля в одном ряду с A/B
-        # распирало колонку графика и выдавливало редактор за край.
+            button.setObjectName("Segment")
+
+        # Точная работа с кривой ниже: возврат, выравнивание и редактор.
+        tools = Plate()
+        left = QVBoxLayout(tools)
+        left.setSpacing(8)
+        left.setContentsMargins(26, 14, 26, 16)
         match = QHBoxLayout()
+        meter = QLabel("ТОЧНАЯ НАСТРОЙКА")
+        meter.setObjectName("RackLabel")
+        match.addWidget(meter)
+        match.addStretch(1)
         self.revert_button = QPushButton()
-        self.revert_button.setMinimumHeight(40)
         self.revert_button.setIcon(icon("back", DEEP_SPACE.ivory, 18))
         match.addWidget(self.revert_button)
         self.match_button = QPushButton("Выровнять уровень B")
-        self.match_button.setIcon(icon("wave", DEEP_SPACE.cyan, 18))
+        self.match_button.setIcon(icon("wave", DEEP_SPACE.mint, 18))
         match.addWidget(self.match_button)
-        match.addStretch(1)
         left.addLayout(match)
+        left.addWidget(self.caption)
         self.match_note = QLabel("")
         self.match_note.setObjectName("Muted")
         self.match_note.setWordWrap(True)
@@ -195,17 +111,21 @@ class SoundLabPage:
         self.ab_status = QLabel("")
         self.ab_status.setWordWrap(True)
         self.ab_status.setObjectName("Muted")
-        left.addWidget(self.ab_status)
 
         self.editor = SoundLabEditor(vm, confirm=confirm)
         self.editor.setMinimumWidth(0)
-        self.editor.setObjectName("SoundLabEditorCard")
-        self.editor.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.editor.setStyleSheet(
-            f"#SoundLabEditorCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
-            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
-        )
-        columns.set_content(left_card, self.editor)
+        # Пульт, состояние, анализатор и редактор получают родителя в порядке экрана: так же идёт Tab.
+        self.rack = Rack(self.editor, vm)
+        self._build_outputs()
+        self._build_compare()
+        layout.addWidget(self.rack)
+        layout.addWidget(self.panel)
+        layout.addWidget(self.ab_status)
+        layout.addWidget(self.analyzer)
+        layout.addWidget(tools)
+        left.addWidget(self.editor)
+        layout.addStretch(1)
+        self.rack.preview.clicked.connect(lambda: self.switch("B"))
 
         self.a_button.clicked.connect(lambda: self.switch("A"))
         self.b_button.clicked.connect(lambda: self.switch("B"))
@@ -217,9 +137,51 @@ class SoundLabPage:
         self.widget: QScrollArea = scrollable(body)
         self.widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body.setMinimumWidth(0)
-        columns.watch_viewport(self.widget.viewport())
         self._refresh_labels()
         self._redraw()
+
+    def _build_outputs(self) -> None:
+        """Приборы анализатора на первом экране. Показания даёт тот же захват, что и спектр ниже."""
+        column = QVBoxLayout(self.rack.outputs)
+        column.setContentsMargins(17, 11, 17, 12)
+        column.setSpacing(4)
+        head = QHBoxLayout()
+        head.setContentsMargins(13, 0, 13, 0)
+        title = QLabel("ВЫХОД")
+        title.setObjectName("Legend")
+        head.addWidget(title)
+        head.addStretch(1)
+        self.analyzer.toggle.setText("Замер")
+        self.analyzer.toggle.setAccessibleName("Анализатор")
+        head.addWidget(self.analyzer.toggle)
+        column.addLayout(head)
+        for dial in self.analyzer.needles:
+            dial.setFixedSize(188, 134)
+            column.addWidget(dial, 1, Qt.AlignmentFlag.AlignCenter)
+        reason = QLabel(self.analyzer.status.text())
+        reason.setObjectName("Muted")
+        reason.setStyleSheet("font-size: 12px;")
+        reason.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        reason.setWordWrap(True)
+        self.analyzer.mirror = reason
+        column.addWidget(reason)
+
+    def _build_compare(self) -> None:
+        column = QVBoxLayout(self.rack.compare)
+        column.setContentsMargins(20, 11, 18, 11)
+        column.setSpacing(2)
+        head = QHBoxLayout()
+        head.setContentsMargins(14, 0, 12, 0)
+        head.setSpacing(0)
+        title = QLabel("A/B   СРАВНЕНИЕ")
+        title.setObjectName("CompareTitle")
+        title.setStyleSheet("font-size: 15px; letter-spacing: 0.8px;")
+        head.addWidget(title)
+        head.addStretch(1)
+        head.addWidget(self.a_button)
+        head.addWidget(self.b_button)
+        column.addLayout(head)
+        column.addWidget(self.graph, 1)
 
     # --- вид ------------------------------------------------------------
     @property
@@ -246,6 +208,7 @@ class SoundLabPage:
         self.b_button.setChecked(self._view == "B")
         self.revert_button.setText(f"Вернуть «{short}»")
         self.revert_button.setToolTip(f"Вернуть «{self._a.name}»")
+        self.rack.preview.setEnabled(not busy)
         self.revert_button.setEnabled(not busy)
         self.a_button.setEnabled(not busy)
         self.b_button.setEnabled(not busy)
@@ -268,6 +231,8 @@ class SoundLabPage:
     # --- кадр -----------------------------------------------------------
     def update_state(self, snap: UiState) -> None:
         self.panel.update_state(snap)
+        self.analyzer.update_state(snap)
+        self.rack.pure.setChecked(snap.profile_mode == "pure" and not snap.dsp_unknown)
         now = time.monotonic()
         self.editor.expire_pending(now)
         expired = [key for key, item in self._pending.items() if item.deadline <= now]
@@ -356,8 +321,7 @@ class SoundLabPage:
         if pending.kind == "b":
             self._view = "B"
             self._show(
-                "Слушаете B: черновик (не сохранён). "
-                f"После перезапуска вернётся «{self._vm.baseline_profile().name}»."
+                f"Слушаете B: черновик (не сохранён). После перезапуска вернётся «{self._vm.baseline_profile().name}»."
             )
         elif pending.kind == "a":
             self._view = "A"

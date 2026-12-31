@@ -179,3 +179,12 @@ def test_failing_listener_does_not_block_others(adapter, backend):
     player.start_wave()
     assert "track" in seen
     player.close()
+
+
+def test_wave_feedback_setting_stops_sending(player, backend, adapter):
+    player.settings.autoplay_wave_feedback = False
+    player.start_wave()
+    backend.finish()
+    player.next_track()
+    assert player.state.status is PlayerStatus.PLAYING
+    assert adapter.feedback == []

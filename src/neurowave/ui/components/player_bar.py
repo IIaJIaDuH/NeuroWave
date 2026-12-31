@@ -9,10 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QPaintEvent
+from PySide6.QtCore import QRect, QRectF, Qt
+from PySide6.QtGui import QPainter, QPaintEvent
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -29,9 +28,13 @@ from ..data.like_controller import LikeController
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .cover import CoverService, CoverView
-from .elided import ElidedLabel
+from .elided import ElidedLabel,TrackLabel
 from .icons import icon
-from .transport import ConsoleSlider, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
+from .keys import PureBadge, lit_frame
+from .knob import Knob
+from .plate import Plate
+from .topbar import draw_chevron
+from .transport import IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
 
 STATUS_COLOR = DEEP_SPACE.muted
 ERROR_COLOR = DEEP_SPACE.error
@@ -48,8 +51,8 @@ class _SoundChoice(QComboBox):
         self.setMinimumContentsLength(minimum_characters)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setStyleSheet(f"""
-            QComboBox {{ background: #111415; border: 1px solid #393F3D;
-                border-radius: 2px; color: {DEEP_SPACE.ivory}; font-size: 11px; padding: 3px 16px 3px 7px; }}
+            QComboBox {{ background: #0b0c0b; border: 1px solid #45423b;
+                border-radius: 5px; color: {DEEP_SPACE.ivory}; font-size: 14px; padding: 3px 18px 3px 9px; }}
             QComboBox:hover {{ border-color: {DEEP_SPACE.disabled}; }}
             QComboBox:focus {{ border-color: {DEEP_SPACE.mint}; }}
             QComboBox::drop-down {{ border: none; width: 15px; }}
@@ -76,10 +79,31 @@ class _SoundChoice(QComboBox):
             painter.end()
 
 
+
+class _OutputChoice(_SoundChoice):
+    """Прозрачный список поверх таблички выхода: табличка пишет имя, список рисует стрелку."""
+
+    def __init__(self) -> None:
+        super().__init__("Аудиовыход", 2)
+        self.setStyleSheet(f"""
+            QComboBox {{ background: transparent; border: none; }}
+            QComboBox QAbstractItemView {{ color: {DEEP_SPACE.ivory}; min-width: 220px; }}
+        """)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if self.hasFocus() or self.underMouse():
+                lit_frame(p, QRectF(self.rect()).adjusted(3, 3, -3, -3), 4, 0.9 if self.hasFocus() else 0.4)
+            draw_chevron(p, self.width() - 21, self.height() / 2, DEEP_SPACE.mint)
+
+
 class PlayerBar(QWidget):
-    HEIGHT = 104
-    SIDE_MIN_WIDTH = 250
+    HEIGHT = 106
+    SIDE_MIN_WIDTH = 200
     SIDE_MAX_WIDTH = 355
+    #: Уже этой ширины название профиля над списком не помещается.
+    COMPACT_BELOW = 980
 
     def __init__(
         self,
@@ -93,14 +117,13 @@ class PlayerBar(QWidget):
         self.setObjectName("PlayerBar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setMinimumHeight(self.HEIGHT)
-        self.setStyleSheet(f"""
-            #PlayerBar {{
-                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #262B2B,stop:1 #191C1D);
-                border-top: 1px solid #494F4D;
-            }}
-            #DeckTrack {{ background: transparent; border-right: 1px solid #3D4341; }}
-            #DeckOutput {{ background: transparent; border-left: 1px solid #3D4341; }}
-            QCheckBox {{ background: transparent; color: {DEEP_SPACE.muted}; }}
+        self.setStyleSheet("""
+            #PlayerBar {
+                background: #050506;
+                border: none;
+            }
+            #DeckTrack { background: transparent; border: none; }
+            #DeckOutput { background: transparent; border: none; }
         """)
         self._vm = vm
         self._guarded = guarded
@@ -110,27 +133,32 @@ class PlayerBar(QWidget):
         }
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(23, 10, 23, 10)
-        root.setSpacing(24)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         # --- слева: обложка (заглушка, пока её нет), название, исполнитель ---
-        left = QWidget()
+        left = Plate()
         left.setObjectName("DeckTrack")
         left.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         left.setMinimumWidth(self.SIDE_MIN_WIDTH)
         left.setMaximumWidth(self.SIDE_MAX_WIDTH)
         left_row = QHBoxLayout(left)
-        left_row.setContentsMargins(0, 0, 15, 0)
-        left_row.setSpacing(15)
-        self.cover = CoverView(56, service=covers, radius=3)
+        self._left_row = left_row
+        left_row.setContentsMargins(24, 10, 20, 10)
+        left_row.setSpacing(13)
+        self.cover = CoverView(72, service=covers, radius=3)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        self.title = ElidedLabel("NeuroWave")
-        self.title.setStyleSheet("font-size: 17px; font-weight: 700; letter-spacing: -0.4px;")
+        self.title = TrackLabel("NeuroWave")
+        self.title.setStyleSheet("font-size: 18px;")
         self.subtitle = ElidedLabel("")
-        self.subtitle.setObjectName("Muted")
-        self.subtitle.setStyleSheet("font-size: 13px;")
+        self.subtitle.setObjectName("Lime")
+        self.subtitle.setStyleSheet(f"font-size: 14px; color: {DEEP_SPACE.mint};")
         texts.addStretch(1)
+        nameplate = QLabel("СЕЙЧАС ИГРАЕТ")
+        nameplate.setStyleSheet(f"color: {DEEP_SPACE.muted}; font-size: 12px; letter-spacing: 0.9px;")
+        self.nameplate = nameplate
+        texts.addWidget(nameplate)
         texts.addWidget(self.title)
         texts.addWidget(self.subtitle)
         texts.addStretch(1)
@@ -138,100 +166,118 @@ class PlayerBar(QWidget):
         left_row.addWidget(self.cover)
         left_row.addLayout(texts, 1)
         left_row.addWidget(self.like_button)
-        root.addWidget(left, 1)
+        root.addWidget(left, 5)
 
         # --- центр: транспорт, перемотка, время ---------------------------
-        center_panel = QWidget()
+        center_panel = Plate()
         center_panel.setObjectName("Transparent")
         center_panel.setMaximumWidth(900)
         center = QVBoxLayout(center_panel)
-        center.setContentsMargins(0, 0, 0, 0)
-        center.setSpacing(8)
+        center.setContentsMargins(20, 12, 20, 9)
+        center.setSpacing(0)
         buttons = QHBoxLayout()
-        buttons.setSpacing(4)
-        self.transport = TransportRow(vm, guarded, size=42, play_size=46)
+        buttons.setSpacing(9)
+        self.transport = TransportRow(vm, guarded, size=38, play_size=66)
         self.prev_button = self.transport.prev_button
         self.play_button = self.transport.play_button
         self.next_button = self.transport.next_button
-        self.stop_button = IconButton("stop", "Стоп", 40, glyph="⏹")
-        self.mini_button = IconButton("mini", "Мини-плеер", 40, glyph="⧉")
+        self.stop_button = IconButton("stop", "Стоп", 36, glyph="⏹")
+        self.mini_button = IconButton("mini", "Мини-плеер", 36, glyph="⧉")
         buttons.addStretch(1)
         buttons.addWidget(self.stop_button)
         buttons.addWidget(self.transport)
         buttons.addWidget(self.mini_button)
         buttons.addStretch(1)
-        center.addLayout(buttons)
+
 
         # Прогресс и перемотка общие с мини-плеером и «Сейчас играет» (D-01, D-06).
-        self.progress = ProgressControl(vm, guarded)
+        self.progress = ProgressControl(vm, guarded, split=True)
         self.seek = self.progress.seek
         self.time_label = self.progress.time_label
         center.addWidget(self.progress)
-        root.addStretch()
-        root.addWidget(center_panel, 2, Qt.AlignmentFlag.AlignVCenter)
-        root.addStretch()
+        center.addLayout(buttons)
+        root.addSpacing(1)
+        root.addWidget(center_panel, 8)
+        root.addSpacing(1)
 
         # --- справа: громкость, Pure, профиль, выход, статус --------------
         right = QWidget()
         right.setObjectName("DeckOutput")
         right.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        right.setMinimumWidth(self.SIDE_MIN_WIDTH)
+        right.setMinimumWidth(150)
         right.setMaximumWidth(self.SIDE_MAX_WIDTH)
         right_col = QVBoxLayout(right)
-        right_col.setContentsMargins(15, 0, 0, 0)
+        right_col.setContentsMargins(20, 0, 0, 0)
         right_col.setSpacing(4)
 
         volume_row = QHBoxLayout()
         volume_row.setSpacing(8)
-        self.volume = ConsoleSlider(volume=True)
+        self.volume = Knob("Громкость", 86, reset=None, arc=True)
         self.volume.setRange(0, 130)
         self.volume.setValue(80)
         self.volume.setAccessibleName("Громкость")
         self.volume_label = QLabel("80 %")
         self.volume_label.setObjectName("Muted")
-        self.volume_label.setStyleSheet(f"font: bold 12px 'DejaVu Sans Mono'; color: {DEEP_SPACE.ivory};")
+        self.volume_label.setStyleSheet(f"font-size: 17px; color: {DEEP_SPACE.mint}; background: #070807; border: 1px solid #4b473f; border-radius: 5px; padding: 2px 9px;")
         self.volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.limit_note = ElidedLabel("")
         self.limit_note.setObjectName("Warning")
         self.limit_note.setVisible(False)
         self.volume_icon = QLabel()
         self.volume_icon.setToolTip("Громкость")
+        self.output_name = ElidedLabel("Громкость")
+        self.output_name.setObjectName("Muted")
         self.volume_icon.setPixmap(icon("volume", STATUS_COLOR, 18).pixmap(18, 18))
         volume_row.addWidget(self.volume_icon)
-        volume_row.addWidget(self.volume, 1)
+        volume_row.addWidget(self.output_name,1)
         volume_row.addWidget(self.volume_label)
         right_col.addLayout(volume_row)
         right_col.addWidget(self.limit_note)
 
         sound_row = QHBoxLayout()
         sound_row.setSpacing(6)
-        self.pure = QCheckBox("Pure")
-        self.pure.setToolTip("Pure — без обработки")
-        self.pure.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pure.setStyleSheet(f"""
-            QCheckBox {{ font-size: 11px; spacing: 3px; color: {STATUS_COLOR}; }}
-            QCheckBox:checked {{ color: {DEEP_SPACE.mint}; }}
-            QCheckBox::indicator {{ width: 8px; height: 8px; border-radius: 1px; background: {DEEP_SPACE.border}; }}
-            QCheckBox::indicator:checked {{ background: {DEEP_SPACE.mint}; }}
-        """)
+        # Pure и выбор выхода окно переносит в верхнюю панель (Topbar.adopt).
+        self.pure = PureBadge()
         self.profile = _SoundChoice("Профиль звука", 6)
         for profile_id, item in BUILTIN_PROFILES.items():
             self.profile.addItem(item.name, profile_id)
-        self.output = _SoundChoice("Аудиовыход", 2)
-        sound_row.addWidget(self.pure)
-        sound_row.addWidget(self.profile, 8)
-        sound_row.addWidget(self.output, 4)
+        self.output = _OutputChoice()
+        self.output.addItem("Авто", "auto")  # пока список выходов загружается
+        for moved in (self.pure, self.output):
+            moved.setParent(self)
+            moved.hide()
+        sound_row.addWidget(self.profile, 1)
         right_col.addLayout(sound_row)
+        self._compact = False
 
         self.status = ElidedLabel()
-        self.status.setFixedHeight(14)
-        self.status.setStyleSheet(f"color: {STATUS_COLOR}; font-size: 11px;")
+        self.status.setFixedHeight(16)
+        self.status.setStyleSheet(f"color: {STATUS_COLOR}; font-size: 13px;")
         right_col.addWidget(self.status)
-        root.addWidget(right, 1)
+        rack = Plate()
+        output_layout=QHBoxLayout(rack)
+        output_layout.setContentsMargins(8, 9, 18, 9)
+        output_layout.setSpacing(6)
+        output_layout.addWidget(right,1)
+        output_layout.addWidget(self.volume)
+        root.addWidget(rack, 5)
 
         self._connect()
         if on_mini is not None:
             self.mini_button.clicked.connect(lambda: on_mini())
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        compact = event.size().width() < self.COMPACT_BELOW
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.output_name.setVisible(not compact)
+        self.cover.set_side(54 if compact else 72)
+        self.nameplate.setHidden(compact)
+        self._left_row.setContentsMargins(*((21, 10, 12, 10) if compact else (24, 10, 20, 10)))
+        self._left_row.setSpacing(9 if compact else 13)
+        self.volume.setFixedSize(*((74, 74) if compact else (86, 86)))
 
     # --- связки с view-model ----------------------------------------------
     def _connect(self) -> None:
@@ -262,7 +308,8 @@ class PlayerBar(QWidget):
             self.volume_icon.setProperty("muted", muted)
             self.volume_icon.setPixmap(icon("mute" if muted else "volume", STATUS_COLOR, 18).pixmap(18, 18))
         self.volume.blockSignals(True)
-        self.volume.setValue(snap.volume)
+        if not self.volume.isSliderDown():
+            self.volume.setValue(snap.volume)
         self.volume.blockSignals(False)
         self.volume_label.setText(
             f"{snap.volume} %" + ("" if snap.volume == snap.applied_volume else f" → {snap.applied_volume} %")
@@ -301,7 +348,7 @@ class PlayerBar(QWidget):
         self.status.set_full_text(headline if short else text)
         if short:
             self.status.setToolTip(text)
-        self.status.setStyleSheet(f"color: {ERROR_COLOR if error else STATUS_COLOR}; font-size: 11px;")
+        self.status.setStyleSheet(f"color: {ERROR_COLOR if error else STATUS_COLOR}; font-size: 13px;")
 
     def set_outputs(self, items: list[tuple[str, str]]) -> None:
         current = self._state["output"] or self.output.currentData()

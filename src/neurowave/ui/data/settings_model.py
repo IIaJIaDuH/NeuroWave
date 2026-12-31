@@ -24,6 +24,7 @@ EDITABLE: frozenset[str] = frozenset(
         "local_music_dir",
         "cache_quota_gb",
         "cache_ttl_days",
+        "pause_on_output_loss",
     }
 )
 
@@ -99,6 +100,7 @@ LABELS = {
     "local_music_dir": "Папка локальной музыки",
     "cache_quota_gb": "Квота кеша",
     "cache_ttl_days": "Срок хранения кеша",
+    "pause_on_output_loss": "Пауза при отключении выхода",
 }
 
 

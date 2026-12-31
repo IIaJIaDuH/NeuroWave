@@ -5,6 +5,7 @@ Run via tools/check_franky_audio.sh. Never record the mixed output, even in a te
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import time
@@ -14,7 +15,7 @@ from contextlib import ExitStack
 import pytest
 
 from neurowave.audio.mpv import MpvBackend
-from neurowave.franky.capture import Capture, resolve
+from neurowave.franky.capture import LIVE, Capture, CaptureHub, resolve
 from neurowave.franky.engine import FrankyEngine
 
 pytestmark = pytest.mark.integration
@@ -235,3 +236,96 @@ def test_two_real_players_on_same_output(tmp_path, monkeypatch):
         assert not capture._thread or not capture._thread.is_alive()
         assert all(p.is_playing() for p in players)
         _check_panel(first, second, monkeypatch)
+
+
+def _recorders():
+    """Процессы записи, запущенные этим тестом."""
+    found = []
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/stat") as f:
+                    name, rest = f.read().rsplit(")", 1)
+            except OSError:
+                continue
+            if int(rest.split()[1]) == os.getpid() and name.split("(", 1)[1] in {"pw-cat", "parec", "pacat"}:
+                found.append(int(entry))
+    return found
+
+
+def test_sound_lab_and_franky_share_one_recorder(tmp_path):
+    """Уровни настоящего mpv в dBFS, один процесс записи, смена громкости, трека и PID."""
+    route = os.getenv("FRANKY_TEST_AUDIO")
+    if not route:
+        pytest.skip("private audio server required (tools/check_franky_audio.sh)")
+    from neurowave.franky.levels import merge_bands
+    from neurowave.franky.meter import Meter
+
+    ao = "pipewire" if route == "pipewire" else "pulse"
+    with ExitStack() as stack:
+        players = []
+        for i, hz in enumerate((1000, 3000)):
+            mpv = MpvBackend(socket_path=tmp_path / f"{i}.sock", extra_args=["--no-config", f"--ao={ao}"])
+            stack.callback(mpv.shutdown)
+            mpv.set_volume(100)
+            mpv.load(_tone(tmp_path / f"{i}.wav", hz))
+            players.append(mpv)
+        _wait(lambda: all(p.position_ms() > 200 for p in players))
+        own, foreign = players
+        hub = CaptureHub()
+        stack.callback(hub.join)
+        stack.callback(hub.close)
+        franky, lab = Capture(hub=hub), Capture(hub=hub, analyzer=Meter)
+        last = {}
+
+        def settled(level):
+            """Оба потребителя живы, RMS дошёл до ожидаемого уровня."""
+
+            def check():
+                for sub in (franky, lab):
+                    for frame in sub.drain():
+                        last[sub] = frame
+                return len(last) == 2 and abs(last[lab].rms[0] - level) < 0.1 and lab.status == franky.status == LIVE
+
+            last.clear()
+            _wait(check)
+            frame = last[lab]
+            assert frame.rms[1] == pytest.approx(level, abs=0.1)
+            assert frame.peak == pytest.approx((level + 3.01,) * 2, abs=0.1)
+            # Второй mpv играет одновременно на том же выходе, но в измерение не попадает.
+            loud = [i for i, v in enumerate(merge_bands(frame.bands, 32)) if v > level - 60]
+            assert loud and max(loud) - min(loud) <= 3
+            assert len(_recorders()) == 1
+
+        full = -9.24  # RMS синуса с амплитудой 16000 из 32768
+        for sub in (franky, lab):
+            sub.select(1, own.audio_process_id)
+        settled(full)
+        # Точка измерения стоит после громкости плеера: у mpv она кубическая.
+        own.set_volume(50)
+        settled(full + 60 * math.log10(0.5))
+        own.set_volume(100)
+        # Новый трек того же процесса: поток доказывается заново.
+        own.load(_tone(tmp_path / "next.wav", 1000))
+        for sub in (franky, lab):
+            sub.select(2, own.audio_process_id)
+        settled(full)
+        assert last[lab].generation == last[franky].generation == 2
+        # mpv умер: кадров нет, чужой поток вместо него не берётся.
+        old = own.audio_process_id
+        own.shutdown()
+        _wait(lambda: lab.status != LIVE and franky.status != LIVE)
+        time.sleep(0.5)
+        assert lab.drain() == franky.drain() == () and not _recorders()
+        own.load(_tone(tmp_path / "again.wav", 1000))
+        _wait(lambda: own.audio_process_id not in (None, old))
+        own.set_volume(100)
+        for sub in (franky, lab):
+            sub.select(3, own.audio_process_id)
+        settled(full)
+        print(f"{route}: RMS {last[lab].rms[0]:.2f} dBFS, ожидалось {full}, процессов записи 1")
+        assert foreign.is_playing()
+        franky.select(3, None)
+        lab.select(3, None)
+        hub.join()
+        assert hub._thread is None and not _recorders()

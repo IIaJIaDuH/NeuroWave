@@ -6,7 +6,7 @@ import pytest
 from yandex_music.exceptions import NetworkError as YMNetworkError
 from yandex_music.exceptions import UnauthorizedError as YMUnauthorizedError
 
-from neurowave.errors import AuthError, NetworkError, SubscriptionRequired, TrackUnavailable
+from neurowave.errors import ApiError, AuthError, NetworkError, SubscriptionRequired, TrackUnavailable
 from neurowave.yandex import YandexMusicAdapter
 
 
@@ -53,8 +53,8 @@ class FakeClient:
     def search(self, text, type_="all"):
         return SimpleNamespace(
             tracks=SimpleNamespace(results=[self.track]),
-            artists=SimpleNamespace(results=[SimpleNamespace(id=1, name="Artist")]),
-            albums=SimpleNamespace(results=[SimpleNamespace(id=2, title="Album", year=2020)]),
+            artists=SimpleNamespace(results=[SimpleNamespace(id=1, name="Artist", cover=SimpleNamespace(uri="avatars.yandex.net/a/%%"))]),
+            albums=SimpleNamespace(results=[SimpleNamespace(id=2, title="Album", year=2020, cover_uri="//avatars.yandex.net/b/%%")]),
             playlists=SimpleNamespace(
                 results=[
                     SimpleNamespace(owner=SimpleNamespace(uid=3), kind=4, title="Playlist")
@@ -117,6 +117,8 @@ def test_search_mapping(adapter):
     assert track.artists == ("Artist",)
     assert track.album == "Album"
     assert results.artists[0].name == "Artist"
+    assert results.artists[0].cover_url == "https://avatars.yandex.net/a/%%"
+    assert results.albums[0].cover_url == "https://avatars.yandex.net/b/%%"
     assert results.playlists[0].id == "3:4"
 
 
@@ -283,3 +285,52 @@ def test_stream_prefers_full_track_over_preview(client):
     client.tracks_download_info = lambda track_id, get_direct_links=False: [preview, full]  # type: ignore
     adapter = YandexMusicAdapter(client=client)
     assert adapter.stream_url("5").url == "https://cdn/full"
+
+
+@pytest.mark.parametrize("values,expected",[
+    ((50,50,50,50),("all","default")),
+    ((25,100,95,30),("active","discover")),
+    ((90,50,25,80),("fun","favorite")),
+    ((20,50,45,45),("sad","default")),
+    ((50,10,70,70),("calm","default")),
+])
+def test_wave_controls_leave_language_unchanged(adapter,client,values,expected):
+    calls=[]
+    def tune(station,mood,diversity,language):
+        calls.append((mood,diversity,language))
+        return True
+    client.rotor_station_settings2=tune
+    assert adapter.tune_wave(*values)
+    assert calls==[(*expected,"")]
+
+
+def test_dislike_uses_the_documented_track_mark(adapter, client):
+    calls = []
+    client.users_dislikes_tracks_add = lambda ids: calls.append(ids) or True
+    assert adapter.dislike("5") is True
+    assert calls == [["5"]]
+    assert not client.feedback_calls
+
+
+@pytest.mark.parametrize("values,expected", [
+    ((None, None, 90, None), ("sad", "discover")),
+    ((None, 90, None, None), ("active", "popular")),
+])
+def test_wave_tuning_keeps_the_untouched_setting_of_the_account(adapter, client, values, expected):
+    from types import SimpleNamespace
+
+    calls = []
+    current = SimpleNamespace(settings2=SimpleNamespace(mood_energy="sad", diversity="popular"))
+    client.rotor_station_info = lambda station: [current]
+    client.rotor_station_settings2 = lambda station, mood, diversity, language: calls.append((mood, diversity)) or True
+    assert adapter.tune_wave(*values)
+    assert calls == [expected]
+
+
+def test_wave_tuning_does_not_guess_unread_settings(adapter, client):
+    calls = []
+    client.rotor_station_info = lambda station: []
+    client.rotor_station_settings2 = lambda *a, **k: calls.append(a) or True
+    with pytest.raises(ApiError):
+        adapter.tune_wave(None, None, 90, None)
+    assert not calls

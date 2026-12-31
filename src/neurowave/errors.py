@@ -11,6 +11,9 @@ from __future__ import annotations
 class NeuroWaveError(Exception):
     """Базовый класс ожидаемых ошибок приложения."""
 
+    #: Вид ошибки для интерфейса: по нему окно выбирает действие, не читая текст.
+    kind = "other"
+
 
 class ConfigError(NeuroWaveError):
     """Некорректная или отсутствующая конфигурация."""
@@ -18,6 +21,8 @@ class ConfigError(NeuroWaveError):
 
 class AuthError(NeuroWaveError):
     """Требуется вход или сохранённый токен недействителен."""
+
+    kind = "auth"
 
 
 class SubscriptionRequired(NeuroWaveError):
@@ -31,17 +36,25 @@ class CapabilityMissing(NeuroWaveError):
 class ApiError(NeuroWaveError):
     """Сервис вернул ошибку, которую нельзя исправить локально."""
 
+    kind = "service"
+
 
 class NetworkError(NeuroWaveError):
     """Сеть недоступна или запрос не удался после повторов."""
+
+    kind = "network"
 
 
 class TrackUnavailable(NeuroWaveError):
     """Трек отсутствует в каталоге или недоступен аккаунту."""
 
+    kind = "unavailable"
+
 
 class PlayerError(NeuroWaveError):
     """Некорректная команда плеера в текущем состоянии."""
+
+    kind = "player"
 
 
 class InvalidTransition(PlayerError):
@@ -50,3 +63,8 @@ class InvalidTransition(PlayerError):
 
 class CacheError(NeuroWaveError):
     """Ошибка дискового кеша."""
+
+
+def error_kind(error: BaseException | None) -> str:
+    """Вид ошибки по типу исключения; чужие исключения — ``other``."""
+    return error.kind if isinstance(error, NeuroWaveError) else "other"

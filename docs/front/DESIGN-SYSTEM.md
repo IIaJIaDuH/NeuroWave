@@ -1,4 +1,6 @@
 # Design system — Deep Space (proposal)
+> 31.12.2026 окно собрано по макетам владельца. Действующие цвета: `ui/theme/tokens.py`, материалы: `ui/components/skin.py`. Таблица ниже сохранена как история.
+
 Основой является [BRAND-BOOK](../brand/BRAND-BOOK.md).
 | Token | HEX | Purpose |
 |---|---|---|

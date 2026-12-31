@@ -762,30 +762,30 @@ def test_nowplaying_shows_track_with_u01_and_d06(make) -> None:
     _show(window, 900, 600)
     window._refresh()
     _process()
-    assert "…" in page.title.text() and page.title.toolTip() == long_title
+    assert "…" in page.big_title.text() and page.big_title.toolTip() == long_title
     assert page.progress.time_label.text() == "0:07 / --:--"
     assert page.progress.seek.isEnabled() is False
     assert window.minimumSizeHint().width() <= 900 and window.width() == 900
     assert page.play_button.text() == "⏸"
 
 
-def test_nowplaying_mode_switches_are_visible_and_disabled_with_reason(make) -> None:
+def test_nowplaying_mode_switches_are_available(make) -> None:
     page = make().window._nowplaying
     assert set(page.mode_buttons) == {"minimal", "album", "spectrum", "franky"}
     assert page.mode_buttons["minimal"].isChecked() and page.mode_buttons["minimal"].isEnabled()
-    # Album Focus и Franky доступны. Spectrum пока отключён.
+    # Все режимы доступны.
     assert page.mode_buttons["album"].isEnabled()
     assert "обложк" in page.mode_buttons["album"].toolTip()
-    assert not page.mode_buttons["spectrum"].isEnabled()
-    assert "появ" in page.mode_buttons["spectrum"].toolTip().lower()
-    assert "UI-07" in page.mode_buttons["spectrum"].toolTip()
+    assert page.mode_buttons["spectrum"].isEnabled()
+    page.mode_buttons["spectrum"].click()
+    assert not page.scope.isHidden() and page.stage.isHidden()
     assert page.mode_buttons["franky"].isEnabled()
     assert "Franky 2.0" in page.mode_buttons["franky"].toolTip()
     assert page.mode_note.text()
 
 
 def test_nowplaying_mode_pref_unknown_falls_back_to_minimal(make) -> None:
-    page = make(prefs=UiPreferences(nowplaying_mode="spectrum")).window._nowplaying
+    page = make(prefs=UiPreferences(nowplaying_mode="unknown")).window._nowplaying
     assert page.mode_buttons["minimal"].isChecked()
     assert not page.mode_buttons["spectrum"].isChecked()
 
@@ -1059,7 +1059,7 @@ def test_franky_small_window_and_global_motion_preference(make) -> None:
     assert not panel.audio.isEnabled() and not panel.auto.isEnabled()
     assert not settings.franky_reduced
     assert panel.portrait.height() > 0
-    assert panel.portrait.geometry().bottom() < panel._options_row.geometry().top()
+    assert panel.frame.geometry().right() < panel._options_row.geometry().left()
     rig.player.settings.reduced_motion = False
     panel.advance()
     assert not panel.engine.reduced and panel.reduce.isEnabled() and not panel.reduce.isChecked()
@@ -1111,9 +1111,9 @@ def test_franky_checkbox_draws_checkmark_and_disabled_state(make) -> None:
     check.setChecked(True)
     _process()
     checked = check.grab().toImage()
-    # The indicator has both a lime surface and a dark checkmark inside it.
+    # Включённая клавиша светится лаймом внутри тёмного гнезда.
     scale = checked.devicePixelRatio()
-    colors = [checked.pixelColor(int(x * scale), int(y * scale)) for x in range(3, 13) for y in range(3, 13)]
+    colors = [checked.pixelColor(int(x * scale), int(y * scale)) for x in range(0, check.width(), 3) for y in range(0, check.height(), 3)]
     assert any(c.green() > 220 and c.red() > 140 and c.blue() < 130 for c in colors)
     assert any(c.red() < 80 and c.green() < 100 and c.blue() < 80 for c in colors)
     # Disabled — только через настоящий путь панели: «Меньше движения»
@@ -1162,5 +1162,5 @@ def test_nowplaying_suppresses_duplicate_playing_status_only(make) -> None:
     assert page.status.full_text() == "Играет · ошибка"
     assert "F11" in page.mode_note.text() and "UI-07" not in page.mode_note.text()
     spectrum = page.mode_buttons["spectrum"]
-    assert not spectrum.isEnabled() and "скоро" in spectrum.text().lower()
-    assert "UI-07" in spectrum.toolTip()
+    assert spectrum.isEnabled() and "скоро" not in spectrum.text().lower()
+    assert "UI-07" not in spectrum.toolTip()

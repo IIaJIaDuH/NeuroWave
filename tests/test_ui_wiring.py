@@ -97,11 +97,11 @@ def test_cmd_app_passes_catalog_gateway(monkeypatch) -> None:
     from neurowave.cli_commands import playback
 
     captured: dict[str, object] = {}
-    player = SimpleNamespace(stop=lambda: None, close=lambda: None)
+    player = SimpleNamespace(open_session=lambda: None, close=lambda: None)
     monkeypatch.setattr(playback, "_build_player", lambda args, ctx: player)
     monkeypatch.setattr(app_module, "is_available", lambda: (True, ""))
 
-    def fake_run(p, catalog=None, save_settings=None):
+    def fake_run(p, catalog=None, save_settings=None, mpris=False):
         captured["player"] = p
         captured["catalog"] = catalog
         captured["save_settings"] = save_settings
@@ -115,3 +115,33 @@ def test_cmd_app_passes_catalog_gateway(monkeypatch) -> None:
     assert isinstance(catalog, CatalogGateway)
     assert catalog._adapter is ctx.adapter
     assert catalog._store is None
+
+
+def test_window_shows_restored_track_without_playing(qapp, tmp_path, monkeypatch) -> None:
+    from neurowave.storage.db import Database
+    from neurowave.ui.app import _build_window
+
+    monkeypatch.setenv("NEUROWAVE_HOME", str(tmp_path))
+    db = Database(tmp_path / "state.db")
+    first = PlayerService(adapter=FakeAdapter(), backend=NullBackend(), store=db, prefetch=False)
+    first.open_session()
+    first.play_tracks(FakeAdapter().tracks, 1)
+    first.seek(42_000)
+    first.close()
+
+    backend = NullBackend()
+    player = PlayerService(adapter=FakeAdapter(), backend=backend, store=db, prefetch=False)
+    player.open_session()
+    model = PlayerViewModel(player, dispatcher=CommandDispatcher())
+    window = _build_window(model)
+    try:
+        window._refresh()
+        snap = model.snapshot()
+        assert (snap.title, snap.status, snap.is_playing) == ("Song 2", "stopped", False)
+        assert window._player_bar.progress.time_label.text() == "0:42 / 3:00"
+        assert not [call for call in backend.calls if call[0] in ("load", "play")]
+    finally:
+        window.close()
+        model.close()
+        player.close()
+        db.close()

@@ -11,8 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPaintEvent, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPaintEvent, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -46,13 +46,34 @@ class ConsoleSlider(QSlider):
     def __init__(self, *, volume: bool = False) -> None:
         super().__init__(Qt.Orientation.Horizontal)
         self._volume = volume
+        self.length=0
+        self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(20)
         self.setStyleSheet("""
             QSlider { background: transparent; }
             QSlider::groove:horizontal { height: 12px; background: transparent; }
-            QSlider::handle:horizontal { width: 10px; margin: -3px 0; background: transparent; }
+            QSlider::handle:horizontal { width: 14px; margin: -3px 0; background: transparent; }
         """)
+
+    def keyPressEvent(self,event):
+        before=self.value()
+        super().keyPressEvent(event)
+        if self.value()!=before and self.length:
+            self.sliderReleased.emit()
+
+    def wheelEvent(self,event):
+        before=self.value()
+        super().wheelEvent(event)
+        if self.value()!=before and self.length:
+            self.sliderReleased.emit()
+
+    def mouseMoveEvent(self,event):
+        super().mouseMoveEvent(event)
+        if self.length and self.isEnabled():
+            from PySide6.QtWidgets import QToolTip
+            pos=max(0.,min(1.,(event.position().x()-5)/max(1,self.width()-10)))
+            QToolTip.showText(event.globalPosition().toPoint(), mmss(round(pos*self.length)),self)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         option = QStyleOptionSlider()
@@ -74,37 +95,41 @@ class ConsoleSlider(QSlider):
                 for x in range(lo, hi, 6):
                     lit = (x < marker) != option.upsideDown
                     p.fillRect(x, 6, min(4, hi - x), 9, ink if lit else dim)
-            else:
-                p.fillRect(lo, 12, hi - lo, 3, dim)
-                if self.isEnabled():
-                    start, stop = (marker, hi) if option.upsideDown else (lo, marker)
-                    p.fillRect(start, 12, stop - start, 3, ink)
-                divisions = max(10, (hi - lo) // 75 * 10)
-                for i in range(divisions + 1):
-                    x = lo + round((hi - lo) * i / divisions)
-                    height = 7 if i % 10 == 0 else 4 if i % 5 == 0 else 2
-                    p.fillRect(x, 9 - height, 1, height, dim)
+                return
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            y = 10.0
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#050505"))
+            p.drawRoundedRect(QRectF(lo - 2, y - 4, hi - lo + 4, 8), 3, 3)
+            p.setBrush(QColor("#3b3b35"))
+            p.drawRoundedRect(QRectF(lo, y - 1.5, hi - lo, 3), 1.5, 1.5)
+            divisions = max(12, (hi - lo) // 12)
+            for i in range(divisions + 1):
+                x = lo + round((hi - lo) * i / divisions)
+                p.fillRect(QRectF(x, y - 5, 1, 2.5), QColor("#5b594f"))
+                if i % 4 == 0:
+                    p.fillRect(QRectF(x, y + 5, 1, 4), QColor("#7a776b"))
             if self.isEnabled():
-                pick = QColor(colors.ivory if not self.isSliderDown() else colors.mint)
-                p.fillRect(marker - 3, 2, 6, 16, QColor(colors.midnight))
-                p.fillRect(marker - 1, 2, 3, 16, pick)
-                p.fillRect(marker - 3, 1, 7, 3, pick)
+                start, stop = (marker, hi) if option.upsideDown else (lo, marker)
+                p.setBrush(QColor(196, 247, 53, 42))
+                p.drawRoundedRect(QRectF(start - 1, y - 6, stop - start + 2, 12), 5, 5)
+                p.setBrush(ink)
+                p.drawRoundedRect(QRectF(start, y - 2, stop - start, 4), 2, 2)
+                spot = QPointF(marker + 0.5, y)
+                grow = 1.0 if self.underMouse() or self.isSliderDown() else 0.0
+                p.setBrush(QColor(196, 247, 53, 60))
+                p.drawEllipse(spot, 9 + grow, 9 + grow)
+                p.setBrush(QColor(colors.mint))
+                p.drawEllipse(spot, 7 + grow, 7 + grow)
+                p.setBrush(QColor("#20230f"))
+                p.drawEllipse(spot, 5 + grow, 5 + grow)
+                p.setBrush(QColor("#d9d8c8"))
+                p.drawEllipse(spot, 3.4 + grow, 3.4 + grow)
             if self.hasFocus():
                 p.setPen(QColor(colors.ivory))
                 p.drawRect(self.rect().adjusted(0, 0, -1, -1))
         finally:
             p.end()
-
-
-def _deck_face(rect: QRectF, cut: float) -> QPainterPath:
-    path = QPainterPath()
-    path.moveTo(rect.left(), rect.top())
-    path.lineTo(rect.right() - cut, rect.top())
-    path.lineTo(rect.right(), rect.top() + cut)
-    path.lineTo(rect.right(), rect.bottom())
-    path.lineTo(rect.left(), rect.bottom())
-    path.closeSubpath()
-    return path
 
 
 def track_subtitle(snap: UiState) -> str:
@@ -121,10 +146,10 @@ class IconButton(QPushButton):
         self._key = symbol in {"play", "previous", "next", "stop", "mini"}
         self._primary = primary
         self._color = colors.midnight if primary else colors.ivory if self._key else colors.muted
-        self._icon_size = 22 if primary else 19
+        self._icon_size = 22 if primary else 23 if symbol in {"previous", "next"} else 19
         self.setObjectName("PrimaryButton" if primary else "IconButton")
         # Wide transport keys recall the stop/play/skip bank of a physical deck.
-        width = round(size * 1.85) if primary else round(size * 1.32) if symbol in {"previous", "next"} else size
+        width = round(size * 1.16) if primary else round(size * 1.2) if symbol in {"previous", "next"} else size
         self.setFixedSize(width, size)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(name)
@@ -170,29 +195,38 @@ class IconButton(QPushButton):
             enabled = self.isEnabled()
             pressed, primary = self.isDown() and enabled, self._primary
             box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            cut = 8.0 if primary else 3.0
-            p.fillPath(_deck_face(box, cut), QColor("#080A09"))
-            key = box.adjusted(1, 3 if pressed else 1, -1, -2 if pressed else -4)
-            face = _deck_face(key, cut)
-            top = QColor(colors.mint if primary else "#3D4343")
-            if not enabled:
-                top = QColor(colors.hover)
-            elif self.underMouse():
-                top = top.lighter(116)
-            if pressed:
-                top = top.darker(119)
-            gradient = QLinearGradient(0, key.top(), 0, key.bottom())
-            gradient.setColorAt(0, top)
-            gradient.setColorAt(1, top.darker(110 if primary else 132))
-            p.fillPath(face, gradient)
-            edge = "#9BC647" if primary else "#4C5351"
-            highlight = "#E6FFAC" if primary else "#666B69"
-            p.setPen(QPen(QColor(edge if enabled else colors.border), 1))
-            p.drawPath(face)
-            p.fillRect(QRectF(key.left(), key.top(), key.width() - cut, 1), QColor(highlight if enabled else colors.border))
-            if self.hasFocus():
-                p.setPen(QPen(QColor(colors.ivory if primary else colors.mint), 1.7))
-                p.drawPath(face)
+            if primary:
+                p.translate(box.center())
+                r = box.height() / 2
+                color = QColor(colors.mint if enabled else colors.steel)
+                p.setPen(Qt.PenStyle.NoPen)
+                if enabled:
+                    halo = QRadialGradient(0, 0, r)
+                    for at, alpha in ((0.72, 110), (0.86, 60), (1, 0)):
+                        halo.setColorAt(at, QColor(196, 247, 53, alpha))
+                    p.setBrush(halo)
+                    p.drawEllipse(QPointF(), r, r)
+                p.setBrush(QColor("#0a0c05"))
+                p.drawEllipse(QPointF(), r - 3, r - 3)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(colors.ivory) if self.hasFocus() else color, 1.7))
+                p.drawEllipse(QPointF(), r - 3.6, r - 3.6)
+                inner = r - (9.2 if pressed else 7.6)
+                shine = QRadialGradient(0, -inner * 0.45, inner * 1.6)
+                shine.setColorAt(0, color.lighter(126 if self.underMouse() else 114))
+                shine.setColorAt(0.6, color.lighter(108 if self.underMouse() else 98))
+                shine.setColorAt(1, color.darker(126))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(shine)
+                p.drawEllipse(QPointF(), inner, inner)
+                radius = round(inner * 0.52)
+                self.icon().paint(p, -radius, -radius, 2 * radius, 2 * radius)
+                return
+            if enabled and (self.underMouse() or pressed or self.hasFocus()):
+                p.setPen(QPen(QColor(colors.mint if self.hasFocus() else "#5d701c"), 1.2))
+                p.setBrush(QColor("#1b200c"))
+                p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 7, 7)
+            key = box.translated(0, 1 if pressed else 0)
             size = self._icon_size
             x, y = key.center().x() - size / 2, key.center().y() - size / 2
             mode = QIcon.Mode.Normal if enabled else QIcon.Mode.Disabled
@@ -209,7 +243,7 @@ class ProgressControl(QWidget):
     ползунка; значение влияет только на точность, но не на логику.
     """
 
-    def __init__(self, vm: PlayerViewModel, guarded: Guarded, resolution: int = 1000) -> None:
+    def __init__(self, vm: PlayerViewModel, guarded: Guarded, resolution: int = 1000, *, split: bool = False) -> None:
         super().__init__()
         self.setObjectName("Transparent")
         self._vm = vm
@@ -225,11 +259,26 @@ class ProgressControl(QWidget):
         self.seek.setAccessibleName("Перемотка")
         self.time_label = QLabel("0:00 / 0:00")
         self.time_label.setObjectName("Muted")
-        self.time_label.setStyleSheet(f"font: bold 12px 'DejaVu Sans Mono'; color: {colors.ivory};")
+        self.time_label.setStyleSheet(f"font-size: 14px; color: {colors.ivory};")
         self.time_label.setMinimumWidth(85)
+        # Пульт: позиция слева, длительность справа, как на магнитофоне.
+        self.passed = QLabel("0:00")
+        self.passed.setStyleSheet(f"font-size: 15px; color: {colors.mint};")
+        self.length = QLabel("0:00")
+        self.length.setStyleSheet(f"font-size: 15px; color: {colors.muted};")
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.seek, 1)
-        row.addWidget(self.time_label)
+        if split:
+            for label in (self.passed, self.length):
+                label.setMinimumWidth(38)
+                label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.time_label.setParent(self)
+            self.time_label.hide()  # полная строка остаётся для подсказки и чтецов
+            row.addWidget(self.passed)
+            row.addWidget(self.seek, 1)
+            row.addWidget(self.length)
+        else:
+            row.addWidget(self.seek, 1)
+            row.addWidget(self.time_label)
         self.seek.sliderPressed.connect(self._pressed)
         self.seek.sliderReleased.connect(self._released)
 
@@ -249,8 +298,11 @@ class ProgressControl(QWidget):
         seekable = snap.duration_known and snap.duration_ms > 0
         self._seekable = seekable
         self._length = snap.duration_ms if seekable else 0
+        self.seek.length=self._length
         duration_text = mmss(snap.duration_ms if snap.duration_known else None)
         self.time_label.setText(f"{mmss(snap.position_ms)} / {duration_text}")
+        self.passed.setText(mmss(snap.position_ms))
+        self.length.setText(duration_text)
         self.seek.setEnabled(seekable)
         if not self._dragging:
             self.seek.blockSignals(True)
@@ -292,6 +344,7 @@ class LikeButton(IconButton):
     def __init__(self, likes: LikeController | None, size: int = 32) -> None:
         super().__init__("heart", LIKE_TITLE, size, glyph="♡")
         self._likes = likes
+        self._presentation: LikePresentation | None = None
         self._track: Track | None = None
         self.clicked.connect(self._on_click)
         self.refresh_like()
@@ -312,6 +365,9 @@ class LikeButton(IconButton):
 
     def refresh_like(self) -> None:
         view = like_presentation(self._likes, self._track)
+        if self._presentation == view:
+            return
+        self._presentation = view
         self.setText(view.glyph)
         self.set_symbol("heart-fill" if view.glyph == "♥" else "heart", colors.mint if view.glyph == "♥" else None)
         self.setAccessibleName(view.name)

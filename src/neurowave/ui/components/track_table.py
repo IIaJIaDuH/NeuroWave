@@ -27,6 +27,7 @@ from ..data.like_controller import LIKE_TITLE, UNLIKE_TITLE, LikeController
 from ..data.likes import LikeStatus, LikeView
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel
+from . import skin
 from .cover import COVER_SIZE_SMALL, CoverService, placeholder_pixmap, render_cover
 from .icons import icon
 
@@ -40,14 +41,14 @@ NO_SOURCE = "—"
 HEART = "♥"
 RETRY_PREFIX = "Повторить: "
 LIKE_HINT = "Лайки недоступны в этом режиме"
-PLAYLIST_HINT = "Добавление в плейлист появится в UI-02c"
+PLAYLIST_HINT = "Добавление в плейлист пока недоступно"
 ARTIST_HINT = "Страница исполнителя появится позже"
 ALBUM_HINT = "Страница альбома появится позже"
 UNAVAILABLE_HINT = "Трек недоступен у сервиса"
 SORT_ROLE = Qt.ItemDataRole.UserRole
 COVER_SIDE = 40
 COVER_RADIUS = 2
-_ACTIVE_ROW = "#202720"
+_ACTIVE_ROW = "#1c230b"
 COVER_DEBOUNCE_MS = 40  # при быстрой прокрутке запросы идут не на каждый кадр
 ICON_CACHE_LIMIT = 600
 TRACK_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -93,6 +94,10 @@ class TrackTableModel(QAbstractTableModel):
         self._cover_rows: dict[str, tuple[int, int]] = {}  # адрес → (первая, последняя) строка
         self.current_key: str | None = None
         self.playing = False
+
+    def is_liked(self, track: Track) -> bool | None:
+        """Подтверждённый лайк для карточек; None, если лайков у таблицы нет."""
+        return bool(self._likes.view(track).liked) if self._likes is not None else None
 
     def set_covers(self, covers: CoverService | None) -> None:
         """Подключить сервис обложек: ячейки названия получают заглушку, затем картинку."""
@@ -276,7 +281,7 @@ class _FilterProxy(QSortFilterProxyModel):
         if not isinstance(model, TrackTableModel):
             return True
         track = model.tracks()[source_row]
-        haystack = " ".join((track.title, " ".join(track.artists), track.album or "")).casefold()
+        haystack = " ".join((track.title, " ".join(track.artists), track.album or "", track.genre or "")).casefold()
         return self._needle in haystack
 
 
@@ -297,7 +302,7 @@ class _TrackHeader(QHeaderView):
             painter.setClipRect(rect)
             painter.fillRect(rect, QColor(DEEP_SPACE.midnight))
             painter.fillRect(rect.left(), rect.bottom(), rect.width(), 1, QColor(DEEP_SPACE.border))
-            font = QFont("DejaVu Sans")
+            font = skin.face(12)
             font.setPixelSize(10)
             font.setBold(True)
             font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.4)
@@ -335,8 +340,7 @@ class _RowDelegate(QStyledItemDelegate):
             painter.setClipRect(r)
             font = opt.font
             if col in (COL_NUMBER, COL_DURATION):
-                font = QFont("DejaVu Sans Mono")
-                font.setPixelSize(12 if col == COL_NUMBER else 13)
+                font = skin.face(14)
             painter.setFont(font)
             text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
             selected = bool(opt.state & QStyle.StateFlag.State_Selected)
@@ -379,12 +383,43 @@ class _HeartDelegate(_RowDelegate):
         table = cast("TrackTable", self.parent())
         track = index.data(TRACK_ROLE)
         self._base(painter, option, index)
+        if isinstance(track, Track) and table.negative_feedback is not None:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            view = table._likes.view(track) if table._likes else None
+            half = option.rect.width() // 2
+            for i, glyph in enumerate(("heart-fill" if view and view.liked else "heart", "minus")):
+                r = QRect(option.rect.x() + half * i + 3, option.rect.center().y() - 13, half - 6, 27)
+                active = bool(i == 0 and view and view.liked)
+                painter.setPen(QColor("#dcff7a" if active else "#4b473f"))
+                painter.setBrush(QColor("#a8d11c" if active else "#141513"))
+                painter.drawRoundedRect(r, 5, 5)
+                enabled = table.feedback_enabled if i else view is not None
+                color = "#10140a" if active else DEEP_SPACE.ivory if enabled else DEEP_SPACE.disabled
+                if i == 0 and view and view.status is LikeStatus.FAILED:
+                    glyph, color = "alert", DEEP_SPACE.error
+                icon(glyph, color, 16).paint(painter, r, Qt.AlignmentFlag.AlignCenter)
+            painter.restore()
+            return
         if isinstance(track, Track) and table._likes is not None:
             view = table._likes.view(track)
+            if view.status is LikeStatus.FAILED:
+                painter.save()
+                painter.setPen(QColor(DEEP_SPACE.error))
+                painter.drawText(option.rect,Qt.AlignmentFlag.AlignCenter,"⚠")
+                painter.restore()
+                return
             color = DEEP_SPACE.mint if view.liked else "#868D8C"
             icon("heart-fill" if view.liked else "heart", color, 18).paint(
                 painter, option.rect, Qt.AlignmentFlag.AlignCenter
             )
+
+    def helpEvent(self, event, view, option, index):  # noqa: N802
+        if getattr(view, "negative_feedback", None) and event.pos().x() > option.rect.center().x():
+            from PySide6.QtWidgets import QToolTip
+            QToolTip.showText(event.globalPos(), "Не нравится · не рекомендовать и убрать из избранного", view)
+            return True
+        return super().helpEvent(event, view, option, index)
 
     def editorEvent(self, event, model, option, index):  # noqa: N802
         table = cast("TrackTable", self.parent())
@@ -395,6 +430,10 @@ class _HeartDelegate(_RowDelegate):
         if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
             if self._double_click:
                 self._double_click = False
+                return True
+            if table.negative_feedback and event.position().x() > option.rect.center().x():
+                if isinstance(track, Track) and table.feedback_enabled:
+                    table.negative_feedback(track)
                 return True
             if isinstance(track, Track) and table._likes is not None and table._likes.can_like(track)[0]:
                 table._likes.toggle(track)
@@ -425,18 +464,20 @@ class _TrackTitleDelegate(_RowDelegate):
         width = max(0, rect.right() - x - 8)
         active = table._current_key == track.key
         font = painter.font()
-        font.setPixelSize(14)
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(16)
+        font.setWeight(font.Weight.Normal)
         painter.setFont(font)
         painter.setPen(QColor(DEEP_SPACE.mint if active else DEEP_SPACE.ivory if track.available else DEEP_SPACE.muted))
         title = track.title
-        painter.drawText(QRect(x, rect.top() + 7, width, 21), Qt.AlignmentFlag.AlignVCenter,
+        query=table.property("query")
+        if query and query.casefold() in title.casefold():
+            painter.setPen(QColor(DEEP_SPACE.mint))
+        painter.drawText(QRect(x, rect.center().y() - 19, width, 21), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, width))
-        font.setWeight(font.Weight.Normal)
-        font.setPixelSize(12)
+        font.setPixelSize(13)
         painter.setFont(font)
         painter.setPen(QColor(DEEP_SPACE.muted))
-        painter.drawText(QRect(x, rect.top() + 28, width, 18), Qt.AlignmentFlag.AlignVCenter,
+        painter.drawText(QRect(x, rect.center().y() + 1, width, 18), Qt.AlignmentFlag.AlignVCenter,
                          painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width))
         painter.restore()
 
@@ -457,6 +498,8 @@ class TrackTable(QTableView):
         self._vm = vm
         self._guarded = guarded
         self._likes = likes
+        self.negative_feedback: Callable[[Track], None] | None = None
+        self.feedback_enabled = False
         self._model = TrackTableModel(self, likes, with_status=show_status)
         self._proxy = _FilterProxy(self)
         self._proxy.setSourceModel(self._model)
@@ -472,7 +515,7 @@ class TrackTable(QTableView):
         self.setShowGrid(False)
         self.setWordWrap(False)
         self.verticalHeader().setVisible(False)
-        self.verticalHeader().setDefaultSectionSize(56)
+        self.verticalHeader().setDefaultSectionSize(50)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         header = self.horizontalHeader()
         header.setFixedHeight(27)
@@ -504,7 +547,8 @@ class TrackTable(QTableView):
         if sortable:
             # Исходный порядок сервиса — пока пользователь не выбрал сортировку.
             header.setSortIndicatorShown(True)
-            self.sortByColumn(COL_NUMBER, Qt.SortOrder.AscendingOrder)
+            # -1 сохраняет исходный порядок без сортировки тысяч уже упорядоченных строк.
+            self.sortByColumn(-1, Qt.SortOrder.AscendingOrder)
             header.setToolTip("Правая кнопка мыши: сортировка по исполнителю или источнику")
             header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             header.customContextMenuRequested.connect(self._show_sort_menu)
@@ -528,6 +572,10 @@ class TrackTable(QTableView):
             self.destroyed.connect(likes.on_change(self._model.refresh_likes))
 
     # --- обложки --------------------------------------------------------
+    def is_liked(self, track: Track) -> bool | None:
+        """Подтверждённый лайк для карточек; None, если лайков у таблицы нет."""
+        return bool(self._likes.view(track).liked) if self._likes is not None else None
+
     def _refresh_current(self) -> None:
         player = getattr(self._vm, "player", None)
         current = getattr(player, "current_track", None)
@@ -626,6 +674,9 @@ class TrackTable(QTableView):
         return tuple(tracks[row] for row in rows)
 
     # --- действия -------------------------------------------------------
+    def play_group(self, tracks: Sequence[Track]) -> None:
+        self._guarded("Играть подборку", lambda:self._vm.play_tracks(tracks,0))
+
     def play_row(self, row: int) -> None:
         """«Играть отсюда»: вся видимая таблица становится очередью, старт с ``row``."""
         tracks = self.displayed_tracks()

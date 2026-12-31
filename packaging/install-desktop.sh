@@ -12,8 +12,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-LAUNCHER="$PROJECT_DIR/.venv/bin/neurowave"
-ICON_FILE="$PROJECT_DIR/packaging/neurowave.svg"
+# install.sh передаёт свой запускатель и копию иконки; без переменных всё из проекта.
+LAUNCHER="${NEUROWAVE_LAUNCHER:-$PROJECT_DIR/.venv/bin/neurowave}"
+ICON_FILE="${NEUROWAVE_ICON:-$PROJECT_DIR/packaging/neurowave.svg}"
 
 if [ ! -x "$LAUNCHER" ]; then
   echo "Не найден $LAUNCHER" >&2

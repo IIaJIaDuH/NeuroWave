@@ -23,6 +23,7 @@ class EventName(str, Enum):
     VOLUME_LIMITED = "volume_limited"
     STOPPED = "stopped"
     OUTPUT = "output"
+    OUTPUT_LOST = "output_lost"
     TRACK = "track"
     CACHE_HIT = "cache_hit"
     WAVE_REFILL_FAILED = "wave_refill_failed"
@@ -85,6 +86,13 @@ class OutputChanged(PlayerEvent):
 
 
 @dataclass(frozen=True)
+class OutputLost(PlayerEvent):
+    """Выход пропал, и плеер поставил паузу."""
+
+    name = EventName.OUTPUT_LOST
+
+
+@dataclass(frozen=True)
 class TrackStarted(PlayerEvent):
     name = EventName.TRACK
     track: Track
@@ -114,12 +122,14 @@ class WaveExtended(PlayerEvent):
 class PlaybackError(PlayerEvent):
     name = EventName.ERROR
     error: str
+    kind: str = "other"  # вид по типу исключения, см. errors.error_kind
 
 
 @dataclass(frozen=True)
 class PlaybackFailed(PlayerEvent):
     name = EventName.FAILED
     error: str
+    kind: str = "other"  # вид по типу исключения, см. errors.error_kind
 
 
 @dataclass(frozen=True)
@@ -155,6 +165,7 @@ EVENT_TYPES: dict[EventName, type[PlayerEvent]] = {
         VolumeLimited,
         Stopped,
         OutputChanged,
+        OutputLost,
         TrackStarted,
         CacheHit,
         WaveRefillFailed,

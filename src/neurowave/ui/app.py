@@ -18,6 +18,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from .data.error_notice import DIAGNOSTICS, LOGIN, RETRY, RETRY_WAVE, SOUND_LAB
 from .data.page_state import PageStatus
 from .navigation import HOME, SECTIONS, section
 from .state import UiPreferences, clamp_geometry, load_preferences, save_preferences
@@ -59,9 +60,9 @@ EXTRA_QSS = (
     f"QTableView#TrackTable::item, QListWidget#RefList::item, QListWidget#QueueList::item {{ padding: 6px 8px; }}\n"
     f"QHeaderView::section {{ background-color: {DEEP_SPACE.midnight}; color: {DEEP_SPACE.muted}; border: none; "
     f"border-bottom: 1px solid {DEEP_SPACE.border}; padding: 6px 8px; }}\n"
-    f"QTabWidget::pane {{ border: none; background: {DEEP_SPACE.panel}; }}\n"
-    f"QTabBar::tab {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; padding: 9px 14px; font-size: 13px; font-weight: 600; border: none; border-bottom: 2px solid {DEEP_SPACE.border}; }}\n"
-    f"QTabBar::tab:selected {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; border-bottom: 2px solid {DEEP_SPACE.mint}; }}\n"
+    f"QTabWidget::pane {{ border: none; background: transparent; }}\n"
+    f"QTabBar::tab {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; padding: 7px 18px; font-size: 15px; border: 1px solid #3f3c36; margin-right: 3px; border-radius: 5px; margin-bottom: 7px; }}\n"
+    f"QTabBar::tab:selected {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}\n"
     f"QTabBar::tab:disabled {{ color: {DEEP_SPACE.disabled}; }}\n"
     f"QMenu {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; }}\n"
     f"QMenu::item {{ padding: 6px 20px; }}\n"
@@ -77,8 +78,8 @@ EXTRA_QSS = (
 
 EXTRA_QSS += f"""
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background: #131617; color: {DEEP_SPACE.ivory}; border: 1px solid {DEEP_SPACE.border};
-    border-radius: 3px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
+    background: #0b0c0b; color: {DEEP_SPACE.ivory}; border: 1px solid #45423b;
+    border-radius: 5px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
     selection-color: {DEEP_SPACE.midnight};
 }}
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
@@ -91,32 +92,35 @@ QComboBox QAbstractItemView {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPAC
     selection-color: {DEEP_SPACE.mint}; outline: none; padding: 4px; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #424A49; min-height: 28px; border-radius: 3px; }}
-QScrollBar::handle:vertical:hover {{ background: #8B9390; }}
+QScrollBar::handle:vertical {{ background: #55612a; min-height: 28px; border-radius: 3px; }}
+QScrollBar::handle:vertical:hover {{ background: #a6cc2a; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: #424A49; min-width: 28px; border-radius: 3px; }}
+QScrollBar::handle:horizontal {{ background: #55612a; min-width: 28px; border-radius: 3px; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
 QTabBar::tab:hover {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover}; }}
 QMenu {{ border-radius: 3px; padding: 5px; }}
 QMenu::item {{ border-radius: 2px; }}
-QTableView#TrackTable::item {{ padding: 5px 12px; border-bottom: 1px solid #212526; }}
+QTableView#TrackTable::item {{ padding: 5px 12px; border-bottom: 1px solid #262620; }}
 QTableView#TrackTable::item:hover, QListWidget#QueueList::item:hover, QListWidget#RefList::item:hover {{
-    background-color: #202526;
+    background-color: #191c10;
 }}
 QCheckBox {{ spacing: 7px; color: {DEEP_SPACE.muted}; }}
+QCheckBox#FrankySwitch {{ color: {DEEP_SPACE.ivory}; font-weight: bold; spacing: 10px; }}
+QCheckBox#FrankySwitch:disabled {{ color: {DEEP_SPACE.disabled}; }}
 QCheckBox:hover {{ color: {DEEP_SPACE.ivory}; }}
 QToolTip {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover};
     border: 1px solid {DEEP_SPACE.border}; padding: 6px; }}
 QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.mint}; }}
-QLabel#RackLabel {{ color: #C1C9C5; font-size: 11px; font-weight: 700; letter-spacing: 1.6px; }}
-#NowPlayingMode {{ background: transparent; border: 1px solid transparent; color: {DEEP_SPACE.muted};
-    border-radius: 3px; padding: 6px 12px; }}
-#NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}
-#NowPlayingMode:checked {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.mint};
-    border: 1px solid {DEEP_SPACE.border}; font-weight: 600; }}
+QLabel#RackLabel {{ color: #c9c8bd; font-size: 14px; letter-spacing: 1.6px; }}
+#NowPlayingMode {{ background: transparent; border: 1px solid transparent; color: {DEEP_SPACE.ivory};
+    border-radius: 6px; padding: 5px 12px; font-size: 15px; }}
+#NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.mint}; }}
+#NowPlayingMode:checked, QTabBar::tab:selected {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #cdf53f,stop:1 #a3cc17);
+    color: {DEEP_SPACE.black}; border: 1px solid #e2ff8c; font-weight: 700; }}
+#NowPlayingMode:focus {{ border: 2px solid {DEEP_SPACE.ivory}; }}
 """
 
 #: Подписи событий ядра для строки статуса: служебные имена пользователю не показываем.
@@ -128,6 +132,7 @@ EVENT_LABELS = {
     "volume": "Громкость",
     "volume_limited": "Громкость ограничена",
     "output": "Аудиовыход",
+    "output_lost": "Выход отключён, музыка на паузе",
     "cache_hit": "Из кеша",
     "prefetched": "Следующий трек загружен",
     "wave_extended": "Волна догружена",
@@ -211,14 +216,11 @@ def _build_window(
     from .data.loader import Loader as _Loader
     from .data.shell_policy import close_action
 
-    from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-    from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
+    from PySide6.QtCore import QRectF, Qt, QTimer
+    from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPalette, QPixmapCache, QShortcut
     from PySide6.QtWidgets import (
-        QAbstractButton,
         QApplication,
-        QComboBox,
         QHBoxLayout,
-        QLineEdit,
         QMainWindow,
         QMessageBox,
         QProxyStyle,
@@ -237,7 +239,9 @@ def _build_window(
 
         def pixelMetric(self, metric, option=None, widget=None):
             if metric in (QStyle.PixelMetric.PM_IndicatorWidth, QStyle.PixelMetric.PM_IndicatorHeight):
-                return 16
+                if widget is not None and widget.objectName() == "FrankySwitch":
+                    return 62 if metric == QStyle.PixelMetric.PM_IndicatorWidth else 34
+                return 38 if metric == QStyle.PixelMetric.PM_IndicatorWidth else 20
             return super().pixelMetric(metric, option, widget)
 
         def drawPrimitive(self, element, option, painter, widget=None):
@@ -245,31 +249,36 @@ def _build_window(
                 return super().drawPrimitive(element, option, painter, widget)
             enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
             checked = bool(option.state & QStyle.StateFlag.State_On)
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            rect = QRectF(option.rect).adjusted(0.5, 0.5, -0.5, -0.5)
-            fill = QColor(DEEP_SPACE.mint if checked and enabled else "#424A49" if checked else "#131617")
-            stroke = QColor(DEEP_SPACE.mint if checked and enabled else "#76817D" if enabled else "#424A49")
-            painter.setPen(QPen(stroke, 1))
-            painter.setBrush(fill)
-            painter.drawRoundedRect(rect, 2, 2)
-            if checked:
-                painter.setPen(QPen(QColor(DEEP_SPACE.midnight if enabled else "#ABB0AC"), 1.8,
-                                    Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-                painter.drawLine(QPointF(rect.left() + 3.3, rect.center().y()),
-                                 QPointF(rect.left() + 6.3, rect.bottom() - 3.8))
-                painter.drawLine(QPointF(rect.left() + 6.3, rect.bottom() - 3.8),
-                                 QPointF(rect.right() - 3.0, rect.top() + 4.0))
-            painter.restore()
+            from .components.toggle import draw_toggle
+            draw_toggle(painter, QRectF(option.rect), checked, enabled, bool(option.state & QStyle.StateFlag.State_HasFocus))
 
     app_instance = cast(QApplication | None, QApplication.instance())
     if app_instance is not None and not getattr(app_instance, "_neurowave_studio_style", False):
         app_instance.setStyle(StudioStyle())
+        # Рамку выпадающих списков стили не красят: она берёт цвет из палитры системы.
+        palette = app_instance.palette()
+        for role, color in (
+            (QPalette.ColorRole.Window, DEEP_SPACE.panel),
+            (QPalette.ColorRole.Base, DEEP_SPACE.panel),
+            (QPalette.ColorRole.Button, DEEP_SPACE.panel),
+            (QPalette.ColorRole.WindowText, DEEP_SPACE.ivory),
+            (QPalette.ColorRole.Text, DEEP_SPACE.ivory),
+            (QPalette.ColorRole.ButtonText, DEEP_SPACE.ivory),
+        ):
+            palette.setColor(role, QColor(color))
+        app_instance.setPalette(palette)
         app_instance._neurowave_studio_style = True  # type: ignore[attr-defined]
 
+    from .components.skin import install_fonts
+
+    install_fonts()
+    # Корпуса приборов рисуются один раз и хранятся готовыми: на весь экран нужно больше 10 МБ по умолчанию.
+    QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 32 * 1024))
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
     from .components.cover import CoverService
+    from .components.error_bar import ErrorBar
+    from .components.keyboard import PlayerKeys, allows_space, enter_as_double_click
     from .components.track_table import TrackTable
     from .components.player_bar import PlayerBar
     from .components.sidebar import Sidebar
@@ -377,16 +386,20 @@ def _build_window(
         window.move(prefs.x, prefs.y)
     if prefs.maximized:
         window.setWindowState(window.windowState() | Qt.WindowState.WindowMaximized)
+    window.setWindowIcon(make_icon())
     window.setStyleSheet(build_stylesheet() + EXTRA_QSS)
 
     def refresh() -> None:
         # Снимок читается один раз за кадр и раздаётся компонентам.
         snap = vm.snapshot()
+        window.setProperty("reduced",prefs.franky_reduced or vm.franky_reduced_motion)
         player_bar.update_state(snap)
         nowplaying.update_state(snap)
         topbar.update_state(snap)
+        sidebar.update_state(snap)
         mini = mini_ref["mini"]
         if mini is not None:
+            mini.setProperty("reduced",window.property("reduced"))
             mini.update_state(snap)
         tray = window_tray["tray"]
         if tray is not None:
@@ -396,6 +409,7 @@ def _build_window(
         soundlab.update_state(snap)
         settings_page.update_state(snap)
         events = vm.drain()
+        error_bar.feed(events)
         normal = ""
         cleared = False
         fresh_errors: list[str] = []
@@ -420,7 +434,7 @@ def _build_window(
                 errors["error"] = ""
                 cleared = True
                 continue
-            if event.name == "output":
+            if event.name in ("output", "output_lost"):
                 load_outputs()  # подпись выхода обновится после фоновой загрузки
             track = event.payload.get("track")
             normal = event_label(event.name) + (f" · {track.label}" if track else "")
@@ -474,10 +488,15 @@ def _build_window(
         LikeBook(), catalog, page_loader, confirm_unlike if confirm_unlike is not None else ask_unlike
     )
     topbar = Topbar(lambda: sidebar.select("settings"))
+    from .components.transition import PageTransition
+
     pages = QStackedWidget()
+    transition = PageTransition(pages)
+    from PySide6.QtWidgets import QSizePolicy
+    pages.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Ignored)
     page_index: dict[str, int] = {}
     home = HomePage(vm, guarded, catalog, page_loader, likes=likes)
-    wave = WavePage(vm, guarded, catalog, page_loader)
+    wave = WavePage(vm, guarded, catalog, page_loader,likes=likes)
     for hero in (home.hero, wave.hero):
         hero.attach(vm, prefs)
     playlists = PlaylistsPage(vm, guarded, catalog, page_loader, likes=likes)
@@ -505,6 +524,7 @@ def _build_window(
         external_transport=True,
     )
     soundlab = soundlab_page(vm, confirm=lambda text: ask_confirm(window, text))
+    soundlab.analyzer.attach(prefs)
     # Страницы с данными: им раздаются снимок кадра и результаты загрузчика.
     music: dict[str, MusicPage] = {
         "home": home,
@@ -519,9 +539,13 @@ def _build_window(
     def go(section_id: str) -> None:
         item = section(section_id)
         current["section"] = item.id
+        topbar.show_section(item)
         if item.id == "franky":
             nowplaying.mode_buttons["franky"].setChecked(True)
-        pages.setCurrentIndex(page_index["nowplaying" if item.id == "franky" else item.id])
+        transition.switch(
+            page_index["nowplaying" if item.id == "franky" else item.id],
+            prefs.franky_reduced or vm.franky_reduced_motion,
+        )
         queue_page.active = item.id == "queue"
         if item.id == "settings":
             settings_page.on_show()
@@ -606,7 +630,18 @@ def _build_window(
 
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
-    for mode in ("minimal", "album"):
+    home.navigate = sidebar.select
+    nowplaying.upcoming.open_queue = lambda: sidebar.select("queue")
+    if hasattr(nowplaying.upcoming.signal, "attach"):
+        nowplaying.upcoming.signal.attach(prefs)
+    home.next_card.cover.set_service(covers)
+    home.shelf.set_covers(covers)
+    queue_page.vinyl.set_service(covers)
+    home.current_cover.set_service(covers)
+    library.shelf.set_covers(covers)
+    for refs in (playlists.refs, search.artists, search.albums, search.playlists):
+        covers.ready.connect(lambda _, view=refs: view.viewport().update() if view.isVisible() else None)
+    for mode in ("minimal", "album", "spectrum"):
         nowplaying.mode_buttons[mode].toggled.connect(
             lambda checked: sidebar.select("nowplaying") if checked and current["section"] == "franky" else None
         )
@@ -630,21 +665,39 @@ def _build_window(
 
     search.on_query_changed = open_search_for_query
 
+    def open_settings(section_id: str) -> None:
+        sidebar.select("settings")
+        settings_page.select_section(section_id)
+
+    error_bar = ErrorBar(
+        {
+            RETRY: lambda: guarded("Повторить", vm.retry),
+            RETRY_WAVE: lambda: guarded("Повторить", vm.start_wave),
+            LOGIN: lambda: open_settings("sources"),
+            SOUND_LAB: lambda: sidebar.select("soundlab"),
+            DIAGNOSTICS: lambda: open_settings("diagnostics"),
+        }
+    )
+
     central = QWidget()
-    outer = QVBoxLayout(central)
-    outer.setContentsMargins(0, 0, 0, 0)
-    outer.setSpacing(0)
-    body = QHBoxLayout()
+    # Слева на всю высоту логотип, меню и табличка состояния; справа панель, страница и пульт.
+    body = QHBoxLayout(central)
     body.setContentsMargins(0, 0, 0, 0)
     body.setSpacing(0)
+    outer = QVBoxLayout()
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
     body.addWidget(sidebar)
-    body.addWidget(pages, 1)
+    body.addLayout(outer, 1)
     outer.addWidget(topbar)
-    outer.addLayout(body, 1)
+    outer.addWidget(pages, 1)
+    outer.addWidget(error_bar)
     outer.addWidget(player_bar)
+    topbar.adopt(player_bar.output, player_bar.pure)
     window.setCentralWidget(central)
     for table in window.findChildren(TrackTable):
         table.set_covers(covers)  # обложки только в видимых строках
+    enter_as_double_click(queue_page.list)
 
     def apply_sidebar_width(width: int) -> None:
         if prefs.sidebar_collapsed is not None:
@@ -662,13 +715,15 @@ def _build_window(
             exit_fullscreen()  # иначе в файл попадёт размер полного экрана
         maximized = window.isMaximized()
         geometry = window.normalGeometry() if maximized else window.geometry()
+        # move() при запуске ставит рамку, а geometry() без неё: иначе окно сползает на высоту заголовка.
+        frame = window.frameGeometry().topLeft() - window.geometry().topLeft()
         # replace(): трей, мини-плеер и режим «Сейчас играет» хранятся в тех же prefs.
         state = replace(
             prefs,
             width=geometry.width(),
             height=geometry.height(),
-            x=geometry.x(),
-            y=geometry.y(),
+            x=geometry.x() + frame.x(),
+            y=geometry.y() + frame.y(),
             maximized=maximized,
             section=current["section"],
         )
@@ -680,7 +735,7 @@ def _build_window(
 
     # Явный Tab-порядок: sidebar → страница → player bar → настройки в topbar.
     chain: list[QWidget] = [sidebar.buttons[item.id] for item in SECTIONS]
-    chain += [home.wave_button]
+    chain += [home.wave_button, error_bar.action_button, error_bar.close_button]
     chain += [
         player_bar.like_button,
         player_bar.prev_button,
@@ -690,10 +745,10 @@ def _build_window(
         player_bar.mini_button,
         player_bar.seek,
         player_bar.volume,
-        player_bar.pure,
         player_bar.profile,
-        player_bar.output,
         topbar.search,
+        player_bar.output,
+        player_bar.pure,
         topbar.settings_button,
     ]
     for first, second in zip(chain, chain[1:], strict=False):
@@ -714,17 +769,9 @@ def _build_window(
         )
 
     def toggle_from_keyboard() -> None:
-        # Space работает как play/pause, пока пользователь не вводит текст и
-        # не нажимает кнопку (для кнопки Space означает её нажатие).
-        focus = QApplication.focusWidget()
-        if isinstance(focus, QLineEdit):
-            return
-        if isinstance(focus, QComboBox):
-            return
-        if isinstance(focus, QAbstractButton):
-            focus.click()
-            return
-        guarded("Пауза", vm.toggle)
+        # Правило «когда Space не наш» описано в components/keyboard.py.
+        if allows_space(QApplication.focusWidget()):
+            guarded("Пауза", vm.toggle)
 
     def focus_search() -> None:
         # Ctrl+F открывает «Поиск», включая поле в верхней панели.
@@ -741,6 +788,7 @@ def _build_window(
         fullscreen["maximized"] = window.isMaximized()
         for part in (sidebar, topbar, player_bar):
             part.hide()
+        error_bar.set_suppressed(True)  # в полном экране ошибку показывает его строка статуса
         nowplaying.set_fullscreen(True)
         window.showFullScreen()
         window.setFocus()
@@ -751,6 +799,7 @@ def _build_window(
         fullscreen["on"] = False
         for part in (sidebar, topbar, player_bar):
             part.show()
+        error_bar.set_suppressed(False)
         nowplaying.set_fullscreen(False)
         if fullscreen["maximized"]:
             window.showMaximized()
@@ -781,6 +830,7 @@ def _build_window(
                 covers=covers,
             )
             mini_ref["mini"] = mini
+            keys.watch(mini)
         mini.update_state(vm.snapshot())
         mini.set_error(str(errors["error"]))
         mini.open()
@@ -809,9 +859,9 @@ def _build_window(
             stylesheet=window.styleSheet(),
         )
 
-    space = QShortcut(QKeySequence(Qt.Key.Key_Space), window)
-    space.setContext(Qt.ShortcutContext.WindowShortcut)
-    space.activated.connect(toggle_from_keyboard)
+    # Не QShortcut: фильтр видит клавишу раньше кнопок, таблиц и списков.
+    keys = PlayerKeys(toggle_from_keyboard, window)
+    keys.watch(window)
     find = QShortcut(QKeySequence.StandardKey.Find, window)
     find.setContext(Qt.ShortcutContext.WindowShortcut)
     find.activated.connect(focus_search)
@@ -857,6 +907,7 @@ def _build_window(
     window._nav_buttons = sidebar.buttons  # type: ignore[attr-defined]
     window._topbar = topbar  # type: ignore[attr-defined]
     window._player_bar = player_bar  # type: ignore[attr-defined]
+    window._error_bar = error_bar  # type: ignore[attr-defined]
     window._save_state = save_window_state if persist else (lambda: None)  # type: ignore[attr-defined]
     window._toggle_from_keyboard = toggle_from_keyboard  # type: ignore[attr-defined]
     window._prefs = prefs  # type: ignore[attr-defined]
@@ -866,6 +917,7 @@ def _build_window(
     window._open_mini = open_mini  # type: ignore[attr-defined]
     window._mini_player = lambda: mini_ref["mini"]  # type: ignore[attr-defined]
     window._request_quit = request_quit  # type: ignore[attr-defined]
+    window._restore_main = restore_main  # type: ignore[attr-defined]
     window._enter_fullscreen = enter_fullscreen  # type: ignore[attr-defined]
     window._exit_fullscreen = exit_fullscreen  # type: ignore[attr-defined]
     window._is_fullscreen = lambda: bool(fullscreen["on"])  # type: ignore[attr-defined]
@@ -877,12 +929,14 @@ def run_window(
     catalog: CatalogGateway | None = None,
     save_settings: Callable[[], None] | None = None,
     cover_dir: Path | None = None,
+    mpris: bool = False,
 ) -> int:
     """Показать окно и блокироваться до закрытия.
 
     ``save_settings`` — запись настроек на диск после подтверждённого изменения
     на странице «Настройки» (вызывается в потоке загрузчика). ``cover_dir`` —
     каталог кеша обложек; по умолчанию ``Paths.resolve().cache_dir / "covers"``.
+    ``mpris`` публикует окно для медиа-клавиш и системной панели.
     """
     import signal
     from neurowave.config import Paths
@@ -915,6 +969,11 @@ def run_window(
         cover_dir=cover_dir if cover_dir is not None else Paths.resolve().cache_dir / "covers",
     )
     window.show()
+    stop_mpris: Callable[[], None] | None = None
+    if mpris:
+        from .mpris_window import attach_mpris
+
+        stop_mpris = attach_mpris(player, window)  # не ждёт шину
     # app.quit() (SIGTERM, выход из сессии) не закрывает окна и не шлёт
     # closeEvent: состояние окна сохраняется отдельно.
     app.aboutToQuit.connect(window._save_state)
@@ -945,6 +1004,8 @@ def run_window(
         return app.exec()
     finally:
         heartbeat.stop()
+        if stop_mpris is not None:
+            stop_mpris()
         for signum, handler in previous.items():
             try:
                 signal.signal(signum, handler)

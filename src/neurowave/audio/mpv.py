@@ -325,6 +325,7 @@ class MpvBackend:
         self._state_lock = threading.Lock()
         self._started_entry: int | None = None  # id из события start-file
         self._loading = False  # loadfile отправлен, file-loaded ещё не пришёл
+        self._reply_pending = False  # ответа loadfile с новым id ещё нет
         self._has_file = False  # в mpv есть загруженный файл
         # Поколение загрузки: отложенная перемотка и таймер привязаны к нему,
         # поэтому запоздавший callback не достанет seek уже другого трека.
@@ -509,10 +510,14 @@ class MpvBackend:
                 raise
             # mpv возвращает id загрузки: без него нельзя отличить свой end-file
             # от конца предыдущего трека после ручного next.
+            entry = _entry_id_of(reply)
             with self._state_lock:
-                self._entry_id = _entry_id_of(reply)
-                self._has_file = True
-                entry = self._entry_id
+                # Обычно id уже записал читатель. Если загрузка успела упасть,
+                # её end-file обработан, и возвращать файл «на место» нельзя.
+                if self._reply_pending:
+                    self._reply_pending = False
+                    self._entry_id = entry
+                    self._has_file = True
             self._last_position_ms = max(0, int(start_ms))
             if start_ms > 0:
                 self.seek(start_ms)
@@ -642,6 +647,7 @@ class MpvBackend:
         with self._state_lock:
             self._load_gen += 1
             self._loading = True
+            self._reply_pending = True
             self._started_entry = None
             self._has_file = False
             self._pending_seek = None
@@ -652,6 +658,7 @@ class MpvBackend:
         with self._state_lock:
             self._load_gen += 1
             self._loading = False
+            self._reply_pending = False
             self._started_entry = None
             self._has_file = False
             self._pending_seek = None
@@ -731,8 +738,10 @@ class MpvBackend:
         if not isinstance(incoming, int) or isinstance(incoming, bool):
             return
         with self._state_lock:
-            if not self._loading:
+            if not self._loading or self._reply_pending:
                 return
+            if self._entry_id is not None and incoming != self._entry_id:
+                return  # запоздавшее начало прошлой загрузки
             self._started_entry = incoming
 
     def _handle_file_loaded(self, _message: dict[str, Any]) -> None:
@@ -753,8 +762,10 @@ class MpvBackend:
         reason = str(message.get("reason", "eof"))
         if not self._is_current_entry(message):
             return  # конец предыдущего файла: очередь двигать нельзя
-        # Файла больше нет: отложенная перемотка относилась к ушедшему треку.
         with self._state_lock:
+            if self._reply_pending:
+                return  # новая загрузка уже отправлена: кончился прошлый трек
+            # Файла больше нет: отложенная перемотка относилась к ушедшему треку.
             self._loading = False
             self._started_entry = None
             self._has_file = False
@@ -974,6 +985,15 @@ class MpvBackend:
         pending = self._pending.get(request_id)
         if pending is None:
             return
+        entry = _entry_id_of(message)
+        if entry is not None:
+            # Ответ loadfile. Id нужен до следующего события: сразу за ответом
+            # приходит end-file прошлого трека, и без id он сошёл бы за конец нового.
+            with self._state_lock:
+                if self._reply_pending:
+                    self._reply_pending = False
+                    self._entry_id = entry
+                    self._has_file = True
         event, box = pending
         box["reply"] = message
         event.set()

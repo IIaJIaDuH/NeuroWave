@@ -151,7 +151,7 @@ def test_topbar_search_is_enabled_and_has_no_stage_stub(env) -> None:
     assert "UI-02" not in search.toolTip()
 
 
-def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
+def test_search_fields_stay_in_sync_and_submit_once(env) -> None:
     from PySide6.QtGui import QKeySequence
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLineEdit
@@ -169,14 +169,18 @@ def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
     field = window._topbar.search
     page = window._music_pages["search"]
     assert page.field is field
-    assert not page.widget.findChildren(QLineEdit)
+    assert page.widget.findChildren(QLineEdit)==[page.scan]
     assert field.isClearButtonEnabled()
 
     field.setText("que")
-    field.setText("queen")
+    page.scan.setText("queen")
+    assert field.text()=="queen"
     assert window._nav_buttons["search"].isChecked()
-    assert "Поиск" in _visible_page_text(window)
-    QTest.qWait(400)
+    assert window._topbar.heading.accessibleName() == "Поиск"  # название раздела стоит в верхней панели
+    for _ in range(30):
+        QTest.qWait(40)
+        if any(k == "search" for k, _ in loader.requests):
+            break
     assert [item for item in loader.requests if item[0] == "search"] == [("search", 1)]
 
     window._nav_buttons["home"].click()
@@ -195,7 +199,10 @@ def test_search_uses_only_topbar_field_and_submits_once(env) -> None:
     assert QApplication.focusWidget() is field
 
     field.clear()
-    QTest.qWait(400)
+    for _ in range(30):
+        QTest.qWait(40)
+        if page.area.state.message == IDLE_MESSAGE:
+            break
     assert page.area.state.message == IDLE_MESSAGE
     assert [item for item in loader.requests if item[0] == "search"] == [("search", 1)]
 
@@ -283,6 +290,25 @@ def test_close_saves_state(env, tmp_path) -> None:
     assert (saved.width, saved.height) == (1000, 650)
 
 
+def test_saved_position_is_the_frame_corner(env, tmp_path, monkeypatch) -> None:
+    """Оконный менеджер добавляет заголовок. Без поправки окно сползало вниз при каждом запуске."""
+    build, *_ = env
+    window = build(UiPreferences())
+    _show(window, 1000, 650)
+    inner = window.geometry()
+    monkeypatch.setattr(window, "frameGeometry", lambda: inner.adjusted(-1, -20, 1, 1))
+    window.close()
+    saved = load_preferences(next(tmp_path.rglob("ui-state.json")))
+    assert (saved.x, saved.y) == (inner.x() - 1, inner.y() - 20)
+
+
+def test_missing_output_is_named_in_words(env) -> None:
+    _, _, _, model = env
+    model.set_output_labels([("auto", "Авто"), ("pulse/dac", "DAC")])
+    assert model._output_name("pulse/dac") == "DAC"
+    assert model._output_name("pulse/bt") == "Отключён, звук в системном"
+
+
 def test_close_without_prefs_writes_nothing(env, tmp_path) -> None:
     build, *_ = env
     window = build()
@@ -335,3 +361,21 @@ def test_status_event_labels_cover_all_core_events() -> None:
     assert event_label("нечто") == "нечто"
     # Слово «Ошибка» зарезервировано за ошибками команд (D-05).
     assert not any("Ошибка" in label for label in EVENT_LABELS.values())
+
+
+def test_output_popup_is_dark_and_every_row_is_readable(env, qapp) -> None:
+    build, *_ = env
+    window = build()
+    _show(window, 1280, 800)
+    combo = window._player_bar.output
+    window._player_bar.set_outputs([("auto", "Авто"), ("pulse/dac", "DAC USB"), ("pulse/bt", "Наушники BT")])
+    combo.showPopup()
+    qapp.processEvents()
+    popup = combo.view().window().grab().toImage()
+    top = combo.view().mapTo(combo.view().window(), combo.view().viewport().pos())
+    assert popup.pixelColor(popup.width() // 2, 2).lightness() < 60, "рамка списка не должна быть белой"
+    for row in range(3):
+        rect = combo.view().visualRect(combo.model().index(row, 0)).translated(top)
+        shades = {popup.pixelColor(x, rect.center().y()).lightness() // 16 for x in range(rect.left(), rect.right())}
+        assert len(shades) > 2, f"в строке {row} не видно текста"
+    combo.hidePopup()

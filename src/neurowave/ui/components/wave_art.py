@@ -10,7 +10,6 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
-    QFont,
     QHideEvent,
     QImage,
     QLinearGradient,
@@ -28,13 +27,16 @@ from neurowave.franky.engine import Pose
 
 from ..state import UiPreferences
 from ..viewmodel import PlayerViewModel, UiState
+from . import skin
+from .icons import icon
+from .keys import lit_frame, power_plate
+from .plate import cached, chassis, gradient
 from .wave_motion import WaveSignal
 
 PORTRAIT = Path(__file__).resolve().parents[2] / "franky" / "art" / "Franky_v2.png"
 # All registration marks are in the original artwork's 1254 × 1254 coordinates.
 SIDE = 1254
 JACK = QPointF(250, 553)
-INK = "#101213"
 IVORY = "#f5f1e7"
 SIGNAL = "#c1ff52"
 
@@ -70,16 +72,14 @@ def _image(width: float, height: float, scale: float) -> QImage:
 
 
 def _bust(side: float, scale: float) -> QImage:
+    """Портрет без изменений; ровный фон рисунка прозрачен, за ним видна лаборатория."""
     square = QRectF(0, 0, side, side)
     bust = _image(side, side, scale)
     painter = QPainter(bust)
     painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     painter.drawImage(square, _portrait())
     painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-    mask = QLinearGradient(0, 0, side, 0)
-    for stop, color in [(0.0, "#00000000"), (0.09, "#27000000"), (0.21, "#ed000000"), (0.32, "#ff000000")]:
-        mask.setColorAt(stop, QColor(color))
-    painter.fillRect(square, mask)
+    skin.put(painter, "matte", square)
     painter.end()
     return bust
 
@@ -167,29 +167,69 @@ class _Sleeve:
     """Cache the heavy static layers at the actual DPR. Only vectors move."""
 
     def __init__(self, width: int, height: int, scale: float) -> None:
-        self.side = max(height * 1.05, min(width * 0.48, height * 1.55))
-        self.origin = QPointF(width - self.side + height * 0.028, -(self.side - height) * 0.43)
+        self.side = max(height * 1.18, min(width * 0.5, height * 1.36))
+        self.origin = QPointF(width - self.side - min(height * 0.30, width * 0.06), -(self.side - height) * 0.36)
         self.jack = self.origin + JACK * (self.side / SIDE)
-        self.left = min(max(265, min(436, width * 0.36 + 32)), self.jack.x() - 48)
+        self.left = min(max(300, min(470, width * 0.42)), self.jack.x() - 48)
         self.height = height
         self.bust = _bust(self.side, scale)
         self.background = _image(width, height, scale)
-        self.corner = _shape((width - 24, 0), (width, 0), (width, 24))
         p = QPainter(self.background)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         rect = QRectF(0, 0, width, height)
-        wash = QLinearGradient(0, 0, width, 0)
-        for stop, color in [(0, INK), (0.25, "#141819"), (0.55, "#151829"), (1, "#080915")]:
-            wash.setColorAt(stop, QColor(color))
-        p.fillRect(rect, wash)
-        _glow(p, self.jack - QPointF(height * 0.6, -height * 0.15), height * 1.12, "#3732a6", 115)
-        _glow(p, self.jack, height * 0.69, "#0da3bf", 70)
-        # Engraved vinyl grooves under the moving filaments.
+        skin.metal(p, rect)
+        p.fillRect(rect, QColor(0, 0, 0, 120))
+        # Лаборатория за Франки. К левому краю растворяется в металле.
+        scene = _image(width, height, scale)
+        q = QPainter(scene)
+        q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        lab = skin.scene("lab")
+        wide = max(self.side * 1.75, height * 1.5)
+        middle = self.origin.x() + self.side * 0.5
+        q.drawPixmap(QRectF(middle - wide / 2, -height * 0.12, wide, wide * 0.66), lab, QRectF(lab.rect()))
+        storm = skin.scene("storm")
+        span = self.side * 1.5
+        q.drawPixmap(QRectF(middle - span / 2, 0, span, height), storm, QRectF(storm.rect()))
+        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        fade = QLinearGradient(middle - wide * 0.5, 0, middle - wide * 0.24, 0)
+        fade.setColorAt(0, QColor(0, 0, 0, 0))
+        fade.setColorAt(1, QColor(0, 0, 0, 255))
+        q.fillRect(rect, fade)
+        q.end()
+        p.drawImage(0, 0, scene)
+        _glow(p, self.jack, height * 0.6, "#0da3bf", 46)
+        # Приборные окружности вокруг гнезда наушников.
         p.setBrush(Qt.BrushStyle.NoBrush)
-        for i in range(34):
-            r = height * (0.27 + i * 0.028)
-            p.setPen(QPen(QColor(118, 188, 208, 34 if i % 8 == 0 else 13), 0.85))
-            p.drawEllipse(self.jack, r, r)
+        for k, alpha in ((0.42, 60), (0.60, 34), (0.86, 22)):
+            p.setPen(QPen(QColor(150, 190, 210, alpha), 1))
+            p.drawEllipse(self.jack, height * k, height * k)
+        p.save()
+        p.translate(self.jack)
+        for i in range(120):
+            p.rotate(3)
+            p.setPen(QPen(QColor(150, 200, 214, 80 if i % 5 == 0 else 34), 1.2))
+            p.drawLine(0, -int(height * 0.48), 0, -int(height * (0.43 if i % 5 == 0 else 0.46)))
+        p.restore()
+        floor = QLinearGradient(0, height * 0.7, 0, height)
+        floor.setColorAt(0, QColor(0, 0, 0, 0))
+        floor.setColorAt(1, QColor(0, 0, 0, 150))
+        p.fillRect(rect, floor)
+        p.end()
+        # Рама и табличка лежат поверх портрета.
+        self.front = _image(width, height, scale)
+        p = QPainter(self.front)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        skin.nine(p, "plate", rect)
+        plate = QRectF(width - 212, height - 60, 188, 42)
+        if width >= 900 and height >= 200:
+            chassis(p, plate, False)
+            p.setFont(skin.face(15, spacing=0.8))
+            p.setPen(QColor(IVORY))
+            p.drawText(plate.adjusted(50, 5, 0, -19), Qt.AlignmentFlag.AlignVCenter, "DJ FRANKY  //")
+            p.setFont(skin.face(12, spacing=0.8))
+            p.setPen(QColor("#a9a8a0"))
+            p.drawText(plate.adjusted(50, 22, 0, -5), Qt.AlignmentFlag.AlignVCenter, "В ЛАБОРАТОРИИ")
+            icon("wave", SIGNAL, 26).paint(p, plate.toRect().adjusted(14, 8, -148, -8))
         p.end()
 
     def paint(self, p: QPainter, t: float, pose: Pose | None) -> None:
@@ -208,58 +248,63 @@ class _Sleeve:
         _glass(p, t, pose)
         p.restore()
         _wire(p, self.left, self.jack, self.height, t, pose)
-        p.fillPath(self.corner, QColor(INK))
+        p.save()
         p.translate(self.origin)
         p.scale(self.side / SIDE, self.side / SIDE)
         _glow(p, JACK, 88 + 46 * hit, "#09eaff", round(92 + 25 * sin(t * 2.2) + hit * 90))
         p.fillPath(_BOLT, QColor("#bcffff"))
+        p.restore()
+        p.drawImage(0, 0, self.front)
 
 
 class _WaveTitle(QLabel):
-    """Condensed oblique sleeve lettering instead of a stock heading."""
+    """Трафаретная надпись с потёртостями и лаймовой рамкой вокруг второго слова."""
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        if event.rect().left() > self.width() * 0.38:
-            return
-        font = QFont("DejaVu Sans")
-        font.setWeight(QFont.Weight.Black)
-        font.setPixelSize(100)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -4)
-        letters = QPainterPath()
-        letters.addText(0, 0, font, self.text().upper())
-        bounds = letters.boundingRect()
-        h = min(self.height() * 0.83, self.width() * 0.065)
-        w = min(self.width() * 0.36, h * 6.4)
-        p = QPainter(self)
+        with QPainter(self) as p:
+            p.drawPixmap(0, 0, cached(self, "wave-title", self._draw))
+
+    def _draw(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.translate(0, (self.height() + h) / 2)
-        p.shear(-0.18, 0)
-        p.scale(w / bounds.width(), h / bounds.height())
-        p.translate(-bounds.left(), -bounds.bottom())
-        p.fillPath(letters, QColor(IVORY))
-        p.end()
+        first, _, second = self.text().upper().partition(" ")
+        size = min(self.height() * 1.18, self.width() * 0.135)
+        font = skin.face(size, display=True, spacing=size * 0.012)
+        base = self.height() / 2 + size * 0.335
+        gap = skin.worn_text(p, 0, base, first, font, [(first, "#d5d2c8")]) + size * 0.20
+        wide = skin.worn_text(p, gap, base, second, font, [(second, "#bdf01f")])
+        box = QRectF(gap - 5, base - size * 0.72, wide + 9, size * 0.79)
+        for width, alpha in ((5, 22), (1.2, 150)):
+            p.setPen(QPen(QColor(196, 247, 53, alpha), width))
+            p.drawLine(box.bottomLeft(), box.bottomRight() + QPointF(4, 0))
+            p.drawLine(box.topRight() + QPointF(0, 5), box.bottomRight() + QPointF(0, 3))
+        p.setPen(QPen(QColor(196, 247, 53, 60), 1))
+        p.drawLine(box.topLeft() + QPointF(size, 0), box.topRight())
 
 
 class _WaveKey(QPushButton):
+    """Кнопка и рубильник: одна зона нажатия с одним действием."""
+
+    PLATE = 106
+
     def paintEvent(self, event: QPaintEvent) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        p.translate(0, 2 if self.isDown() else 0)
-        edge = _shape((2, 2), (w - 2, 2), (w - 2, h - 13), (w - 13, h - 3), (2, h - 3))
-        enabled = self.isEnabled()
-        ink = QColor(INK if enabled else "#abb0ac")
-        face = "#d3ff88" if self.underMouse() else SIGNAL
-        p.fillPath(edge, QColor(face if enabled else "#303534"))
-        if self.hasFocus():
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(IVORY), 2))
-            p.drawPath(edge)
-        p.fillPath(_shape((18, h / 2 - 7), (29, h / 2 - 1), (18, h / 2 + 6)), ink)
-        p.fillRect(QRectF(43, 9, 1, h - 19), QColor(16, 18, 19, 90))
-        p.setPen(ink)
-        p.drawText(QRectF(57, 0, w - 63, h - 2), Qt.AlignmentFlag.AlignVCenter, self.text())
-        p.end()
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w, h = self.width(), self.height()
+            enabled = self.isEnabled()
+            tall = min(89.0, float(h))
+            plate = self.PLATE * tall / 89
+            key = QRectF(5, h / 2 - 22 + (1 if self.isDown() else 0), w - plate - 17, 44)
+            if enabled:
+                lit_frame(p, key, 7, 1.0)
+            p.setPen(QPen(QColor(IVORY if self.hasFocus() else "#e2ff8a" if enabled else "#3a3a36"), 1.4))
+            p.setBrush(gradient(key.top(), key.height(), "#d0f646" if self.underMouse() else "#bfe92c", "#a5d01a", "#86ab10") if enabled else QColor("#20211d"))
+            p.drawRoundedRect(key, 7, 7)
+            p.setPen(QColor("#10140a" if enabled else "#85847c"))
+            p.setFont(skin.face(18))
+            p.drawText(key.adjusted(20, 0, -40, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
+            x, y = key.right() - 24, key.center().y()
+            p.fillPath(_shape((x - 6, y - 8), (x + 7, y), (x - 6, y + 8)), QColor("#10140a" if enabled else "#85847c"))
+            power_plate(p, QRectF(w - plate, (h - tall) / 2, plate, tall), bool(self.property("live")))
 
 
 class WaveHero(QWidget):
@@ -281,40 +326,45 @@ class WaveHero(QWidget):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._advance)
         layout = self._layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 22, 16, 22)
+        layout.setContentsMargins(34, 14, 16, 8)
         layout.setSpacing(0)
         layout.addStretch(1)
 
         brand = QHBoxLayout()
-        dj = QLabel("DJ FRANKY")
-        dj.setStyleSheet(f"color: {SIGNAL}; font-size: 12px; font-weight: 750; letter-spacing: 2px;")
+        dj = QLabel("—— NEUROWAVE  //  ГЛАВНАЯ ——")
+        dj.setStyleSheet(f"color: {SIGNAL}; font-size: 14px; letter-spacing: 1.4px;")
         brand.addWidget(dj)
         brand.addStretch(1)
         layout.addLayout(brand)
         layout.addSpacing(4)
 
         self.title = _WaveTitle("Моя волна")
-        self.title.setFixedHeight(75)
+        self.title.setFixedHeight(74)
         self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         layout.addWidget(self.title)
-        layout.addSpacing(3)
+        layout.addSpacing(6)
 
         self.description = QLabel(description)
         self.description.setTextFormat(Qt.TextFormat.PlainText)
-        self.description.setStyleSheet("color: #c3c9c5; font-size: 15px;")
+        self.description.setStyleSheet("color: #d6d4ca; font-size: 16px;")
         self.description.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.description.setWordWrap(True)
-        self.description.setMaximumWidth(290)
+        self.description.setMaximumWidth(430)
         layout.addWidget(self.description)
-        self._button_gap = QSpacerItem(0, 22)
+        self.note = QLabel()
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note.setStyleSheet("color: #a9a8a0; font-size: 14px; letter-spacing: 0.6px;")
+        layout.addWidget(self.note)
+        self._button_gap = QSpacerItem(0, 2)
         layout.addSpacerItem(self._button_gap)
 
         self.start_button = _WaveKey("Запустить волну")
         self.start_button.setObjectName("PrimaryButton")
-        self.start_button.setAccessibleName("Запустить волну")
+        self.start_button.setAccessibleName(self.start_button.text())
         self.start_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.start_button.setFixedHeight(51)
-        self.start_button.setStyleSheet("font-size: 15px; font-weight: 750; padding: 0 41px; border: 0;")
+        self.start_button.setFixedHeight(82)
+        self.start_button.setMinimumWidth(306)
+        self.start_button.setStyleSheet("border: 0; padding: 0;")
         layout.addWidget(self.start_button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addStretch(1)
 
@@ -328,7 +378,7 @@ class WaveHero(QWidget):
             return
         signal = self._signal
         reduced = self._prefs.franky_reduced or bool(signal and getattr(signal.vm, "franky_reduced_motion", False))
-        if reduced or self.window().isMinimized() or self.visibleRegion().isEmpty():
+        if reduced or not snap.is_playing or self.window().isMinimized() or self.visibleRegion().isEmpty():
             self._stop()
             return
         if self._prefs.franky_audio and signal is not None:
@@ -378,12 +428,16 @@ class WaveHero(QWidget):
             short = event.size().height() < 540
             if short != self._short:
                 self._short = short
-                self._layout.setContentsMargins(26, 10 if short else 22, 16, 10 if short else 22)
-                self._button_gap.changeSize(0, 10 if short else 22, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-                self.start_button.setFixedHeight(43 if short else 51)
-                self.title.setFixedHeight(53 if short else 75)
+                self._layout.setContentsMargins(34, 8 if short else 14, 16, 4 if short else 8)
+                self._button_gap.changeSize(0, 0 if short else 2, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                self.start_button.setFixedHeight(56 if short else 82)
+                self.note.setVisible(not short)
+                self.title.setFixedHeight(46 if short else 74)
                 self._layout.invalidate()
-                self.setFixedHeight(176 if short else self._art_height)
+            if not short:
+                self.title.setFixedHeight(min(104, max(72, event.size().height() // 8)))
+            height = min(334, max(self._art_height, round(event.size().height()*0.38)))
+            self.setFixedHeight(176 if short else height)
         return super().eventFilter(watched, event)
 
     def paintEvent(self, event: QPaintEvent) -> None:
@@ -393,6 +447,17 @@ class WaveHero(QWidget):
             self._cache_key = key
         p = QPainter(self)
         try:
+            p.save()
             self._sleeve.paint(p, self._time, self._pose)
+            p.restore()
+            if self.underMouse() and not self._prefs.franky_reduced and not (self._signal and self._signal.vm.franky_reduced_motion):
+                jack=self._sleeve.jack
+                arc=QPainterPath(jack)
+                for i in range(1,32):
+                    x=i/32
+                    arc.lineTo(jack.x()+x*self._sleeve.side*.61, jack.y()-sin(x*3.14159)*self.height()*.44+sin(i*7.3+self._time*7)*5)
+                for width,color in [(6,QColor(149,80,255,75)),(1.6,QColor("#bcffff"))]:
+                    p.setPen(QPen(color,width))
+                    p.drawPath(arc)
         finally:
             p.end()

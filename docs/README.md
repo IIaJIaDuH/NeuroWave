@@ -8,7 +8,10 @@
 |---|---|
 | [PROJECT-MAP.md](PROJECT-MAP.md) | Где что лежит и какой файл править |
 | [ROADMAP.md](ROADMAP.md) | Что делаем сейчас и что потом |
+| [ROADMAP-2027.md](ROADMAP-2027.md) | Предлагаемая продуктовая дорожная карта и ближайшая итерация |
+| [TASK-CLAUDE-SOUNDLAB-PRO.md](TASK-CLAUDE-SOUNDLAB-PRO.md) | Задание Claude: общий PCM-анализ и спектроанализатор |
 | [BETA-CHECKLIST.md](BETA-CHECKLIST.md) | Что проверено, чем и что открыто |
+| [manual-test.md](manual-test.md) | Ручная проверка 0.1.0 на компьютере владельца: установка, обновление с `front`, пункты с местом для результата |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Что умеет программа, команды и ограничения |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Как устроены слои и что нельзя нарушать |
 | [HELP.md](HELP.md) | Что делать, если не работает |
@@ -28,13 +31,14 @@
 | [0005](decisions/0005-audio-engine.md) | Отдельный mpv, IPC и lavfi |
 | [0006](decisions/0006-license.md) | Лицензия MIT |
 | [0007](decisions/0007-usb-mixtape.md) | USB Mixtape, предложение |
+| [0008](decisions/0008-shared-pcm-capture.md) | Один захват PCM, независимые подписчики |
 
 ## Темы
 
 - [brand/](brand/README.md): DJ Franky, канон v2, настройка анимации, характер.
 - [front/](front/README.md): спецификация окна, дизайн-система и макеты.
 - [features/usb-mixtape/](features/usb-mixtape/README.md): проект функции. **Кода в `main` нет.**
-- `images/`: снимки для README.
+- [Галерея пульта NeuroWave](images/console/README.md) и снимки для README.
 
 ## Архив
 

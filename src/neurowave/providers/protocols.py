@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Protocol, runtime_checkable
 
-from ..domain import AccountInfo, SearchResults, StreamInfo, Track
+from ..domain import AccountInfo, SearchResults, StreamInfo, Track, WaveChoice
 from .base import Capability
 
 
@@ -61,6 +61,22 @@ class WaveFeedback(Protocol):  # PERSONAL_RADIO
         track_id: str | None = ...,
         total_played_seconds: float | None = ...,
     ) -> bool: ...
+
+
+@runtime_checkable
+class WaveTuning(Protocol):  # необязательная: настройки подбора волны
+    def describe_wave(
+        self, mood: int | None, energy: int | None, novelty: int | None, familiar: int | None
+    ) -> WaveChoice:
+        """Что уйдёт в сервис при таких ручках (``None`` — не тронута). Без сети."""
+        ...
+
+    def tune_wave(self, mood: int | None, energy: int | None, novelty: int | None, familiar: int | None) -> bool: ...
+
+
+@runtime_checkable
+class TrackDislike(Protocol):  # необязательная: «не рекомендовать этот трек»
+    def dislike(self, track_id: str) -> bool: ...
 
 
 @runtime_checkable

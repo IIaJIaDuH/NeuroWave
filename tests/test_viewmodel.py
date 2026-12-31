@@ -232,7 +232,7 @@ def test_command_error_reaches_viewmodel_and_queue(vm) -> None:
     errors = _error_events(model)
     assert len(errors) == 1
     payload = errors[0].payload
-    assert set(payload) == {"command", "message", "command_id"}
+    assert set(payload) == {"command", "message", "command_id", "kind", "cause"}
     assert payload["command"] == "output"
     assert isinstance(payload["command_id"], int)
     assert payload["message"] == (

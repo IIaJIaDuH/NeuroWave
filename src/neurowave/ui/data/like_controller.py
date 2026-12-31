@@ -112,6 +112,12 @@ class LikeController:
         if self._book.version != before:
             self._notify()
 
+    def revoke(self, track: Track) -> None:
+        """Лайк снят другим действием («Не нравится»): показать это и перечитать избранное."""
+        self._book.revoke(track)
+        self._stale.update((SECTION_LIBRARY, SECTION_FAVORITES))
+        self._notify()
+
     # --- действие -------------------------------------------------------
     def toggle(self, track: Track) -> None:
         """Один клик: ровно один запрос. ``unlike`` — только после подтверждения диалога."""

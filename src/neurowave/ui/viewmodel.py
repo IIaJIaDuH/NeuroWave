@@ -16,16 +16,20 @@ import queue
 import re
 import threading
 from time import monotonic
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping
 
 from ..audio.dsp_profiles import AudioProfile, DspMode
+from ..audio.mpv import MpvBackend
 from ..dispatcher import Command, CommandDispatcher
 from ..config import Settings
 from ..domain import Track
-from ..errors import NeuroWaveError
+from ..errors import NeuroWaveError, error_kind
 from ..events import PlayerEvent, parse_event
+from ..franky.memory_control import MemoryControl
 from ..player import QueueView
+from ..franky.capture import CaptureHub
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +125,7 @@ _COMMAND_ERROR_TITLES = {
     "mode": "не удалось переключить режим обработки",
     "volume": "не удалось изменить громкость",
     "toggle": "не удалось переключить воспроизведение",
+    "play-current": "не удалось начать воспроизведение",
     "next": "не удалось переключить трек",
     "previous": "не удалось переключить трек",
     "stop": "не удалось остановить воспроизведение",
@@ -184,6 +189,12 @@ def _error_message(title: str, error: BaseException | None) -> str:
     return title
 
 
+def _error_cause(error: BaseException | None) -> str:
+    """Причина под обобщённой ошибкой («ни один трек»), без секретов."""
+    cause = getattr(error, "__cause__", None)
+    return _sanitize_error_text(cause) if isinstance(cause, NeuroWaveError) else ""
+
+
 def _command_error_message(command: Command) -> str:
     title = _COMMAND_ERROR_TITLES.get(command.name, _DEFAULT_COMMAND_ERROR)
     return _error_message(title, command.error)
@@ -226,6 +237,8 @@ class PlayerViewModel:
         self.player = player
         self.dispatcher = dispatcher or CommandDispatcher()
         self.poll_interval = poll_interval
+        #: Единственный владелец захвата PCM: Франки, баннеры и Sound Lab только подписываются.
+        self.pcm = CaptureHub()
         self._events: queue.Queue[PendingEvent] = queue.Queue()
         self._position_ms = 0
         self._position_lock = threading.Lock()
@@ -285,6 +298,8 @@ class PlayerViewModel:
     def on_event(self, name: str, payload: dict[str, Any] | None = None) -> None:
         """Вызывается из аудиопотока: только очередь, без виджетов."""
         data = dict(payload or {})
+        if name in ("error", "failed") and data.get("error"):
+            data["error"] = _sanitize_error_text(data["error"])
         self._events.put(PendingEvent(name, data, parse_event(name, data)))
 
     def _on_command_error(self, command: Command) -> None:
@@ -321,6 +336,8 @@ class PlayerViewModel:
                     "command": command.name,
                     "message": message,
                     "command_id": command.id,
+                    "kind": error_kind(command.error),
+                    "cause": _error_cause(command.error),
                 },
             )
         )
@@ -407,7 +424,7 @@ class PlayerViewModel:
         self._events.put(
             PendingEvent(
                 name="command_error",
-                payload={"command": "ui", "message": message, "command_id": 0},
+                payload={"command": "ui", "message": message, "command_id": 0, "kind": error_kind(error)},
             )
         )
 
@@ -446,7 +463,12 @@ class PlayerViewModel:
     def _poll(self) -> None:
         while not self._stop.wait(self.poll_interval):
             try:
-                self.set_position(self.player.backend.position_ms())
+                get_token = getattr(self.player, "memory_poll_token", None)
+                token = get_token() if callable(get_token) else None
+                position = self.player.backend.position_ms()
+                self.set_position(position)
+                if token is not None:
+                    self.player.memory_poll_sample(token, int(monotonic() * 1000), position)
             except Exception:
                 # mpv мог закрыться: позиция просто не обновляется.
                 log.debug("позиция не прочитана", exc_info=True)
@@ -469,7 +491,8 @@ class PlayerViewModel:
             is_playing=status == "playing",
             title=track.title if track else "NeuroWave",
             subtitle=_subtitle(track),
-            position_ms=self.position_ms(),
+            # До первого Play восстановленного сеанса mpv позиции не знает.
+            position_ms=getattr(player, "resume_position_ms", 0) or self.position_ms(),
             duration_ms=duration_ms,
             duration_known=duration_known,
             volume=settings.volume,
@@ -506,7 +529,10 @@ class PlayerViewModel:
 
     def _output_name(self, output_id: str) -> str:
         with self._state_lock:
-            return self._output_labels.get(output_id, output_id)
+            labels = self._output_labels
+            if output_id not in labels and any(known != "auto" for known in labels):
+                return "Отключён, звук в системном"  # выбранного устройства нет, mpv играет через auto
+            return labels.get(output_id, output_id)
 
     # --- команды -------------------------------------------------------
     def _nav(self, name: str, action: Callable[[], Any]) -> None:
@@ -552,6 +578,10 @@ class PlayerViewModel:
 
     def toggle(self) -> None:
         self._cmd("toggle", self.player.toggle_pause)
+
+    def retry(self) -> None:
+        """Играть текущий трек; в отличие от `toggle`, играющий не ставит на паузу."""
+        self._nav("play-current", self.player.play_current)
 
     def next(self) -> None:
         self._nav("next", self.player.next_track)
@@ -611,6 +641,19 @@ class PlayerViewModel:
     def delete_profile(self, profile_id: str) -> int:
         return self._cmd("delete-profile", lambda: self.player.delete_profile(profile_id))
 
+    def memory_control(self, directory: Path) -> MemoryControl | None:
+        """Create the optional memory gateway without I/O or player commands.
+
+        Its operations are performed by the background page loader. Widgets
+        do not access PlayerService or the audio backend directly.
+        """
+        if not callable(getattr(self.player, "memory_recorder", None)):
+            return None
+        return MemoryControl(
+            self.player, directory,
+            recording_supported=isinstance(getattr(self.player, "backend", None), MpvBackend),
+        )
+
     def settings_snapshot(self) -> Settings:
         """Копия настроек для страницы: изменения идут только через :meth:`update_settings`."""
         return Settings.from_dict(self.player.settings.to_dict())
@@ -635,6 +678,7 @@ class PlayerViewModel:
     def close(self) -> None:
         """Отписаться от ошибок и остановить фоновые потоки."""
         self._closed = True
+        self.pcm.close()  # запись останавливается сразу, а не после очереди команд
         remove_listener = getattr(self.dispatcher, "remove_error_listener", None)
         if callable(remove_listener):
             remove_listener(self._on_command_error)
@@ -648,3 +692,4 @@ class PlayerViewModel:
         self.dispatcher.shutdown()
         if callable(self._unsubscribe):
             self._unsubscribe()
+        self.pcm.join()  # процесс записи не должен пережить программу

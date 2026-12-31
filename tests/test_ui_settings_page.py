@@ -227,7 +227,7 @@ def test_general_section_defaults_and_disabled_choices(make) -> None:
     assert "Русский" in page.language.currentText()
     assert page.language_note.text()  # причина видна
     assert page.ai_checkbox.isEnabled() is False and page.ai_checkbox.isChecked() is False
-    assert "UI-08" in page.ai_note.text()
+    assert "недоступен" in page.ai_note.text() and "UI-08" not in page.ai_note.text()
 
 
 # --- гейт 6: close-to-tray переехал на страницу -----------------------------------
@@ -242,6 +242,17 @@ def test_close_to_tray_option_lives_on_settings_page(make) -> None:
     # Трея в тесте нет (tray_factory → None): флажок выключен, причина видна; выбор не затирается.
     assert option.checkbox.isEnabled() is False and option.note.text()
     assert rig.window._prefs.close_to_tray is False
+
+
+def test_pause_on_output_loss_is_on_by_default_and_can_be_switched_off(make) -> None:
+    rig = make()
+    rig.open("sound")
+    assert rig.page.pause_on_loss.isChecked()
+    rig.page.pause_on_loss.setChecked(False)
+    rig.settle()
+    rig.flush()
+    assert rig.player.settings.pause_on_output_loss is False
+    assert rig.page.status("pause_on_output_loss") == "Сохранено"
 
 
 # --- гейт 1: успех только после command_done и записи ----------------------------
@@ -599,11 +610,11 @@ def test_cmd_app_passes_strict_save_hook(monkeypatch) -> None:
     from neurowave.cli_commands import playback
 
     seen: dict[str, Any] = {}
-    player = SimpleNamespace(stop=lambda: None, close=lambda: None)
+    player = SimpleNamespace(open_session=lambda: None, close=lambda: None)
     monkeypatch.setattr(playback, "_build_player", lambda args, ctx: player)
     monkeypatch.setattr(app_module, "is_available", lambda: (True, ""))
 
-    def fake_run(p: Any, catalog: Any = None, save_settings: Any = None) -> int:
+    def fake_run(p: Any, catalog: Any = None, save_settings: Any = None, mpris: bool = False) -> int:
         seen["save"] = save_settings
         return 0
 

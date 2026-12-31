@@ -86,7 +86,8 @@ def _coerce_ttl(value: Any) -> int:
 
 _TRUE = frozenset({"true", "1", "yes", "on"})
 _FALSE = frozenset({"false", "0", "no", "off"})
-BOOL_FIELDS = ("shuffle", "reduced_motion", "ai_enabled", "autoplay_wave_feedback", "boost_verified")
+BOOL_FIELDS = ("shuffle", "reduced_motion", "ai_enabled", "autoplay_wave_feedback", "boost_verified",
+               "pause_on_output_loss")
 STR_FIELDS = ("provider", "local_music_dir", "language", "dsp_profile", "audio_output")
 AUDIO_BACKENDS = ("mpv", "null")
 
@@ -182,6 +183,8 @@ class Settings:
     dsp_profile: str = "flat"
     #: id аудиовыхода mpv; пусто — авто (системный выбор PipeWire).
     audio_output: str = ""
+    #: Пауза, когда выход с музыкой исчез (наушники отключились).
+    pause_on_output_loss: bool = True
     #: Пользовательские профили звука, уже проверенные при чтении.
     custom_profiles: list[dict[str, Any]] = field(default_factory=list)
     # Ставится в True только когда в цепи есть проверенный лимитер (PR-04).
@@ -259,7 +262,14 @@ class Settings:
 #: намеренно свой: ядро не импортирует ``ui``; тест следит за совпадением с
 #: ``ui.data.settings_model.EDITABLE``.
 UPDATABLE_SETTINGS: frozenset[str] = frozenset(
-    {"reduced_motion", "autoplay_wave_feedback", "local_music_dir", "cache_quota_gb", "cache_ttl_days"}
+    {
+        "reduced_motion",
+        "autoplay_wave_feedback",
+        "local_music_dir",
+        "cache_quota_gb",
+        "cache_ttl_days",
+        "pause_on_output_loss",
+    }
 )
 
 

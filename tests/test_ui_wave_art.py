@@ -44,6 +44,9 @@ def window(app, tmp_path, monkeypatch):
 
 def test_navigation_and_actual_franky_controls(window, app):
     win = window
+    assert not win._music_pages["home"].hero._timer.isActive()
+    win._viewmodel.player.play_tracks([make_track(1)])
+    win._refresh()
     home = win._music_pages["home"].hero
     wave = win._music_pages["wave"].hero
     assert home._timer.isActive() and not wave._timer.isActive()

@@ -45,11 +45,11 @@ class DspStatusPanel(QWidget):
         self.setObjectName("DspStatusPanel")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(
-            f"#DspStatusPanel {{ background: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
+            f"#DspStatusPanel {{ background: #0f100f; border: 1px solid #3a3832; "
             f"border-radius: {DEEP_SPACE.radius_card}px; }}"
         )
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 10, 16, 10)
+        layout.setContentsMargins(18, 5, 16, 5)
         row = QHBoxLayout()
         row.setSpacing(12)
         self.glyph = QLabel()

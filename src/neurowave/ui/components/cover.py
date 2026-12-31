@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import time
+from math import pi, sin
+from random import Random
 from collections import OrderedDict
 from collections.abc import Callable
 from hashlib import blake2b
@@ -26,6 +28,8 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPainter,
     QPainterPath,
+    QRadialGradient,
+    QLinearGradient,
     QPen,
     QPixmap,
 )
@@ -111,14 +115,14 @@ def render_cover(source: QPixmap, side: int, radius: int) -> QPixmap:
 
 _PLACEHOLDERS: OrderedDict[tuple[str, int, int, float], QPixmap] = OrderedDict()
 _PALETTES = (
-    ("#E3DCCE", "#201E1D", "#FA5229"),
-    ("#146351", "#E6E4C9", "#F7B25D"),
-    ("#D94F39", "#262527", "#F3DDC3"),
-    ("#CEE1D4", "#24477F", "#F05524"),
-    ("#232230", "#C5B3E4", "#FB806F"),
-    ("#D9AA49", "#211E24", "#EEE2C8"),
-    ("#263342", "#9AC6CD", "#E8DDC6"),
-    ("#9A282C", "#EDD29A", "#1B1B21"),
+    ("#0E0830", "#7923C6", "#FF8FE7"),
+    ("#020E22", "#006E97", "#67FFE9"),
+    ("#090F20", "#215CA6", "#FF9660"),
+    ("#1E051A", "#CA2158", "#FFD781"),
+    ("#150C2B", "#9D296B", "#EF8ABE"),
+    ("#02141B", "#167666", "#DFFF96"),
+    ("#110928", "#4A41C9", "#9DEBFF"),
+    ("#1B102A", "#A3522C", "#FFCA78"),
 )
 
 
@@ -140,7 +144,7 @@ def placeholder_pixmap(side: int, radius: int, key: str = "") -> QPixmap:
         _paint_art(painter, key)
     finally:
         painter.end()
-    if side <= 96:
+    if physical <= 220:
         _PLACEHOLDERS[cache_key] = canvas
         if len(_PLACEHOLDERS) > MEMORY_LIMIT:
             _PLACEHOLDERS.popitem(last=False)
@@ -148,55 +152,93 @@ def placeholder_pixmap(side: int, radius: int, key: str = "") -> QPixmap:
 
 
 def _paint_art(painter: QPainter, key: str) -> None:
-    """Procedural two-ink record sleeves; no downloads and no per-frame work."""
-    palette, layout, phase, tilt = blake2b(key.encode(), digest_size=4).digest()
-    paper, ink, accent = map(QColor, _PALETTES[palette % len(_PALETTES)])
-    painter.fillRect(QRectF(0, 0, 100, 100), paper)
+    """Миниатюрные пейзажи для треков без обложки. Положение света и рельеф зависят от ключа."""
+    seed = blake2b(key.encode(), digest_size=8).digest()
+    rng = Random(seed)
+    dark, dusk, light = map(QColor, _PALETTES[seed[0] % len(_PALETTES)])
+    kind = seed[1] % 4
+    sky = QLinearGradient(0, 10, 0, 94)
+    for stop, color in [(0, dark), (0.49, dusk), (0.62, light), (0.9, dark)]:
+        sky.setColorAt(stop, color)
+    painter.fillRect(QRectF(0, 0, 100, 100), sky)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.save()
-    painter.translate(50, 50)
-    painter.rotate((tilt % 4) * 90)
-    style = (layout + phase + tilt) % 5
-    if style == 0:
-        # Die-cut spindle and offset concentric grooves.
-        center = QPointF(18, 8)
-        painter.setBrush(ink)
-        painter.drawEllipse(center, 55, 55)
+    for _ in range(53):
+        painter.fillRect(
+            QRectF(rng.random() * 100, rng.random() * 53, 0.52, 0.52), QColor(255, 255, 255, rng.randrange(40, 220))
+        )
+    x, y = rng.randrange(29, 72), rng.randrange(35, 51)
+    pos = QPointF(x, y)
+    radius = rng.randrange(10, 23)
+    halo = QRadialGradient(pos, radius * 2)
+    halo.setColorAt(0, light)
+    faint = QColor(light)
+    faint.setAlpha(0)
+    halo.setColorAt(1, faint)
+    painter.fillRect(QRectF(0, 0, 100, 100), halo)
+    # Дополнительные композиции для разных альбомов одного исполнителя.
+    motif = seed[2] % 7
+    if motif in (1, 5):
+        painter.setPen(QPen(light, 0.75))
+        for row in range(24):
+            wave = QPainterPath(QPointF(0, 30 + row * 2))
+            for step in range(81):
+                u = step / 80
+                height = 13 * sin(pi * u) ** 2 * (sin(15 * u + row * 0.25) + 0.5 * sin(41 * u + row * 0.48))
+                wave.lineTo(100 * u, 30 + row * 2 + height)
+            painter.drawPath(wave)
+        return
+    painter.setBrush(light)
+    painter.drawEllipse(pos, radius, radius)
+    if motif == 2:
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(paper, 1.4))
-        for r in range(25, 54, 5):
-            painter.drawEllipse(center, r, r)
+        for i in range(8):
+            painter.setPen(QPen(dark if i % 2 else light, 1))
+            painter.save()
+            painter.translate(x, y)
+            painter.rotate(22 * i)
+            painter.drawEllipse(QPointF(0, 0), 42, 12)
+            painter.restore()
+        return
+    if kind == 0:
+        painter.setBrush(dark)
+        painter.drawEllipse(pos, radius - 1.5, radius - 1.5)
+    if kind == 1:
+        for i in range(6):
+            painter.fillRect(QRectF(x - radius, y + 3 * i, radius * 2, 0.55 + i * 0.3), dusk)
+    if kind == 2:
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(light, 0.38))
+        for i in (5, 9, 19):
+            painter.drawEllipse(pos, radius + i, radius + i)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(accent)
-        painter.drawEllipse(center, 20, 20)
-        painter.setBrush(paper)
-        painter.drawEllipse(center, 3, 3)
-    elif style == 1:
-        # A hard-edged sun rising through opaque slats.
-        painter.setBrush(accent)
-        painter.drawEllipse(QPointF(6, -6), 35, 35)
-        for i in range(7):
-            painter.fillRect(QRectF(-50, -6 + 8 * i, 100, 1.6 + i), ink)
-    elif style == 2:
-        # Repeated, overprinted half-discs.
-        for row in range(3):
-            for col in range(3):
-                painter.setBrush(accent if col + 3 * row == phase % 9 else ink)
-                cell = QRectF(-47 + 32 * col, -47 + 32 * row, 31, 31)
-                painter.drawPie(cell, (row - col) * 90 * 16, 240 * 16)
-    elif style == 3:
-        painter.rotate(29)
-        for i in range(7):
-            painter.fillRect(QRectF(-61 + i * 18, -76, 10, 152), ink)
-        painter.setBrush(accent)
-        painter.drawEllipse(QPointF(0, 0), 24, 24)
+    for layer in range(4):
+        base = 60 + layer * 7
+        path = QPainterPath(QPointF(-1, 101))
+        phase = rng.uniform(0, 2 * pi)
+        for i in range(-1, 103):
+            high = base + sin(phase + i * 0.11) * 6 + sin(i * 0.28 + phase) * 2.3 - rng.uniform(0, 2.3)
+            path.lineTo(i, high)
+        path.lineTo(102, 101)
+        shade = QColor(dark)
+        shade.setAlpha(105 + layer * 50)
+        painter.fillPath(path, shade)
+    if kind in (1, 3) and seed[3] % 7 != 5:
+        for i in range(0, 100, 4):
+            h = rng.randrange(6, 23) + abs(x - i) * 0.25
+            painter.fillRect(QRectF(i, 78 - h, 4, 25 + h), dark)
+            for j in range(int(h / 2)):
+                if rng.random() < 0.36:
+                    painter.fillRect(QRectF(i + 1, 79 - h + 2 * j, 1.6, 0.55), light)
     else:
-        painter.rotate(45)
-        for i in range(7):
-            side = 113 - 13 * i
-            painter.fillRect(QRectF(-side / 2, -side / 2, side, side), ink if i % 2 == 0 else paper)
-        painter.fillRect(QRectF(-12, -12, 24, 24), accent)
-    painter.restore()
+        sea = QLinearGradient(0, 67, 0, 94)
+        sea.setColorAt(0, dusk)
+        sea.setColorAt(1, dark)
+        painter.fillRect(QRectF(0, 67, 100, 34), sea)
+        for i in range(48):
+            width = rng.uniform(1, 10)
+            painter.setOpacity(0.65 - i / 80)
+            painter.fillRect(QRectF(x + rng.gauss(0, 4) - width / 2, 67 + i * 0.38, width, 0.45), light)
+        painter.setOpacity(1)
 
 
 def average_color(pixmap: QPixmap) -> QColor:

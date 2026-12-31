@@ -7,10 +7,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QContextMenuEvent, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QMenu,
+    QMessageBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -27,6 +29,10 @@ from neurowave.domain import Track
 
 from ..components.cover import COVER_SIZE_SMALL, placeholder_pixmap, render_cover
 from ..components.page_status import StatefulArea
+from ..components.plate import Plate, counter
+from ..components.vinyl import Vinyl
+from ..components.elided import ElidedLabel
+from ..timefmt import mmss
 from ..data.covers import cover_url_for
 from ..data.loader import LoadResult
 from ..data.page_state import PageState, PageStatus
@@ -60,7 +66,7 @@ class _QueueDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         opt.text = ""
         if current:
-            opt.backgroundBrush = QBrush(QColor("#222822"))
+            opt.backgroundBrush = QBrush(QColor(DEEP_SPACE.hover))
         opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
         painter.save()
         r = option.rect
@@ -72,22 +78,62 @@ class _QueueDelegate(QStyledItemDelegate):
         x = r.left() + 60
         width = max(0, r.width() - 140)
         font = painter.font()
-        font.setWeight(font.Weight.DemiBold)
+        font.setPixelSize(16)
         painter.setFont(font)
         foreground = index.data(Qt.ItemDataRole.ForegroundRole)
-        color = foreground.color() if isinstance(foreground, QBrush) else QColor("#F5F1E7")
-        painter.setPen(QColor("#C1FF52") if current else color)
-        painter.drawText(QRect(x, r.top() + 9, width, 21), Qt.AlignmentFlag.AlignVCenter,
-                         painter.fontMetrics().elidedText(track.title, Qt.TextElideMode.ElideRight, width))
-        font.setWeight(font.Weight.Normal)
-        font.setPointSizeF(max(8.0, font.pointSizeF() - 1))
+        color = foreground.color() if isinstance(foreground, QBrush) else QColor(DEEP_SPACE.ivory)
+        painter.setPen(QColor(DEEP_SPACE.mint) if current else color)
+        painter.drawText(
+            QRect(x, r.top() + 9, width, 21),
+            Qt.AlignmentFlag.AlignVCenter,
+            painter.fontMetrics().elidedText(track.title, Qt.TextElideMode.ElideRight, width),
+        )
+        font.setPixelSize(13)
         painter.setFont(font)
-        painter.setPen(QColor("#ABB0AC"))
-        painter.drawText(QRect(x, r.top() + 30, width, 18), Qt.AlignmentFlag.AlignVCenter,
-                         painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width))
-        painter.drawText(QRect(r.right() - 70, r.top(), 55, r.height()),
-                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, track.duration_text)
+        painter.setPen(QColor(DEEP_SPACE.muted))
+        painter.drawText(
+            QRect(x, r.top() + 30, width, 18),
+            Qt.AlignmentFlag.AlignVCenter,
+            painter.fontMetrics().elidedText(track.artists_line, Qt.TextElideMode.ElideRight, width),
+        )
+        painter.drawText(
+            QRect(r.right() - 70, r.top(), 55, r.height()),
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+            track.duration_text,
+        )
         painter.restore()
+
+
+class QueueList(QListWidget):
+    """Вид не переставляет данные сам, порядок подтверждает плеер."""
+
+    moved = Signal(int, int, str)
+
+    def event(self, event: QEvent) -> bool:
+        # Клавиша меню: открыть у выбранной строки, а не у середины списка.
+        if isinstance(event, QContextMenuEvent) and event.reason() == QContextMenuEvent.Reason.Keyboard:
+            item = self.currentItem()
+            if item is not None and not item.isHidden():
+                self.scrollToItem(item)
+                self.customContextMenuRequested.emit(self.visualItemRect(item).center())
+                return True
+        return super().event(event)
+
+    def startDrag(self, actions):
+        item = self.currentItem()
+        if item:
+            self._drag = (self.row(item), item.data(TRACK_ROLE).key)
+            super().startDrag(actions)
+
+    def dropEvent(self, event):
+        if event.source() is self and hasattr(self, "_drag"):
+            row, key = self._drag
+            target = self.indexAt(event.position().toPoint()).row()
+            if target < 0:
+                target = self.count() - 1
+            if row != target:
+                self.moved.emit(row, target, key)
+        event.ignore()
 
 
 class QueuePage:
@@ -102,17 +148,54 @@ class QueuePage:
 
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
-        title = QLabel("Очередь")
-        title.setObjectName("PageTitle")
-        layout.addWidget(title)
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
+        # Управление очередью стоит рядом с играющим треком: место уходит списку.
+        frame = QWidget()
+        frame.setObjectName("Transparent")
+        top = QHBoxLayout(frame)
+        top.setContentsMargins(14, 6, 14, 6)
+        top.setSpacing(8)
+        self.count = counter()
+        top.addWidget(self.count)
+        top.addStretch()
+        layout.addWidget(frame)
+        self.deck = Plate()
+        current = QHBoxLayout(self.deck)
+        current.setContentsMargins(30, 11, 26, 11)
+        current.setSpacing(18)
+        self.vinyl = Vinyl(88)
+        current.addWidget(self.vinyl)
+        info = QVBoxLayout()
+        legend = QLabel("СЕЙЧАС ИГРАЕТ")
+        legend.setObjectName("Legend")
+        info.addWidget(legend)
+        self.current = ElidedLabel()
+        self.current.setTextFormat(Qt.TextFormat.PlainText)
+        self.current.setStyleSheet("font-size: 22px; font-weight: bold;")
+        info.addWidget(self.current)
+        current.addLayout(info, 1)
+        layout.addWidget(self.deck)
+        self.deck.hide()
+        self.next_only = QPushButton("Далее")
+        self.next_only.setCheckable(True)
+        self.next_only.setChecked(True)
+        self.next_only.clicked.connect(self._filter)
+        top.addWidget(self.next_only)
         self.wave_note = QLabel(WAVE_NOTE)
         self.wave_note.setObjectName("Muted")
         self.wave_note.setVisible(False)
-        layout.addWidget(self.wave_note)
+        case = Plate()
+        shelf = QVBoxLayout(case)
+        shelf.setContentsMargins(17, 13, 17, 15)
+        shelf.addWidget(self.wave_note, 0, Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(case, 1)
 
-        self.list = QListWidget()
+        self.list = QueueList()
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.moved.connect(lambda row, target, key: guarded("Переставить", lambda: vm.move(row, target, key)))
+        self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self._menu)
         self.list.setObjectName("QueueList")
         self.list.setAccessibleName("Очередь воспроизведения")
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -120,32 +203,72 @@ class QueuePage:
         self.list.setUniformItemSizes(True)
         self.list.setItemDelegate(_QueueDelegate(self.list))
         self.list.itemSelectionChanged.connect(self._sync_buttons)
-        self.list.itemDoubleClicked.connect(lambda item: self._play_row(self.list.row(item)))
-        self.area = StatefulArea(self.list)
-        layout.addWidget(self.area, 1)
+        self.list.itemDoubleClicked.connect(lambda item: self._play(self._slot(self.list.row(item))))
+        # Enter играет трек через components/keyboard.py (подключается в app.py).
+        for keys, run in (
+            ("Delete", self._remove_selected),
+            ("Alt+Up", lambda: self._shift(self._slot(self._selected_row()), -1)),
+            ("Alt+Down", lambda: self._shift(self._slot(self._selected_row()), 1)),
+        ):
+            shortcut = QShortcut(QKeySequence(keys), self.list)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(run)
+        from PySide6.QtWidgets import QSizePolicy
 
-        row = QHBoxLayout()
+        self.area = StatefulArea(self.list)
+        self.area.setMinimumHeight(116)
+        self.area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        shelf.addWidget(self.area, 1)
+
         self.play_button = QPushButton("Играть")
         self.play_button.setObjectName("PrimaryButton")
         self.remove_button = QPushButton("Удалить")
         self.up_button = QPushButton("Выше")
         self.down_button = QPushButton("Ниже")
         self.clear_button = QPushButton("Очистить следующие")
-        self.play_button.clicked.connect(lambda: self._play_row(self._selected_row()))
-        self.remove_button.clicked.connect(self._remove)
-        self.up_button.clicked.connect(lambda: self._shift(-1))
-        self.down_button.clicked.connect(lambda: self._shift(1))
+        self.play_button.clicked.connect(lambda: self._play(self._slot(self._selected_row())))
+        self.remove_button.clicked.connect(self._remove_selected)
+        self.up_button.clicked.connect(lambda: self._shift(self._slot(self._selected_row()), -1))
+        self.down_button.clicked.connect(lambda: self._shift(self._slot(self._selected_row()), 1))
         self.clear_button.clicked.connect(self._clear_upcoming)
-        for button in (self.play_button, self.remove_button, self.up_button, self.down_button, self.clear_button):
-            button.setMinimumHeight(36)
-            row.addWidget(button)
-        row.addStretch(1)
-        layout.addLayout(row)
+        for button in (self.play_button, self.remove_button, self.up_button, self.down_button):
+            button.setParent(body)
+            button.hide()
+        top.addWidget(self.clear_button)
         self.widget = body
         self.area.show_state(PageState(status=PageStatus.EMPTY, message=EMPTY_MESSAGE))
         self._sync_buttons()
 
     # --- окно -----------------------------------------------------------
+    def _menu(self, pos):
+        row = self.list.indexAt(pos).row()
+        if row < 0:
+            return
+        self.list.setCurrentRow(row)
+        # Пока меню открыто, трек и выделение могут смениться: действуем по строке, на которой его открыли.
+        slot = self._slot(row)
+        menu = QMenu(self.list)
+        for button, run in (
+            (self.play_button, lambda: self._play(slot)),
+            (self.up_button, lambda: self._shift(slot, -1)),
+            (self.down_button, lambda: self._shift(slot, 1)),
+            (self.remove_button, lambda: self._remove(slot)),
+        ):
+            action = menu.addAction(button.text())
+            action.setEnabled(button.isEnabled())
+            action.triggered.connect(lambda _checked=False, run=run: run())
+        menu.exec(self.list.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def _filter(self):
+        only = self.next_only.isChecked()
+        for i in range(self.list.count()):
+            self.list.setRowHidden(i, only and i <= self._position)
+        self.next_only.setText("Показать всю очередь" if only else "Только следующие")
+        if only and self.list.currentRow() <= self._position:
+            self.list.setCurrentRow(self._position + 1 if self._position + 1 < self.list.count() else -1)
+
     def on_show(self) -> None:
         self.render()
 
@@ -158,6 +281,11 @@ class QueuePage:
     def update_state(self, snap: UiState) -> None:
         # Страница не открыта — снимок очереди не запрашивается.
         if self.active:
+            prefs = getattr(self.widget.window(), "_prefs", None)
+            self.vinyl.drive(
+                snap.is_playing,
+                getattr(prefs, "franky_reduced", False) or getattr(self._vm, "franky_reduced_motion", False),
+            )
             self.render()
 
     # --- снимок ---------------------------------------------------------
@@ -187,6 +315,8 @@ class QueuePage:
         self._items = ()
         self._position = -1
         self.list.clear()
+        self.deck.hide()
+        self.count.clear()
         self.area.show_state(state)
         self._sync_buttons()
 
@@ -215,7 +345,18 @@ class QueuePage:
         restored = self._restore_row(selected, selected_key)
         if restored is not None:
             self.list.setCurrentRow(restored)
+        self._filter()
         self.list.blockSignals(False)
+        now = self._items[self._position] if 0 <= self._position < len(self._items) else None
+        self.deck.setVisible(now is not None)
+        self.vinyl.show_track(now)
+        self.current.set_full_text(f"{now.title}  ·  {now.artists_line}" if now else "")
+        total = (
+            mmss(sum(item.duration_ms or 0 for item in self._items))
+            if all(item.duration_ms for item in self._items)
+            else "—"
+        )
+        self.count.setText(f"ТРЕКОВ  {len(self._items)}   /   {total}")
         if not self._items:
             self.area.show_state(PageState(status=PageStatus.EMPTY, message=EMPTY_MESSAGE))
         else:
@@ -244,7 +385,9 @@ class QueuePage:
         self._enable(self.play_button, has, NOTHING_SELECTED)
         self._enable(self.remove_button, has and not is_current, CURRENT_HINT if is_current else NOTHING_SELECTED)
         self._enable(self.up_button, has and row > 0, NOTHING_SELECTED if not has else "Это первый трек")
-        self._enable(self.down_button, has and row < len(self._items) - 1, NOTHING_SELECTED if not has else "Это последний трек")
+        self._enable(
+            self.down_button, has and row < len(self._items) - 1, NOTHING_SELECTED if not has else "Это последний трек"
+        )
         self._enable(self.clear_button, has_upcoming, NO_UPCOMING)
 
     @staticmethod
@@ -257,20 +400,21 @@ class QueuePage:
             return None
         return row, self._items[row].key
 
-    def _play_row(self, row: int) -> None:
-        slot = self._slot(row)
+    def _play(self, slot: tuple[int, str] | None) -> None:
         if slot is not None:
             position, key = slot
             self._guarded("Играть", lambda: self._vm.play_at(position, key))
 
-    def _remove(self) -> None:
-        slot = self._slot(self._selected_row())
+    def _remove_selected(self) -> None:
+        if self.remove_button.isEnabled():  # текущий трек и пустой выбор не удаляются
+            self._remove(self._slot(self._selected_row()))
+
+    def _remove(self, slot: tuple[int, str] | None) -> None:
         if slot is not None:
             position, key = slot
             self._guarded("Удалить", lambda: self._vm.remove_at(position, key))
 
-    def _shift(self, delta: int) -> None:
-        slot = self._slot(self._selected_row())
+    def _shift(self, slot: tuple[int, str] | None, delta: int) -> None:
         if slot is None:
             return
         position, key = slot
@@ -280,4 +424,14 @@ class QueuePage:
         self._guarded("Переставить", lambda: self._vm.move(position, target, key))
 
     def _clear_upcoming(self) -> None:
-        self._guarded("Очистить следующие", self._vm.clear_upcoming)
+        if (
+            QMessageBox.question(
+                self.widget,
+                "Очередь",
+                "Убрать все треки после текущего?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            == QMessageBox.StandardButton.Yes
+        ):
+            self._guarded("Очистить следующие", self._vm.clear_upcoming)

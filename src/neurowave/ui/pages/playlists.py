@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from neurowave.domain import NamedRef, Track
 
 from ..components.elided import ElidedLabel
 from ..components.page_status import StatefulArea
 from ..components.ref_list import RefList
+from ..components.keys import PlayAllKey
+from ..components.plate import Plate
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import LikeController
@@ -47,18 +49,22 @@ class PlaylistsPage:
 
         body = QWidget()
         outer = QHBoxLayout(body)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.setSpacing(16)
+        outer.setContentsMargins(5, 4, 5, 3)
+        outer.setSpacing(2)
 
-        left = QWidget()
+        left = Plate()
         left.setMaximumWidth(380)
         left.setMinimumWidth(240)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setContentsMargins(17, 26, 17, 18)
         left_layout.setSpacing(8)
-        heading = QLabel("Плейлисты")
-        heading.setObjectName("PageTitle")
-        left_layout.addWidget(heading)
+        from PySide6.QtWidgets import QLineEdit
+
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText("Найти плейлист")
+        self.filter.setClearButtonEnabled(True)
+        self.filter.textChanged.connect(self._filter)
+        left_layout.addWidget(self.filter)
         self.refs = RefList(on_activate=self._on_pick, accessible_name="Плейлисты")
         self.list_area = StatefulArea(self.refs, on_retry=self.reload)
         left_layout.addWidget(self.list_area, 1)
@@ -73,16 +79,15 @@ class PlaylistsPage:
         left_layout.addLayout(edit_row)
         outer.addWidget(left)
 
-        right = QWidget()
+        right = Plate()
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(17, 13, 17, 17)
         right_layout.setSpacing(8)
         head = QHBoxLayout()
+        head.setContentsMargins(13, 0, 13, 0)
         self.title = ElidedLabel("")
-        self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 2}px; font-weight: 600;")
-        self.play_all = QPushButton("Играть всё")
-        self.play_all.setObjectName("PrimaryButton")
-        self.play_all.setMinimumHeight(36)
+        self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 2}px; font-weight: bold;")
+        self.play_all = PlayAllKey("Играть всё")
         self.play_all.setEnabled(False)
         self.play_all.clicked.connect(self._play_all)
         head.addWidget(self.title, 1)
@@ -101,6 +106,10 @@ class PlaylistsPage:
             self.tracks_area.show_state(PageState(status=PageStatus.EMPTY, message=PICK_HINT))
 
     # --- данные ---------------------------------------------------------
+    def _filter(self, text: str):
+        for i, ref in enumerate(self.refs.refs()):
+            self.refs.setRowHidden(i, text.strip().casefold() not in ref.name.casefold())
+
     def reload(self) -> None:
         catalog = self._catalog
         loader = self._loader
@@ -108,9 +117,7 @@ class PlaylistsPage:
             self.list_area.show_state(PageState.unsupported(NO_CATALOG))
             return
         self.list_area.show_state(PageState.loading())
-        self._list_generation = loader.request(
-            LIST_KEY, lambda: catalog.playlists(), "загрузить плейлисты", LIST_EMPTY
-        )
+        self._list_generation = loader.request(LIST_KEY, lambda: catalog.playlists(), "загрузить плейлисты", LIST_EMPTY)
 
     def on_show(self) -> None:
         if not self._requested:
@@ -161,6 +168,7 @@ class PlaylistsPage:
             if result.generation != self._list_generation:
                 return
             self.refs.set_refs(result.state.items)
+            self._filter(self.filter.text())
             self.list_area.show_state(result.state)
             if self._current is not None:
                 self.refs.select_ref(self._current.id)
@@ -172,6 +180,8 @@ class PlaylistsPage:
             return
         state: PageState[Track] = result.state
         self._tracks = state.items
+        self.refs.mosaics[current.id] = self._tracks[:4]
+        self.refs.viewport().update()
         self.table.set_tracks(state.items)
         self.tracks_area.show_state(state)
         self.play_all.setEnabled(state.status is PageStatus.READY)

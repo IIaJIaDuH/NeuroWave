@@ -140,7 +140,26 @@ struct Stage {
                 }
             }
     }
-    template <class F> void surface(const Map &tex, F transform, int row = 0, int step = 6) {
+    // Mesh cells with a visible texel. The rest is fully transparent and never
+    // changes: the animated part of the head only recolours opaque glass and skin.
+    static vector<char> occupied(const Map &tex, int row, int step) {
+        vector<char> cells;
+        for (int y = row + step; y <= W + 24; y += step)
+            for (int x = -24 + step; x <= W + 24; x += step) {
+                // One texel of margin covers the bilinear footprint.
+                int x0 = std::clamp(x - step - 1, 0, W - 1), x1 = std::clamp(x + 2, 0, W - 1);
+                int y0 = std::clamp(y - step - 1, tex.first, tex.limit - 1);
+                int y1 = std::clamp(y + 2, tex.first, tex.limit - 1);
+                bool any = false;
+                for (int v = y0; v <= y1 && !any; v++)
+                    for (int u = x0; u <= x1 && !any; u++)
+                        any = tex.pixels[(v - tex.first) * W + u].a != 0;
+                cells.push_back(any);
+            }
+        return cells;
+    }
+    template <class F> void surface(const Map &tex, const vector<char> &used, F transform, int row, int step) {
+        size_t cell = 0;
         vector<Vertex> prev, cur;
         for (int y = row; y <= W + 24; y += step) {
             cur.clear();
@@ -150,6 +169,8 @@ struct Stage {
             }
             if (prev.size())
                 for (size_t x = 1; x < cur.size(); x++) {
+                    if (!used[cell++])
+                        continue;
                     tri(prev[x - 1], prev[x], cur[x], tex);
                     tri(prev[x - 1], cur[x], cur[x - 1], tex);
                 }

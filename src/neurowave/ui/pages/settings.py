@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -43,12 +43,13 @@ from neurowave.config import SAFE_VOLUME, Paths
 from ..data.catalog import Capability
 from ..data.loader import Loader, LoadResult
 from ..data.page_state import PageStatus
-from ..data.settings_model import DiagRow, diagnostic_report, doctor_rows, sanitize, save_error_text, validate_change
+from ..data.settings_model import EDITABLE, DiagRow, diagnostic_report, doctor_rows, sanitize, save_error_text, validate_change
 from ..components.icons import icon
 from ..soundlab import PENDING_TIMEOUT_S, sentence
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
 from .scroll import scrollable
+from .franky_memory import MEMORY_KEY, MemoryPanel
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +82,22 @@ SECTION_TITLES: tuple[tuple[str, str], ...] = (
 )
 
 _KIND_NAMES = {"error": "StatusError", "warning": "Warning"}
+
+
+#: Уже этой ширины страницы боковая «Памятка» обрезала бы настройки.
+HELP_PANEL_FROM = 1000
+
+
+class _HideWhenNarrow(QObject):
+    def __init__(self, page: QWidget, panel: QWidget, width: int) -> None:
+        super().__init__(page)
+        self._page, self._panel, self._width = page, panel, width
+        page.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self._page and event.type() == QEvent.Type.Resize:
+            self._panel.setVisible(self._page.width() >= self._width)
+        return False
 
 
 @dataclass
@@ -142,12 +159,13 @@ class SettingsPage:
         self._capabilities: dict[str, str] = {}
         self._provider_title: str | None = None
         self._provider_loaded = False
+        self._memory_panel: MemoryPanel | None = None
 
         self.widget = QWidget()
         self.widget.setObjectName("SettingsPage")
         outer = QHBoxLayout(self.widget)
-        outer.setContentsMargins(12, 16, 20, 16)
-        outer.setSpacing(16)
+        outer.setContentsMargins(5, 4, 5, 3)
+        outer.setSpacing(2)
         self.nav = QListWidget()
         self.nav.setObjectName("SettingsNav")
         self.nav.setMinimumWidth(208)
@@ -157,16 +175,37 @@ class SettingsPage:
         self.nav.setStyleSheet(
             f"QListWidget#SettingsNav {{ background-color: transparent; border: none; padding: 4px; }}"
             f"QListWidget#SettingsNav::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
-            "border-radius: 2px; margin: 2px 0; }"
+            "border-radius: 5px; margin: 1px 0; font-size: 16px; }"
             f"QListWidget#SettingsNav::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
-            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #273022; "
-            f"border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
+            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #1f2908; "
+            f"border: 1px solid #66801a; border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
         )
         self.nav.setAccessibleName("Разделы настроек")
         self.stack = QStackedWidget()
         self.stack.setObjectName("SettingsContent")
-        outer.addWidget(self.nav)
+        from ..components.plate import Plate, Tag
+        rail = Plate()
+        rail_column = QVBoxLayout(rail)
+        rail_column.setContentsMargins(12, 26, 12, 20)
+        rail_column.addWidget(self.nav)
+        outer.addWidget(rail)
         outer.addWidget(self.stack, 1)
+        from ..components.meter import Meter
+        self.help_panel=Plate()
+        self.help_panel.setFixedWidth(236)
+        hints=QVBoxLayout(self.help_panel)
+        hints.setContentsMargins(24, 22, 24, 24)
+        hints.setSpacing(16)
+        hints.addWidget(Tag("ПАМЯТКА"))
+        self.help_text=QLabel()
+        self.help_text.setWordWrap(True)
+        hints.addWidget(self.help_text)
+        self.health=Meter("ПРОЙДЕНО  %")
+        hints.addWidget(self.health)
+        hints.addStretch()
+        hints.addWidget(self._muted("Ctrl + F     Поиск\nПробел     Пауза\nF11            Полный экран"))
+        outer.addWidget(self.help_panel)
+        self._help_fit = _HideWhenNarrow(self.widget, self.help_panel, HELP_PANEL_FROM)
         self.section_ids: list[str] = [item_id for item_id, _title in SECTION_TITLES]
 
         builders = {
@@ -201,8 +240,9 @@ class SettingsPage:
         body = QWidget()
         body.setObjectName("SettingsSection")
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(8, 8, 8, 8)
-        card = QWidget()
+        outer.setContentsMargins(0, 0, 0, 0)
+        from ..components.plate import Plate
+        card = Plate()
         card.setObjectName("SettingsCard")
         card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         card.setStyleSheet(
@@ -211,7 +251,7 @@ class SettingsPage:
         )
         outer.addWidget(card, 1)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setContentsMargins(34, 24, 34, 26)
         layout.setSpacing(14)
         heading = QLabel(title)
         heading.setObjectName("SectionTitle")
@@ -297,6 +337,11 @@ class SettingsPage:
         self.soundlab_button.clicked.connect(self._open_sound_lab)
         layout.addWidget(self.soundlab_button)
         layout.addSpacing(8)
+        self.pause_on_loss = QCheckBox("Пауза, когда отключились наушники или другой выход")
+        self.pause_on_loss.setAccessibleName("Пауза при отключении выхода")
+        self.pause_on_loss.toggled.connect(lambda checked: self.submit("pause_on_output_loss", checked))
+        layout.addWidget(self.pause_on_loss)
+        layout.addWidget(self._status_label("pause_on_output_loss"))
         self.boost_label = self._muted()
         layout.addWidget(self.boost_label)
         layout.addStretch(1)
@@ -359,7 +404,7 @@ class SettingsPage:
         self.ai_checkbox = QCheckBox("AI-помощник")
         self.ai_checkbox.setChecked(False)
         self.ai_checkbox.setEnabled(False)
-        self.ai_note = self._muted("Выключен и недоступен до этапа UI-08.")
+        self.ai_note = self._muted("Выключен. Голосовой диджей пока недоступен.")
         self.ai_checkbox.setToolTip(self.ai_note.text())
         layout.addWidget(self.ai_checkbox)
         layout.addWidget(self.ai_note)
@@ -369,12 +414,18 @@ class SettingsPage:
             f"Журнал: {sanitize(str(paths.log_dir / 'neurowave.log'))}",
             f"История прослушивания: {sanitize(str(paths.database_file))}",
             f"Настройки: {sanitize(str(paths.settings_file))}",
+            f"Память Франки (если включали): {sanitize(str(paths.data_dir / 'franky'))}",
         ]
         for text in self.privacy_paths:
             label = QLabel(text)
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             layout.addWidget(label)
+        factory = getattr(self._vm, "memory_control", None)
+        control = factory(paths.data_dir / "franky") if callable(factory) else None
+        if control is not None:
+            self._memory_panel = MemoryPanel(control, self._loader)
+            layout.addWidget(self._memory_panel)
         layout.addStretch(1)
         return body
 
@@ -396,6 +447,7 @@ class SettingsPage:
         layout.addWidget(self.diag_status)
         self.diag_table = QTableWidget(0, 3)
         self.diag_table.setObjectName("TrackTable")
+        self.diag_table.setStyleSheet("font-size: 14px;")
         self.diag_table.setHorizontalHeaderLabels(["Статус", "Проверка", "Подробности"])
         self.diag_table.verticalHeader().setVisible(False)
         self.diag_table.horizontalHeader().setStretchLastSection(True)
@@ -429,12 +481,28 @@ class SettingsPage:
         if row < 0:
             return
         self.stack.setCurrentIndex(row)
+        self.help_text.setText({
+            "general":"Меньше анимации останавливает винил, подсветку и движение Франки. Музыка продолжает играть.",
+            "sound":"В Sound Lab сравните сохранённый профиль A и черновик B. Pure отключает обработку.",
+            "sources":"Укажите папку с музыкой для локального источника. Возможности других источников зависят от сервиса.",
+            "cache":"Задайте объём и срок хранения загруженных треков. Исходные файлы в папке музыки сохранятся.",
+            "privacy":"Отзывы помогают сервису учитывать ваш выбор при подборе музыки.",
+            "diagnostics":"Доля успешных проверок. Подробности и предупреждения есть в отчёте.",
+            "about":"Версия приложения и сведения о сборке.",
+        }.get(self.section_id,""))
+        self.health.setVisible(self.section_id=="diagnostics" and bool(self._rows))
         self._maybe_start_diag()
+        self._maybe_show_memory()
 
     def on_show(self) -> None:
         self._sync_all()
         self._request_provider()
         self._maybe_start_diag()
+        self._maybe_show_memory()
+
+    def _maybe_show_memory(self) -> None:
+        if self.section_id == "privacy" and self._memory_panel is not None:
+            self._memory_panel.on_show()
 
     def _maybe_start_diag(self) -> None:
         if self.section_id == "diagnostics" and not self._diag_started:
@@ -442,7 +510,7 @@ class SettingsPage:
 
     # --- значения ------------------------------------------------------------------
     def _sync_all(self) -> None:
-        for key in ("reduced_motion", "autoplay_wave_feedback", "local_music_dir", "cache_quota_gb", "cache_ttl_days"):
+        for key in EDITABLE:
             self._sync_control(key)
         self._render_boost()
 
@@ -450,6 +518,8 @@ class SettingsPage:
         settings = self._vm.settings_snapshot()
         if key == "reduced_motion":
             self._set_checked(self.reduced_motion, settings.reduced_motion)
+        elif key == "pause_on_output_loss":
+            self._set_checked(self.pause_on_loss, settings.pause_on_output_loss)
         elif key == "autoplay_wave_feedback":
             self._set_checked(self.wave_feedback, settings.autoplay_wave_feedback)
         elif key == "local_music_dir":
@@ -575,7 +645,7 @@ class SettingsPage:
 
     # --- результаты загрузчика ---------------------------------------------------------------------
     def handles(self, key: str) -> bool:
-        return key in (SAVE_KEY, DOCTOR_KEY, PROVIDER_KEY)
+        return key in (SAVE_KEY, DOCTOR_KEY, PROVIDER_KEY, MEMORY_KEY)
 
     def apply(self, result: LoadResult) -> None:
         if result.key == SAVE_KEY:
@@ -584,6 +654,8 @@ class SettingsPage:
             self._apply_doctor(result)
         elif result.key == PROVIDER_KEY:
             self._apply_provider(result)
+        elif result.key == MEMORY_KEY and self._memory_panel is not None:
+            self._memory_panel.apply(result)
 
     def _apply_save(self, result: LoadResult) -> None:
         state = result.state
@@ -690,6 +762,8 @@ class SettingsPage:
         self.diag_table.resizeColumnToContents(0)
         self.diag_table.resizeColumnToContents(1)
         good = sum(1 for row in rows if row.ok)
+        self.health.setVisible(self.section_id=="diagnostics" and bool(rows))
+        self.health.set_level(good/max(1,len(rows)),True)
         self.diag_status.setText(f"Проверка завершена: в порядке {good} из {len(rows)}.")
         self._restyle(self.diag_status, "" if good == len(rows) else "warning")
         self.copy_button.setEnabled(bool(rows))
