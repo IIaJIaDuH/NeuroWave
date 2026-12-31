@@ -43,6 +43,7 @@ class Track:
     url: str | None = None  # страница трека у провайдера (атрибуция)
     # Обложка: https-адрес с маркером «%%» (размер подставит загрузчик) или file://.
     cover_url: str | None = None
+    genre: str | None = None
 
     @property
     def key(self) -> str:

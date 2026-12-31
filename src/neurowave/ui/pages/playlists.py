@@ -9,6 +9,7 @@ from neurowave.domain import NamedRef, Track
 from ..components.elided import ElidedLabel
 from ..components.page_status import StatefulArea
 from ..components.ref_list import RefList
+from ..components.keys import Lever
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import LikeController
@@ -87,7 +88,7 @@ class PlaylistsPage:
         head = QHBoxLayout()
         self.title = ElidedLabel("")
         self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 2}px; font-weight: 600;")
-        self.play_all = QPushButton("Играть всё")
+        self.play_all = Lever("Играть всё")
         self.play_all.setObjectName("PrimaryButton")
         self.play_all.setMinimumHeight(36)
         self.play_all.setEnabled(False)

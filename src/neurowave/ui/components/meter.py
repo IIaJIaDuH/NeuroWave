@@ -8,8 +8,10 @@ from .plate import cached, gradient, mono
 
 
 class Meter(QWidget):
-    def __init__(self, caption: str):
+    def __init__(self, caption: str, *, decibels: bool = False):
         super().__init__()
+        self.decibels = decibels
+        self.has_signal = not decibels
         self.setAccessibleName(caption)
         self.setFixedSize(188, 90)
         self.value = 0.0
@@ -37,6 +39,19 @@ class Meter(QWidget):
         self._sweep.setEndValue(value)
         self._sweep.start()
 
+    def set_rms(self, level: float | None, reduced: bool) -> None:
+        """Диапазон −60…0 dBFS. При потере потока стрелка исчезает."""
+        if self.has_signal != (level is not None):
+            self.has_signal = level is not None
+            self.update()
+        if level is None:
+            self._sweep.stop()
+            self.value = self._target = 0.0
+            self.setAccessibleDescription("Нет сигнала")
+            return
+        self.set_level((level + 60) / 60, reduced)
+        self.setAccessibleDescription(f"{level:.1f} dBFS")
+
     def _face(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.scale(self.width() / 200, self.height() / 96)
@@ -49,10 +64,14 @@ class Meter(QWidget):
         p.save()
         p.rotate(-58)
         for i in range(41):
-            p.setPen(QPen(QColor("#A12A17" if i >= 34 else t.panel), 2 if i % 5 == 0 else 1))
+            p.setPen(QPen(QColor("#A12A17" if i >= (36 if self.decibels else 34) else t.panel), 2 if i % 5 == 0 else 1))
             p.drawLine(0, -70, 0, -58 if i % 5 == 0 else -65)
             if i % 10 == 0:
-                p.drawText(QRectF(-12, -84, 24, 13), Qt.AlignmentFlag.AlignCenter, str(i * 5 // 2))
+                p.drawText(
+                    QRectF(-12, -84, 24, 13),
+                    Qt.AlignmentFlag.AlignCenter,
+                    str(-60 + i * 3 // 2 if self.decibels else i * 5 // 2),
+                )
             p.rotate(2.9)
         p.restore()
         p.setPen(QColor(t.panel))
@@ -65,6 +84,8 @@ class Meter(QWidget):
             p.scale(self.width() / 200, self.height() / 96)
             p.setClipRect(6, 6, 188, 84)
             p.translate(100, 94)
+            if not self.has_signal:
+                return
             p.rotate(-58 + 116 * self.value)
             p.setPen(QPen(QColor(t.black), 2))
             p.drawLine(0, 0, 0, -72)

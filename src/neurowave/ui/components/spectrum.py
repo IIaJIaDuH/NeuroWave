@@ -15,13 +15,15 @@ from time import monotonic
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QHideEvent, QPaintEvent, QPainter, QPen, QShowEvent
+from PySide6.QtGui import QColor, QFont, QHideEvent, QPaintEvent, QPainter, QPen, QShowEvent, QLinearGradient
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ...franky.capture import LIVE, NO_AUDIO, WAIT, Capture
 from ...franky.engine import FRAME_TTL
 from ...franky.levels import BAND_CHOICES, LevelFrame, band_edges_hz, merge_bands
+from .meter import Meter
+from .plate import Plate
 from ..state import UiPreferences
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
@@ -72,6 +74,7 @@ class SpectrumView(QWidget):
         self.setMinimumSize(260, 170)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setAccessibleName("Спектр, dBFS")
+        self.stage = False
         self.bands: tuple[float, ...] = ()
         self._edges = band_edges_hz(BAND_CHOICES[0])
 
@@ -104,7 +107,9 @@ class SpectrumView(QWidget):
             if db % 30 == 0:
                 painter.setPen(muted)
                 box = QRectF(0, min(max(0.0, y - 8), self.height() - 16), rect.left() - 6, 16)
-                painter.drawText(box, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, db_text(float(db))[:-2])
+                painter.drawText(
+                    box, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, db_text(float(db))[:-2]
+                )
         for hz in FREQUENCIES:
             x = rect.left() + self.position(hz) * rect.width()
             painter.setPen(grid)
@@ -114,11 +119,20 @@ class SpectrumView(QWidget):
             painter.drawText(QRectF(x - 20, rect.bottom() + 4, 40, 16), Qt.AlignmentFlag.AlignCenter, text)
         if self.bands:
             step = rect.width() / len(self.bands)
-            bar = QColor(DEEP_SPACE.cyan)
+            bar: QColor | QLinearGradient
+            if self.stage:
+                bar = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                bar.setColorAt(0, QColor(DEEP_SPACE.mint))
+                bar.setColorAt(0.62, QColor(DEEP_SPACE.cyan))
+                bar.setColorAt(1, QColor(DEEP_SPACE.violet))
+            else:
+                bar = QColor(DEEP_SPACE.cyan)
             for i, level in enumerate(self.bands):
                 height = (1 - max(FLOOR_DB, min(0.0, level)) / FLOOR_DB) * rect.height()
                 if height > 0:
-                    painter.fillRect(QRectF(rect.left() + i * step + 1, rect.bottom() - height, max(1, step - 2), height), bar)
+                    painter.fillRect(
+                        QRectF(rect.left() + i * step + 1, rect.bottom() - height, max(1, step - 2), height), bar
+                    )
         painter.end()
 
 
@@ -157,7 +171,9 @@ class LevelBars(QWidget):
                 continue
             peak, rms = self.levels[0][i], self.levels[1][i]
             height = (1 - max(METER_FLOOR_DB, min(0.0, rms)) / METER_FLOOR_DB) * column.height()
-            painter.fillRect(QRectF(column.left(), column.bottom() - height, column.width(), height), QColor(DEEP_SPACE.cyan))
+            painter.fillRect(
+                QRectF(column.left(), column.bottom() - height, column.width(), height), QColor(DEEP_SPACE.cyan)
+            )
             if peak > METER_FLOOR_DB:
                 y = column.top() + min(0.0, peak) / METER_FLOOR_DB * column.height()
                 color = DEEP_SPACE.amber if peak > -0.1 else DEEP_SPACE.ivory
@@ -171,11 +187,12 @@ def _meter(generation: int) -> Any:
     return Meter(generation)
 
 
-class AnalyzerCard(QWidget):
+class AnalyzerCard(Plate):
     """Подписчик общего захвата. Всё состояние меняется в GUI-потоке."""
 
-    def __init__(self, vm: PlayerViewModel) -> None:
+    def __init__(self, vm: PlayerViewModel, *, stage: bool = False) -> None:
         super().__init__()
+        self.stage = stage
         self._vm = vm
         self._prefs = UiPreferences()
         self.capture = Capture(hub=vm.pcm, analyzer=_meter)
@@ -192,13 +209,9 @@ class AnalyzerCard(QWidget):
         self._timer.timeout.connect(self._advance)
 
         self.setObjectName("AnalyzerCard")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(
-            f"#AnalyzerCard {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; "
-            f"border-radius: {DEEP_SPACE.radius_card}px; }}"
-        )
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 10, 16, 10)
+        layout.setContentsMargins(21, 12, 21, 12)
         layout.setSpacing(10)
         header = QHBoxLayout()
         title = QLabel("СПЕКТР И УРОВНИ")
@@ -206,6 +219,8 @@ class AnalyzerCard(QWidget):
         header.addWidget(title)
         self.status = QLabel(OFF)
         self.status.setObjectName("Muted")
+        self.status.setMinimumWidth(0)
+        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.status.setAccessibleDescription("Состояние анализатора")  # имя для чтеца: сам текст
         header.addSpacing(8)
         header.addWidget(self.status, 1)
@@ -232,15 +247,27 @@ class AnalyzerCard(QWidget):
         row = QHBoxLayout()
         row.setSpacing(16)
         self.spectrum = SpectrumView()
+        if self.stage:
+            self.spectrum.stage = True
+            self.spectrum.setMinimumHeight(104)
+            self.spectrum.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         row.addWidget(self.spectrum, 1)
         self.bars = LevelBars()
         row.addWidget(self.bars)
         grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
+        grid.setHorizontalSpacing(8)
+        self.needles = (Meter("L   RMS", decibels=True), Meter("R   RMS", decibels=True))
+        pair = QHBoxLayout()
+        pair.setSpacing(3)
+        for dial in self.needles:
+            dial.setFixedSize(100, 51)
+            dial.setToolTip(f"{dial.accessibleName()}  ·  −60…0 dBFS")
+            pair.addWidget(dial)
+        grid.addLayout(pair, 0, 0, 1, 3)
         self.numbers: dict[tuple[str, int], QLabel] = {}
         for column, name in enumerate(("L", "R"), 1):
-            grid.addWidget(self._caption(name), 0, column, Qt.AlignmentFlag.AlignRight)
-        for line, name in enumerate(("Пик", "RMS"), 1):
+            grid.addWidget(self._caption(name), 1, column, Qt.AlignmentFlag.AlignRight)
+        for line, name in enumerate(("Пик", "RMS"), 2):
             grid.addWidget(self._caption(name), line, 0)
             for column in (0, 1):
                 value = QLabel("—")
@@ -250,13 +277,17 @@ class AnalyzerCard(QWidget):
                 value.setAccessibleDescription(f"{name} {'LR'[column]}, dBFS")
                 self.numbers[name, column] = value
                 grid.addWidget(value, line, column + 1)
-        grid.addWidget(self._caption("dBFS"), 3, 2, Qt.AlignmentFlag.AlignRight)
+        grid.addWidget(self._caption("dBFS"), 1, 0, Qt.AlignmentFlag.AlignRight)
         grid.setRowStretch(4, 1)
         row.addLayout(grid)
         content.addLayout(row)
         note = self._caption(NOTE)
         note.setWordWrap(True)
+        if self.stage:
+            note.setText("RMS за 300 мс  ·  Пик за 1 с  ·  После обработки, до устройства")
+            self.setToolTip(NOTE)
         content.addWidget(note)
+        self.note = note
         layout.addWidget(self.body)
 
         self.attach(self._prefs)
@@ -272,7 +303,8 @@ class AnalyzerCard(QWidget):
     def attach(self, prefs: UiPreferences) -> None:
         """Взять сохранённый выбор окна. По умолчанию анализатор выключен."""
         self._prefs = prefs
-        for widget, value in ((self.band_buttons[prefs.soundlab_bands], True), (self.toggle, prefs.soundlab_analyzer)):
+        enabled = prefs.stage_analyzer if self.stage else prefs.soundlab_analyzer
+        for widget, value in ((self.band_buttons[prefs.soundlab_bands], True), (self.toggle, enabled)):
             blocked = widget.blockSignals(True)
             widget.setChecked(value)
             widget.blockSignals(blocked)
@@ -280,14 +312,23 @@ class AnalyzerCard(QWidget):
 
     def _show_mode(self) -> None:
         on = self.toggle.isChecked()
-        self.body.setVisible(on)
+        self.body.setVisible(on or self.stage)
+        if self.stage:
+            self.note.setText(
+                "RMS за 300 мс  ·  Пик за 1 с  ·  После обработки, до устройства"
+                if on
+                else "Включите анализатор для измерения потока плеера. Звук не сохраняется."
+            )
         for button in self.band_buttons.values():
             button.setVisible(on)
         if not on:
             self._say(OFF)
 
     def _toggled(self, on: bool) -> None:
-        self._prefs.soundlab_analyzer = on
+        if self.stage:
+            self._prefs.stage_analyzer = on
+        else:
+            self._prefs.soundlab_analyzer = on
         self._show_mode()
         self.update_state(self._vm.snapshot())
 
@@ -332,6 +373,9 @@ class AnalyzerCard(QWidget):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        # Два независимых разрешения, общий выбор разрешения спектра.
+        if not self.band_buttons[self._prefs.soundlab_bands].isChecked():
+            self.band_buttons[self._prefs.soundlab_bands].setChecked(True)
         self.update_state(self._vm.snapshot())
 
     def hideEvent(self, event: QHideEvent) -> None:
@@ -381,6 +425,8 @@ class AnalyzerCard(QWidget):
         peaks = (self._held[0][0], self._held[1][0])
         rms = frames[-1].rms
         self.bars.show_levels((peaks, rms))
+        for dial, level in zip(self.needles, rms, strict=True):
+            dial.set_rms(level, self._vm.franky_reduced_motion)
         if now - self._numbers_at >= NUMBERS_S:
             self._numbers_at = now
             self._show_numbers(peaks, rms)
@@ -401,8 +447,11 @@ class AnalyzerCard(QWidget):
         self._clear_readings()
         self.spectrum.show_bands((), self._prefs.soundlab_bands)
         self.bars.show_levels(None)
+        for dial in self.needles:
+            dial.set_rms(None, True)
         self._show_numbers((None, None), (None, None))
 
     def _say(self, text: str) -> None:
         if self.status.text() != text:
             self.status.setText(text)
+            self.status.setToolTip(text)

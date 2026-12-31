@@ -52,7 +52,7 @@ class LibraryPage:
         self.count = counter()
         head.addWidget(self.count)
         self.group = QComboBox()
-        self.group.addItems(["Альбомы", "Исполнители"])
+        self.group.addItems(["Альбомы", "Исполнители", "Жанры"])
         self.group.setAccessibleName("Группировка")
         head.addWidget(self.group)
         self.list_mode = QCheckBox("Список")
@@ -60,7 +60,7 @@ class LibraryPage:
         layout.addLayout(head)
         row = QHBoxLayout()
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Фильтр по названию, исполнителю, альбому")
+        self.filter.setPlaceholderText("Фильтр по названию, исполнителю, альбому или жанру")
         self.filter.setAccessibleName("Фильтр медиатеки")
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._on_filter)
@@ -147,7 +147,7 @@ class LibraryPage:
 
     def _sync_no_match(self) -> None:
         tracks = self.table.displayed_tracks()
-        self.shelf.regroup(self.group.currentIndex() == 1)
+        self.shelf.regroup(artist=self.group.currentIndex() == 1, genre=self.group.currentIndex() == 2)
         shown = len(tracks)
         duration = mmss(sum(track.duration_ms or 0 for track in tracks))
         self.count.setText(

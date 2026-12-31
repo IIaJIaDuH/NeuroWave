@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from neurowave.domain import Track
 
 from ..components.page_status import StatefulArea
+from ..components.keys import Lever
 from ..components.track_table import TrackTable,COL_STATUS
 from ..components.plate import counter
 from ..data.catalog import CatalogGateway
@@ -58,7 +59,7 @@ class FavoritesPage:
         row.addWidget(title)
         self.count=counter("ТРЕКОВ  0")
         row.addWidget(self.count)
-        self.play_all=QPushButton("▶   Играть всё")
+        self.play_all = Lever("Играть всё")
         self.play_all.setObjectName("PrimaryButton")
         self.play_all.setEnabled(False)
         row.addWidget(self.play_all)

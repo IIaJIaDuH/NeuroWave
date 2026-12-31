@@ -12,6 +12,7 @@ from ..components.page_status import PageStatusView
 from ..components.scope import Scope
 from ..components.knob import Knob
 from ..components.plate import Plate, counter
+from ..components.keys import Lever
 from ..components.track_table import TrackTable, COL_SOURCE
 from ..data.like_controller import LikeController
 from ..data.catalog import CatalogGateway
@@ -101,6 +102,9 @@ class WavePage:
             knob.setValue(50)
             value = counter(KEEP)
             label = QLabel(name)
+            knob.valueChanged.connect(lambda n, text=label, title=name: text.setText(f"{title}  {n}"))
+            label.setText(f"{name}  {knob.value()}")
+            label.setToolTip("Положение ручки от 0 до 100. Под ней показан режим, который получит сервис.")
             knob.valueChanged.connect(lambda _, i=index: self._touch(i))
             self.knobs.append(knob)
             self.values.append(value)
@@ -116,7 +120,7 @@ class WavePage:
         self.apply_knobs.setToolTip("Сохранить режим подбора в аккаунте. На текущий трек не влияет.")
         self.apply_knobs.clicked.connect(self._tune)
         buttons.addWidget(self.apply_knobs)
-        self.skip_button = QPushButton("Пропустить    ▶▶")
+        self.skip_button = Lever("Пропустить    ▶▶")
         self.skip_button.setObjectName("PrimaryButton")
         self.skip_button.setMinimumHeight(42)
         self.skip_button.setAccessibleName("Пропустить трек волны")
@@ -292,6 +296,7 @@ class WavePage:
         state = self._state
         ready = state.status is PageStatus.READY
         self.status.setText(WAVE_ON if self._wave_active else WAVE_OFF)
+        self.start_button.setText("Новая волна" if self._wave_active else "Запустить волну")
         self.heading.setText("В эфире" if self._wave_active else "Не в эфире")
         track = self._track
         self.current_track.setVisible(track is not None)

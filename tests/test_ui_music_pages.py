@@ -1296,3 +1296,21 @@ def test_wave_feedback_targets_clicked_track_once(make_page, qapp) -> None:
     assert table.feedback_enabled
     page.update_state(UiState(wave_active=False))
     assert not table.feedback_enabled
+
+
+def test_shelf_genres_group_filter_and_play(make_page, core):
+    from dataclasses import replace
+
+    player, model = core
+    page, loader, catalog = make_library(make_page, ManualLoader(auto=True))
+    catalog.values["liked"] = [replace(make_track(i), genre=g) for i, g in
+                               enumerate(("Рок", "рок", None, "Электроника"), 1)]
+    page.on_show()
+    pump(page, loader)
+    page.group.setCurrentText("Жанры")
+    assert sorted(map(len, page.shelf.groups.values())) == [1, 1, 2]
+    page.filter.setText("РОК")
+    assert [t.id for t in page.table.displayed_tracks()] == ["1", "2"]
+    page.shelf.activated.emit(page.table.model().index(0, 0))
+    assert model.dispatcher.wait_idle(3)
+    assert [t.id for t in player.queue.items] == ["1", "2"]

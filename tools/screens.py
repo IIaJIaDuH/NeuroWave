@@ -15,9 +15,36 @@ from neurowave.player import PlayerService
 from neurowave.domain import NamedRef, SearchResults
 from neurowave.providers.yandex.adapter import YandexMusicAdapter
 from neurowave.ui.app import _build_window
+from neurowave.ui.components.transition import PageTransition
 from neurowave.ui.viewmodel import PlayerViewModel
 from tests.conftest import FakeAdapter, make_track
 from tests.test_ui_music_pages import FakeCatalog, ManualLoader
+
+
+def show_measurement(card):
+    """Измеряем два канала детерминированного тестового шума прямо в памяти."""
+    from time import monotonic
+    import numpy as np
+    from neurowave.franky.analyzer import HOP
+    from neurowave.franky.meter import Meter
+
+    now = monotonic()
+    rng = np.random.default_rng(1931)
+    noise = rng.normal(size=(HOP * 20, 2))
+    signal = np.cumsum(noise, axis=0)
+    signal -= signal.mean(axis=0)
+    signal = signal / np.max(np.abs(signal), axis=0) * [0.59, 0.32]
+    data = np.asarray(signal * 32767, dtype="<i2")
+    meter = Meter(1)
+    frames = []
+    for i, chunk in enumerate(np.split(data, 20)):
+        frame = meter.push(chunk.tobytes(), now - (19 - i) * 0.02)
+        if frame:
+            frames.append(frame)
+    card._show_frames(frames, now)
+    for needle in card.needles:
+        needle._sweep.setCurrentTime(needle._sweep.duration())
+    card.status.setText("Тестовый шум  ·  48 кГц")
 
 
 def run(out: Path, width: int = 1366, height: int = 768):
@@ -92,6 +119,10 @@ def run(out: Path, width: int = 1366, height: int = 768):
                 w._sidebar.select(name)
             if name == "soundlab":
                 w._soundlab.rack.preset("Тёплый")
+                w._soundlab.analyzer.toggle.setChecked(True)
+            if name == "spectrum":
+                w._nowplaying.scope.toggle.setChecked(True)
+                w._nowplaying.scope.band_buttons[64].click()
             if name == "wave":
                 for knob, value in zip(w._music_pages["wave"].knobs, [65, 81, 73, 38], strict=True):
                     knob.setValue(value)
@@ -105,13 +136,21 @@ def run(out: Path, width: int = 1366, height: int = 768):
                 w._music_pages[name].open_ref(refs[0])
             w._drain_pages()
             w._refresh()
-            QTest.qWait(130)
+            QTest.qWait(150)
+            transition = w.findChild(PageTransition)
+            for _ in range(60):
+                if not transition.isVisible():
+                    break
+                QTest.qWait(20)
+            assert not transition.isVisible(), name
             app.processEvents()
             target = w._mini_player() if name == "mini" else w
             print(name, target.size(), target.minimumSizeHint(), flush=True)
             if name == "home" and height >= 768:
                 assert w._music_pages["home"].widget.verticalScrollBar().maximum() == 0
             assert (target.width(), target.height()) == ((420, 160) if name == "mini" else (width, height))
+            if name in ("soundlab", "spectrum"):
+                show_measurement(w._soundlab.analyzer if name == "soundlab" else w._nowplaying.scope)
             assert target.grab().save(str(out / (name + ".png")))
     finally:
         w.close()

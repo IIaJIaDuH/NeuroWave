@@ -17,7 +17,7 @@ from ..components.elided import ElidedLabel
 from ..components.cover import CoverView
 from ..theme import DEEP_SPACE as t
 from PySide6.QtWidgets import QPushButton
-from PySide6.QtCore import QSize
+from ..components.keys import InstrumentKey
 from collections.abc import Callable
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import LikeController
@@ -57,7 +57,8 @@ class HomePage:
         self.hero = WaveHero(self._wave_intro, height=222)
         self.source = self.hero.description
         self.wave_button = self.hero.start_button
-        self.wave_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
+        self._wave_active = False
+        self.wave_button.clicked.connect(lambda: self.navigate("wave") if self._wave_active else guarded("Волна", vm.start_wave))
         outer.addWidget(self.hero)
 
         row = QHBoxLayout()
@@ -127,22 +128,14 @@ class HomePage:
         self._first: Track | None = None
         bank.addWidget(self.resume)
         controls.addWidget(resume, 2)
-        for section, title, glyph in [
-            ("wave", "Моя волна", "wave"),
-            ("soundlab", "Sound Lab", "soundlab"),
-            ("franky", "DJ Franky", "headphones"),
+        for section, title in [
+            ("wave", "Моя волна"),
+            ("soundlab", "Sound Lab"),
+            ("franky", "DJ Franky"),
         ]:
-            module = Plate()
-            strip = QVBoxLayout(module)
-            strip.setContentsMargins(15, 14, 15, 14)
-            button = QPushButton("  " + title)
-            button.setIcon(icon(glyph, t.mint, 26))
-            button.setIconSize(QSize(26, 26))
-            button.setMinimumHeight(48)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button = InstrumentKey(title, section)
             button.clicked.connect(lambda _, sid=section: self.navigate(sid))
-            strip.addWidget(button)
-            controls.addWidget(module, 1)
+            controls.addWidget(button, 1)
         outer.addLayout(controls)
         self.widget: QScrollArea = scrollable(body)
         self.hero.follow_viewport(self.widget.viewport())
@@ -194,6 +187,9 @@ class HomePage:
         if self.resume.property("playing") != snap.is_playing:
             self.resume.setProperty("playing", snap.is_playing)
             self.resume.setIcon(icon("pause" if snap.is_playing else "play", t.mint, 20))
+        if self._wave_active != snap.wave_active:
+            self._wave_active = snap.wave_active
+            self.wave_button.setText("Настроить волну" if snap.wave_active else "Запустить волну")
         text = "Волна играет" if snap.wave_active else self._wave_intro
         if self.source.text() != text:
             self.source.setText(text)

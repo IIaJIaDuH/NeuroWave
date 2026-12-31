@@ -276,7 +276,7 @@ class _FilterProxy(QSortFilterProxyModel):
         if not isinstance(model, TrackTableModel):
             return True
         track = model.tracks()[source_row]
-        haystack = " ".join((track.title, " ".join(track.artists), track.album or "")).casefold()
+        haystack = " ".join((track.title, " ".join(track.artists), track.album or "", track.genre or "")).casefold()
         return self._needle in haystack
 
 

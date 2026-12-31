@@ -115,11 +115,13 @@ QToolTip {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover};
     border: 1px solid {DEEP_SPACE.border}; padding: 6px; }}
 QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.mint}; }}
 QLabel#RackLabel {{ color: #C1C9C5; font-size: 11px; font-weight: 700; letter-spacing: 1.6px; }}
-#NowPlayingMode {{ background: transparent; border: 1px solid transparent; color: {DEEP_SPACE.muted};
-    border-radius: 3px; padding: 6px 12px; }}
+#NowPlayingMode {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {DEEP_SPACE.hover},stop:1 {DEEP_SPACE.midnight});
+    border: 1px solid {DEEP_SPACE.steel}; border-bottom: 2px solid {DEEP_SPACE.black}; color: {DEEP_SPACE.muted};
+    border-radius: 3px; padding: 7px 10px; }}
 #NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}
-#NowPlayingMode:checked {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.mint};
-    border: 1px solid {DEEP_SPACE.border}; font-weight: 600; }}
+#NowPlayingMode:checked, QTabBar::tab:selected {{ background: {DEEP_SPACE.mint}; color: {DEEP_SPACE.black};
+    border: 1px solid {DEEP_SPACE.mint}; border-bottom: 2px solid {DEEP_SPACE.steel}; font-weight: 700; }}
+#NowPlayingMode:focus {{ border: 2px solid {DEEP_SPACE.ivory}; }}
 """
 
 #: Подписи событий ядра для строки статуса: служебные имена пользователю не показываем.
@@ -469,7 +471,10 @@ def _build_window(
         LikeBook(), catalog, page_loader, confirm_unlike if confirm_unlike is not None else ask_unlike
     )
     topbar = Topbar(lambda: sidebar.select("settings"))
+    from .components.transition import PageTransition
+
     pages = QStackedWidget()
+    transition = PageTransition(pages)
     from PySide6.QtWidgets import QSizePolicy
     pages.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Ignored)
     page_index: dict[str, int] = {}
@@ -519,7 +524,10 @@ def _build_window(
         current["section"] = item.id
         if item.id == "franky":
             nowplaying.mode_buttons["franky"].setChecked(True)
-        pages.setCurrentIndex(page_index["nowplaying" if item.id == "franky" else item.id])
+        transition.switch(
+            page_index["nowplaying" if item.id == "franky" else item.id],
+            prefs.franky_reduced or vm.franky_reduced_motion,
+        )
         queue_page.active = item.id == "queue"
         if item.id == "settings":
             settings_page.on_show()

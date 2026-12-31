@@ -59,3 +59,38 @@ def test_vinyl_has_no_background_timer(app):
         assert not disc._motor.isActive()
     finally:
         disc.close()
+
+
+def test_tonearm_stops_on_hide_and_obeys_reduced_motion(app):
+    disc = Vinyl(190, arm=True)
+    disc.show()
+    try:
+        disc.drive(True, False)
+        assert disc._drop.state() == disc._drop.State.Running
+        disc.hide()
+        assert disc._drop.state() == disc._drop.State.Stopped
+        disc.show()
+        disc.drive(False, True)
+        assert disc._arm_angle == -2 and not disc._motor.isActive()
+    finally:
+        disc.close()
+
+
+def test_switch_does_not_keep_snapshot_or_animate_reduced_mode(app):
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+    from neurowave.ui.components.transition import PageTransition
+
+    pages = QStackedWidget()
+    pages.addWidget(QWidget())
+    pages.addWidget(QWidget())
+    effect = PageTransition(pages)
+    pages.show()
+    try:
+        effect.switch(1, False)
+        assert pages.currentIndex() == 1 and effect.isVisible()
+        effect.fade.setCurrentTime(effect.fade.duration())
+        assert effect.isHidden() and effect.frame.isNull()
+        effect.switch(0, True)
+        assert pages.currentIndex() == 0 and effect.isHidden() and effect.frame.isNull()
+    finally:
+        pages.close()

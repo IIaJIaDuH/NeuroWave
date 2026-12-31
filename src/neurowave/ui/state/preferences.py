@@ -49,6 +49,7 @@ class UiPreferences:
     franky_audio: bool = False
     franky_reduced: bool = False
     #: Спектр и уровни в Sound Lab: включаются вручную, 32 или 64 полосы.
+    stage_analyzer: bool = False
     soundlab_analyzer: bool = False
     soundlab_bands: int = 32
 
@@ -105,6 +106,7 @@ _CHECKS: dict[str, Callable[[object], bool]] = {
     "franky_auto": _is_bool,
     "franky_audio": _is_bool,
     "franky_reduced": _is_bool,
+    "stage_analyzer": _is_bool,
     "soundlab_analyzer": _is_bool,
     "soundlab_bands": _is_band_count,
 }

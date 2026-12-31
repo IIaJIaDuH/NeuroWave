@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main, feat/franky-console]
+    branches: [main, feat/franky-console, feat/console-finish]
   pull_request:
 
 jobs:

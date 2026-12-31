@@ -73,7 +73,9 @@ class _Sleeve(QStyledItemDelegate):
         title, sub = track.title, track.artists_line
         if self.view.records:
             title = track.artists_line if self.view.artist else track.album or track.title
-            sub = f"Треков: {len(group)}" if self.view.artist else track.artists_line
+            if self.view.genre:
+                title = track.genre or "Без жанра"
+            sub = f"Треков: {len(group)}" if self.view.artist or self.view.genre else track.artists_line
         for i, text in enumerate([title, sub]):
             font = option.font
             font.setPixelSize(13 if not i else 12)
@@ -95,6 +97,7 @@ class Shelf(QListView):
         self.table = table
         self.covers = None
         self.artist = False
+        self.genre = False
         self.groups: dict[int, tuple] = {}
         self.setAccessibleName("Полка пластинок" if records else "Недавно слушали")
         self.setViewMode(QListView.ViewMode.IconMode)
@@ -133,12 +136,15 @@ class Shelf(QListView):
     def _ready(self, url):
         self.viewport().update()
 
-    def regroup(self, artist=False):
+    def regroup(self, artist=False, genre=False):
         self.artist = artist
+        self.genre = genre
         groups: dict[tuple, int] = {}
         self.groups.clear()
         for row, track in enumerate(self.table.displayed_tracks()):
             key = track.artists if artist else (track.artists, track.album or track.key)
+            if genre:
+                key = ((track.genre or "").casefold(),)
             self.setRowHidden(row, key in groups)
             first = groups.setdefault(key, row)
             self.groups[first] = self.groups.get(first, ()) + (track,)

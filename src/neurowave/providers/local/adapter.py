@@ -93,6 +93,9 @@ def _read_tags(path: Path) -> dict[str, Any]:
     album = text(tag.album)
     if album:
         result["album"] = album
+    genre = text(getattr(tag, "genre", None))
+    if genre:
+        result["genre"] = genre
     if tag.duration:
         result["duration_ms"] = int(float(tag.duration) * 1000)
     if tag.bitrate:
@@ -191,6 +194,7 @@ class LocalMusicAdapter:
             title=str(tags.get("title") or fallback_title),
             artists=tuple(tags.get("artists") or fallback_artists),
             album=tags.get("album") or fallback_album,
+            genre=tags.get("genre"),
             duration_ms=tags.get("duration_ms"),
             available=True,
             provider=self.provider,

@@ -1,7 +1,7 @@
 """Прямой привод. Статичный блик и бороздки кешируются, вращается этикетка."""
 
 from time import monotonic
-from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QVariantAnimation, QEasingCurve
 from PySide6.QtGui import QPainter, QConicalGradient, QColor, QPen, QPixmap, QPainterPath
 from ..theme import DEEP_SPACE as t
 from .cover import CoverView, placeholder_pixmap
@@ -49,6 +49,11 @@ class Vinyl(CoverView):
         self.setObjectName("Transparent")
         self._angle = 0.0
         self._down = False
+        self._arm_angle = -2.0
+        self._drop = QVariantAnimation(self)
+        self._drop.setDuration(290)
+        self._drop.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self._drop.valueChanged.connect(self._pose_arm)
         self._spinning = False
         self._last = 0.0
         self._deck: QPixmap | None = None
@@ -62,10 +67,21 @@ class Vinyl(CoverView):
         self._last = now
         self.update()
 
+    def _pose_arm(self, angle):
+        self._arm_angle = angle
+        self.update()
+
     def drive(self, playing: bool, reduced: bool):
-        if self._down != playing:
+        if self.arm and (self._down != playing or (reduced and self._drop.state() == QVariantAnimation.State.Running)):
             self._down = playing
-            self.update()
+            self._drop.stop()
+            target = 21.0 if playing else -2.0
+            if reduced or not self.isVisible():
+                self._pose_arm(target)
+            else:
+                self._drop.setStartValue(self._arm_angle)
+                self._drop.setEndValue(target)
+                self._drop.start()
         self._spinning = playing and not reduced
         self._sync()
 
@@ -82,6 +98,8 @@ class Vinyl(CoverView):
 
     def hideEvent(self, event):
         self._motor.stop()
+        self._drop.stop()
+        self._arm_angle = 21.0 if self._down else -2.0
         super().hideEvent(event)
 
     def paintEvent(self, event):
@@ -108,7 +126,7 @@ class Vinyl(CoverView):
                 p.translate(174, -166)
                 p.setBrush(gradient(-20, 40, t.rim, t.steel, t.black))
                 p.drawEllipse(QPointF(), 21, 21)
-                p.rotate(21 if self._down else -2)
+                p.rotate(self._arm_angle)
                 arm = QPainterPath(QPointF())
                 arm.lineTo(0, 145)
                 arm.quadTo(0, 165, -12, 177)

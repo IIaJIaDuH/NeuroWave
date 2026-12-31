@@ -731,6 +731,7 @@ class YandexMusicAdapter:
                     artists.append(name.strip())
 
         album: str | None = None
+        genre = getattr(item, "genre", None)
         raw_albums = getattr(item, "albums", None)
         if isinstance(raw_albums, str):
             album = raw_albums.strip() or None
@@ -739,6 +740,8 @@ class YandexMusicAdapter:
                 title = entry if isinstance(entry, str) else getattr(entry, "title", None)
                 if isinstance(title, str) and title.strip():
                     album = title.strip()
+                    if not isinstance(genre, str) or not genre.strip():
+                        genre = getattr(entry, "genre", None)
                     break
 
         title = getattr(item, "title", None)
@@ -754,6 +757,7 @@ class YandexMusicAdapter:
             title=title,
             artists=tuple(artists),
             album=album,
+            genre=genre.strip() if isinstance(genre, str) and genre.strip() else None,
             duration_ms=duration,
             available=_as_bool(getattr(item, "available", None)),
             liked=liked,

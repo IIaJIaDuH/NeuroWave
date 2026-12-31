@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QSizePolicy, QButtonGroup, QHBoxLayout, QLabel, QP
 from ..components.cover import COVER_SIZE_LARGE, CoverService, CoverView
 from ..components.elided import ElidedLabel
 from ..components.vinyl import Vinyl
-from ..components.scope import Scope
+from ..components.spectrum import AnalyzerCard
 from ..components.transport import Guarded, LikeButton, ProgressControl, TransportRow
 from ..data.like_controller import LikeController
 from ..data.shell_policy import IdleHider
@@ -44,6 +44,7 @@ MODES: dict[str, tuple[str, str]] = {
 MODE_TIPS = {
     "minimal": "Крупные название и исполнитель",
     "album": "Крупная обложка трека",
+    "spectrum": "Спектр на 32 или 64 полосы, пик и RMS двух каналов",
     "franky": "DJ Franky 2.0 · мимика и движение в ритм музыки",
 }
 NO_COVER_TEXT = "нет обложки"
@@ -99,7 +100,7 @@ class NowPlayingPage(QWidget):
         self.header.setObjectName("Transparent")
         header = QHBoxLayout(self.header)
         header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(8)
+        header.setSpacing(2)
         self.mode_buttons: dict[str, QPushButton] = {}
         group = QButtonGroup(self)
         group.setExclusive(True)
@@ -140,9 +141,10 @@ class NowPlayingPage(QWidget):
         root.addWidget(self.mode_note)
         self.mode_note.hide()
         self.vinyl = Vinyl(260, request_size=COVER_SIZE_LARGE, service=covers, arm=True)
-        self.scope = Scope(spectrum=True)
-        if vm is not None:
-            self.scope.attach(vm, prefs)
+        # Автономное демо портрета может работать без модели плеера.
+        self.scope = AnalyzerCard(vm, stage=True) if vm is not None else QWidget()
+        if isinstance(self.scope, AnalyzerCard):
+            self.scope.attach(prefs)
         self.stage = QWidget()
         self.stage.setObjectName("Transparent")
         self.stage.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -150,7 +152,7 @@ class NowPlayingPage(QWidget):
         vinyl_layout.setContentsMargins(0, 0, 0, 0)
         vinyl_layout.addWidget(self.vinyl, 0, Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self.stage, 20)
-        root.addWidget(self.scope, 4)
+        root.addWidget(self.scope, 16)
 
         # --- центр: обложка (Album Focus), название и исполнитель ----------------
         root.addStretch(1)
@@ -223,7 +225,8 @@ class NowPlayingPage(QWidget):
         self.vinyl.drive(
             snap.is_playing, self._prefs.franky_reduced or getattr(self._vm, "franky_reduced_motion", False)
         )
-        self.scope.snapshot(snap)
+        if isinstance(self.scope, AnalyzerCard) and self.scope.isVisible():
+            self.scope.update_state(snap)
         if self.franky is not None:
             self.franky.snapshot(snap)
         if self._album_on:

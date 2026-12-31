@@ -406,3 +406,33 @@ def test_text_and_ballistics():
     assert fall(-20.0, -10.0, 0.05) == -10.0
     assert fall(-20.0, -80.0, 0.1) == pytest.approx(-24.5)
     assert fall(-89.0, SILENCE, 5.0) == module.FLOOR_DB
+
+
+def test_stage_is_independent_and_releases_the_shared_capture(lab):
+    window = lab.window
+    window._sidebar.select("nowplaying")
+    window._nowplaying.mode_buttons["spectrum"].click()
+    stage = window._nowplaying.scope
+    lab.app.processEvents()
+    assert not stage.toggle.isChecked() and lab.vm.pcm.consumers == 0
+    stage.toggle.click()
+    _wait(lab.app, lambda: lab.vm.pcm.consumers == 1)
+    stage.band_buttons[64].click()
+    assert lab.prefs.stage_analyzer and not lab.prefs.soundlab_analyzer
+    window._sidebar.select("soundlab")
+    _wait(lab.app, lambda: lab.vm.pcm.consumers == 0)
+    assert not lab.card.toggle.isChecked()
+    lab.card.toggle.click()
+    assert lab.card.band_buttons[64].isChecked()
+    window._sidebar.select("nowplaying")
+    _wait(lab.app, lambda: lab.vm.pcm.consumers == 1)
+    assert lab.card._detach is None and stage._detach is not None
+
+
+def test_analog_readout_is_rms_and_blanks_on_loss(lab, scripted):
+    scripted.feed(rms=(-30.0, -15.0))
+    scripted.step()
+    left, right = lab.card.needles
+    assert (left._target, right._target) == (0.5, 0.75)
+    lab.card.toggle.click()
+    assert not any(dial.has_signal for dial in lab.card.needles)
