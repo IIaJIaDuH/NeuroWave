@@ -79,7 +79,7 @@ class _SoundChoice(QComboBox):
 
 
 
-class PlayerBar(Plate):
+class PlayerBar(QWidget):
     HEIGHT = 104
     SIDE_MIN_WIDTH = 220
     SIDE_MAX_WIDTH = 355
@@ -100,11 +100,11 @@ class PlayerBar(Plate):
         self.setMinimumHeight(self.HEIGHT)
         self.setStyleSheet(f"""
             #PlayerBar {{
-                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #262B2B,stop:1 #191C1D);
-                border-top: 1px solid #494F4D;
+                background: #050506;
+                border: none;
             }}
-            #DeckTrack {{ background: transparent; border-right: 1px solid #3D4341; }}
-            #DeckOutput {{ background: transparent; border-left: 1px solid #3D4341; }}
+            #DeckTrack {{ background: transparent; border: none; }}
+            #DeckOutput {{ background: transparent; border: none; }}
             QCheckBox {{ background: transparent; color: {DEEP_SPACE.muted}; }}
         """)
         self._vm = vm
@@ -115,19 +115,19 @@ class PlayerBar(Plate):
         }
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(15, 8, 15, 8)
-        root.setSpacing(12)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         # --- слева: обложка (заглушка, пока её нет), название, исполнитель ---
-        left = QWidget()
+        left = Plate()
         left.setObjectName("DeckTrack")
         left.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         left.setMinimumWidth(self.SIDE_MIN_WIDTH)
         left.setMaximumWidth(self.SIDE_MAX_WIDTH)
         left_row = QHBoxLayout(left)
-        left_row.setContentsMargins(0, 0, 15, 0)
+        left_row.setContentsMargins(20, 10, 17, 10)
         left_row.setSpacing(15)
-        self.cover = CoverView(56, service=covers, radius=3)
+        self.cover = CoverView(70, service=covers, radius=3)
         texts = QVBoxLayout()
         texts.setSpacing(2)
         self.title = TrackLabel("NeuroWave")
@@ -136,6 +136,9 @@ class PlayerBar(Plate):
         self.subtitle.setObjectName("Muted")
         self.subtitle.setStyleSheet("font-size: 13px;")
         texts.addStretch(1)
+        nameplate = QLabel("СЕЙЧАС ИГРАЕТ")
+        nameplate.setStyleSheet("color:#b1afa5;font: bold 10px 'DejaVu Sans Mono';letter-spacing:1.1px;")
+        texts.addWidget(nameplate)
         texts.addWidget(self.title)
         texts.addWidget(self.subtitle)
         texts.addStretch(1)
@@ -146,15 +149,15 @@ class PlayerBar(Plate):
         root.addWidget(left, 1)
 
         # --- центр: транспорт, перемотка, время ---------------------------
-        center_panel = QWidget()
+        center_panel = Plate()
         center_panel.setObjectName("Transparent")
         center_panel.setMaximumWidth(900)
         center = QVBoxLayout(center_panel)
-        center.setContentsMargins(0, 0, 0, 0)
-        center.setSpacing(8)
+        center.setContentsMargins(21, 9, 21, 8)
+        center.setSpacing(0)
         buttons = QHBoxLayout()
         buttons.setSpacing(4)
-        self.transport = TransportRow(vm, guarded, size=39, play_size=54)
+        self.transport = TransportRow(vm, guarded, size=39, play_size=62)
         self.prev_button = self.transport.prev_button
         self.play_button = self.transport.play_button
         self.next_button = self.transport.next_button
@@ -165,15 +168,16 @@ class PlayerBar(Plate):
         buttons.addWidget(self.transport)
         buttons.addWidget(self.mini_button)
         buttons.addStretch(1)
-        center.addLayout(buttons)
+
 
         # Прогресс и перемотка общие с мини-плеером и «Сейчас играет» (D-01, D-06).
         self.progress = ProgressControl(vm, guarded)
         self.seek = self.progress.seek
         self.time_label = self.progress.time_label
         center.addWidget(self.progress)
+        center.addLayout(buttons)
         root.addSpacing(1)
-        root.addWidget(center_panel, 1, Qt.AlignmentFlag.AlignVCenter)
+        root.addWidget(center_panel, 1)
         root.addSpacing(1)
 
         # --- справа: громкость, Pure, профиль, выход, статус --------------
@@ -188,13 +192,13 @@ class PlayerBar(Plate):
 
         volume_row = QHBoxLayout()
         volume_row.setSpacing(8)
-        self.volume = Knob("Громкость", 68, reset=None)
+        self.volume = Knob("Громкость", 76, reset=None)
         self.volume.setRange(0, 130)
         self.volume.setValue(80)
         self.volume.setAccessibleName("Громкость")
         self.volume_label = QLabel("80 %")
         self.volume_label.setObjectName("Muted")
-        self.volume_label.setStyleSheet(f"font: bold 12px 'DejaVu Sans Mono'; color: {DEEP_SPACE.ivory};")
+        self.volume_label.setStyleSheet(f"font: bold 14px 'DejaVu Sans Mono'; color: {DEEP_SPACE.mint};background:#090907;border:1px solid #484339;border-radius:3px;padding:1px 5px;")
         self.volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.limit_note = ElidedLabel("")
         self.limit_note.setObjectName("Warning")
@@ -232,11 +236,13 @@ class PlayerBar(Plate):
         self.status.setFixedHeight(14)
         self.status.setStyleSheet(f"color: {STATUS_COLOR}; font-size: 11px;")
         right_col.addWidget(self.status)
-        output_layout=QHBoxLayout()
+        rack = Plate()
+        output_layout=QHBoxLayout(rack)
+        output_layout.setContentsMargins(6, 9, 16, 9)
         output_layout.setSpacing(6)
         output_layout.addWidget(right,1)
         output_layout.addWidget(self.volume)
-        root.addLayout(output_layout,1)
+        root.addWidget(rack,1)
 
         self._connect()
         if on_mini is not None:

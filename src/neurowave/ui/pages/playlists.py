@@ -10,6 +10,7 @@ from ..components.elided import ElidedLabel
 from ..components.page_status import StatefulArea
 from ..components.ref_list import RefList
 from ..components.keys import Lever
+from ..components.plate import Plate
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import LikeController
@@ -48,14 +49,14 @@ class PlaylistsPage:
 
         body = QWidget()
         outer = QHBoxLayout(body)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.setSpacing(16)
+        outer.setContentsMargins(6, 5, 6, 5)
+        outer.setSpacing(4)
 
-        left = QWidget()
+        left = Plate()
         left.setMaximumWidth(380)
         left.setMinimumWidth(240)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setContentsMargins(16, 15, 16, 17)
         left_layout.setSpacing(8)
         heading = QLabel("Плейлисты")
         heading.setObjectName("PageTitle")
@@ -81,9 +82,9 @@ class PlaylistsPage:
         left_layout.addLayout(edit_row)
         outer.addWidget(left)
 
-        right = QWidget()
+        right = Plate()
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(16, 15, 16, 17)
         right_layout.setSpacing(8)
         head = QHBoxLayout()
         self.title = ElidedLabel("")

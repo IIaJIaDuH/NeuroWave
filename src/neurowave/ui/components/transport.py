@@ -96,11 +96,14 @@ class ConsoleSlider(QSlider):
                     lit = (x < marker) != option.upsideDown
                     p.fillRect(x, 6, min(4, hi - x), 9, ink if lit else dim)
             else:
-                p.fillRect(lo, 12, hi - lo, 3, dim)
+                p.fillRect(lo, 10, hi - lo, 8, QColor("#080807"))
+                p.fillRect(lo, 18, hi - lo, 1, QColor("#565248"))
+                p.fillRect(lo, 12, hi - lo, 4, QColor("#272726"))
                 if self.isEnabled():
                     start, stop = (marker, hi) if option.upsideDown else (lo, marker)
-                    p.fillRect(start, 12, stop - start, 3, ink)
-                divisions = max(10, (hi - lo) // 75 * 10)
+                    p.fillRect(start, 12, stop - start, 4, ink)
+                    p.fillRect(start, 9, stop-start, 10, QColor("#27c4f735"))
+                divisions = max(10, (hi - lo) // 47 * 10)
                 for i in range(divisions + 1):
                     x = lo + round((hi - lo) * i / divisions)
                     height = 7 if i % 10 == 0 else 4 if i % 5 == 0 else 2
@@ -206,13 +209,17 @@ class IconButton(QPushButton):
                 p.setBrush(face_gradient(-r,2*r,color.lighter(125).name(),color.name(),color.darker(125).name()))
                 r-=6 if pressed else 4.5
                 p.drawEllipse(QRectF(-r,-r,2*r,2*r))
-                self.icon().paint(p,-11,-11,22,22)
+                p.setPen(QPen(color.lighter(123), 1))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(QRectF(-r+1,-r+1,2*r-2,2*r-2))
+                radius = round(r*0.61)
+                self.icon().paint(p,-radius,-radius,2*radius,2*radius)
                 return
-            cut = 3.0
+            cut = 1.5
             p.fillPath(_deck_face(box, cut), QColor("#080A09"))
             key = box.adjusted(1, 3 if pressed else 1, -1, -2 if pressed else -4)
             face = _deck_face(key, cut)
-            top = QColor(colors.mint if primary else "#3D4343")
+            top = QColor(colors.mint if primary else "#59574f")
             if not enabled:
                 top = QColor(colors.hover)
             elif self.underMouse():
@@ -221,7 +228,9 @@ class IconButton(QPushButton):
                 top = top.darker(119)
             gradient = QLinearGradient(0, key.top(), 0, key.bottom())
             gradient.setColorAt(0, top)
-            gradient.setColorAt(1, top.darker(110 if primary else 132))
+            gradient.setColorAt(0.12, top.darker(167))
+            gradient.setColorAt(0.88, top.darker(336))
+            gradient.setColorAt(1, top.darker(234))
             p.fillPath(face, gradient)
             edge = "#9BC647" if primary else "#4C5351"
             highlight = "#E6FFAC" if primary else "#666B69"

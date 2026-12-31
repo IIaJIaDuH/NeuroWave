@@ -12,6 +12,7 @@ from ..theme import DEEP_SPACE
 from ..viewmodel import UiState
 from .elided import ElidedLabel
 from .icons import icon
+from .plate import Plate
 
 SEARCH_HINT = "Треки, исполнители, альбомы"
 
@@ -29,7 +30,7 @@ class _Glyph(QWidget):
 
 
 class _Signature(QWidget):
-    """Folded NW monogram and a tightly fitted, slanted wordmark."""
+    """Фирменная надпись и знак плеера."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -51,7 +52,7 @@ class _Signature(QWidget):
             p.setFont(font)
             p.setPen(QColor(DEEP_SPACE.ivory))
             p.translate(47, 29)
-            p.shear(-0.17, 0)
+
             p.drawText(0, 0, "Neuro")
             p.setPen(QColor(DEEP_SPACE.mint))
             p.drawText(p.fontMetrics().horizontalAdvance("Neuro"), 0, "Wave")
@@ -81,7 +82,7 @@ class _SearchField(QLineEdit):
             p.end()
 
 
-class Topbar(QWidget):
+class Topbar(Plate):
     HEIGHT = 64
 
     def __init__(
@@ -104,7 +105,7 @@ class Topbar(QWidget):
         self.search.setToolTip(SEARCH_HINT)
         self.search.setAccessibleName("Поиск")
         self.search.setClearButtonEnabled(True)
-        self.search.addAction(icon("search", DEEP_SPACE.muted), QLineEdit.ActionPosition.LeadingPosition)
+        self.search.addAction(icon("search", DEEP_SPACE.mint), QLineEdit.ActionPosition.LeadingPosition)
         if on_search is not None:
             self.search.textChanged.connect(on_search)
         self.search.setFixedHeight(38)
@@ -119,14 +120,14 @@ class Topbar(QWidget):
         self._quality.hide()
         layout.addWidget(self._quality)
 
-        output = QWidget()
+        output = Plate()
         output.setObjectName("TopbarOutput")
         output.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        output.setFixedSize(260, 38)
+        output.setFixedSize(278, 52)
         output_layout = QHBoxLayout(output)
         output_layout.setSpacing(10)
-        output_layout.setContentsMargins(16, 0, 0, 0)
-        output_layout.addWidget(_Glyph("headphones", DEEP_SPACE.ivory, 21))
+        output_layout.setContentsMargins(22, 0, 21, 0)
+        output_layout.addWidget(_Glyph("headphones", DEEP_SPACE.mint, 21))
         self.output_label = ElidedLabel("")
         self.output_label.setObjectName("TopbarOutputName")
         self.output_label.setAccessibleName("Аудиовыход")
@@ -154,20 +155,20 @@ class Topbar(QWidget):
             f"""
             #Topbar {{ background: {t.panel}; border-bottom: 1px solid {t.border}; }}
             QLineEdit#TopbarSearch {{
-                background: #111415; color: {t.ivory}; placeholder-text-color: {t.muted};
-                border: 1px solid #323737; border-top-color: #090B0B; border-bottom-color: #444947;
+                background: #08090a; color: {t.ivory}; placeholder-text-color: {t.muted};
+                border: 2px solid #413f3b; border-top-color: #060606; border-bottom-color: #635f58;
                 border-radius: 4px; padding: 0 10px; font-size: 13px;
             }}
             QLineEdit#TopbarSearch:focus {{ border-color: {t.mint}; }}
             #TopbarOutput {{ background: transparent; border-left: 1px solid #3B4140; }}
             #TopbarOutputName {{ color: {t.ivory}; font-size: 13px; }}
-            #SourceQuality {{ color: {t.muted}; font: 12px 'DejaVu Sans Mono'; }}
+            #SourceQuality {{ color: {t.ivory}; padding: 7px 13px; background: #0a0b0a; border: 1px solid #544f47; border-radius: 4px; font: 12px 'DejaVu Sans Mono'; }}
             #TopbarOutputMode {{
                 background: #0F1212; color: {t.mint}; border: 1px solid {t.border}; border-radius: 2px;
                 padding: 4px 8px; font: bold 11px "DejaVu Sans Mono"; letter-spacing: 0.6px;
             }}
             QPushButton#TopbarSettings {{
-                background: transparent; border: 1px solid #404644; border-radius: 3px; padding: 0;
+                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #46443e,stop:0.15 #2d2c2a,stop:1 #101010); border: 1px solid #55524a; border-radius: 3px; padding: 0;
             }}
             QPushButton#TopbarSettings:hover {{ background: {t.hover}; }}
             QPushButton#TopbarSettings:focus {{ border-color: {t.mint}; }}

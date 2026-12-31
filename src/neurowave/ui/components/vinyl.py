@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, QVariantAnimation, QEasi
 from PySide6.QtGui import QPainter, QConicalGradient, QColor, QPen, QPixmap, QPainterPath
 from ..theme import DEEP_SPACE as t
 from .cover import CoverView, placeholder_pixmap
-from .plate import gradient
+from .plate import gradient, lamp, bolt
 
 
 def platter(side: int, dpr: float) -> QPixmap:
@@ -27,7 +27,7 @@ def platter(side: int, dpr: float) -> QPixmap:
         p.drawEllipse(QPointF(), 192, 192)
         g = QConicalGradient(0, 0, 15)
         for i, c in enumerate(
-            ["#0d0e12", "#14151a", "#53545a", "#1d1e24", "#0a0b0d", "#15161a", "#30333c", "#07080a"] * 2 + ["#0d0e12"]
+            ["#0d0e12", "#14151a", "#989692", "#1d1e24", "#0a0b0d", "#15161a", "#545666", "#07080a"] * 2 + ["#0d0e12"]
         ):
             g.setColorAt(i / 16, QColor(c))
         p.setBrush(g)
@@ -39,6 +39,12 @@ def platter(side: int, dpr: float) -> QPixmap:
             p.drawEllipse(QPointF(), i, i)
         p.setPen(QPen(QColor(t.mint), 1.4))
         p.drawEllipse(QPointF(), 73, 73)
+        for start, color in ((125, t.mint), (298, t.violet), (323, t.cyan)):
+            for width, alpha in ((19,0.04),(9,0.09),(2,0.38)):
+                p.setOpacity(alpha)
+                p.setPen(QPen(QColor(color),width))
+                p.drawArc(QRectF(-187,-187,374,374), start*16, 22*16)
+        p.setOpacity(1)
     return pix
 
 
@@ -126,16 +132,27 @@ class Vinyl(CoverView):
                 p.translate(174, -166)
                 p.setBrush(gradient(-20, 40, t.rim, t.steel, t.black))
                 p.drawEllipse(QPointF(), 21, 21)
+                p.setPen(QPen(QColor("#171514"), 1))
+                p.setBrush(gradient(-17,34,t.steel,t.black,t.steel))
+                p.drawEllipse(QPointF(),17,17)
                 p.rotate(self._arm_angle)
                 arm = QPainterPath(QPointF())
-                arm.lineTo(0, 145)
+                arm.cubicTo(-21, 52, 28, 90, 0, 145)
                 arm.quadTo(0, 165, -12, 177)
                 arm.lineTo(-26, 195)
-                for x, w, c in [(3, 16, t.black), (0, 11, t.steel), (-2, 4, t.ivory)]:
+                for x, w, c in [(4, 19, t.black), (1, 14, "#676565"), (1,10,"#272527"), (-2, 5, "#a4a09c"), (-3,2,t.ivory)]:
                     p.setPen(QPen(QColor(c), w))
                     p.drawPath(arm.translated(x, 0))
+                p.setBrush(gradient(-16,32,"#959186","#151416","#444243"))
+                p.setPen(QPen(QColor(t.black),2))
+                p.drawRoundedRect(QRectF(-12,-15,24,34),4,4)
+                bolt(p,0,-4,30)
                 p.translate(-26, 195)
                 p.rotate(39)
                 p.setPen(QPen(QColor(t.rim), 2))
                 p.drawRoundedRect(QRectF(-11, -9, 22, 42), 3, 3)
-                p.fillRect(-7, 17, 14, 5, QColor(t.mint))
+                for y in (-3, 3, 9):
+                    p.fillRect(-6, y, 12, 3, QColor(t.black))
+                p.fillRect(-7, 17, 14, 4, QColor(t.mint))
+                if self._down:
+                    lamp(p,0,33,17)

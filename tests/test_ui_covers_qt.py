@@ -571,7 +571,7 @@ def test_window_player_bar_cover_follows_track(make_window) -> None:
     rig.player.play_tracks([make_track(3)])
     rig.window._refresh()
     assert bar.cover.state == "empty" and bar.cover.text() == "♪"
-    assert (bar.cover.width(), bar.cover.height()) == (56, 56)
+    assert (bar.cover.width(), bar.cover.height()) == (70, 70)
 
 
 def test_window_without_network_is_placeholder(make_window) -> None:

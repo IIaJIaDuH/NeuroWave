@@ -9,7 +9,7 @@ from neurowave.domain import Track
 from ..components.page_status import StatefulArea
 from ..components.keys import Lever
 from ..components.track_table import TrackTable,COL_STATUS
-from ..components.plate import counter
+from ..components.plate import Plate, counter
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import PENDING_TEXT, SECTION_FAVORITES, UNLIKE_TITLE, LikeController
 from ..data.likes import LikeStatus
@@ -41,12 +41,14 @@ class FavoritesPage:
         self._requested = False
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(4)
         title = QLabel("Избранное")
         title.setObjectName("PageTitle")
 
-        row = QHBoxLayout()
+        frame = Plate()
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(20,12,20,12)
         self.remove_button = QPushButton(UNLIKE_TITLE)
         self.remove_button.setMinimumHeight(36)
         self.remove_button.clicked.connect(self._remove)
@@ -68,7 +70,7 @@ class FavoritesPage:
         row.addWidget(self.retry_button)
         row.addStretch(1)
         row.addWidget(self.refresh_button)
-        layout.addLayout(row)
+        layout.addWidget(frame)
         # Строка под кнопками занимает место всегда: текст не двигает таблицу.
         self.note = QLabel("")
         self.note.setObjectName("Muted")

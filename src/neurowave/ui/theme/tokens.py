@@ -16,7 +16,7 @@ _HEX_RE = re.compile(r"#[0-9A-Fa-f]{6}")
 class Tokens:
     """Цвета, радиусы, отступы и размеры шрифта одной темы."""
 
-    midnight: str = "#0F1012"   # фон
+    midnight: str = "#0B0B0D"   # фон
     panel: str = "#1C1D20"      # поверхности
     mint: str = "#C4F735"       # бренд, play, активный пункт
     cyan: str = "#57DEEF"       # графики, звук
@@ -96,8 +96,8 @@ def _rules(tokens: Tokens) -> list[tuple[str, str]]:
         ("#NavButton:checked", f"color: {t.mint}; background-color: {t.hover}; font-weight: bold;"),
         (
             "QPushButton",
-            f"background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #303535,stop:1 #242829); "
-            f"color: {t.ivory}; border: 1px solid #3C4241; border-top-color: #505655; "
+            f"background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #52504b,stop:0.12 #302f2d,stop:0.85 #191919,stop:1 #272623); "
+            f"color: {t.ivory}; border: 1px solid #45423e; border-top-color: #716c62; "
             f"border-bottom: 2px solid #090B0C; border-radius: {t.radius_button}px; "
             "font-size: 13px; font-weight: 600; padding: 7px 12px;",
         ),

@@ -12,16 +12,16 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from ..navigation import SECTIONS
 from ..theme import DEEP_SPACE
 from .icons import icon
+from .plate import Plate, grain, lamp
 
 EXPANDED_WIDTH = 224
 COLLAPSED_WIDTH = 64
-ICON_SIZE = 20
+ICON_SIZE = 22
 PORTRAIT_SIZE = 24
 _PENDING_COLOR = "#858C89"
 _GROUP_TITLES = {"home": "ОБЗОР", "library": "КОЛЛЕКЦИЯ", "soundlab": "СТУДИЯ"}
@@ -67,26 +67,20 @@ class _NavigationButton(QPushButton):
             title = self.text()
             selected = self.isChecked()
             cap = QPainterPath()
-            cap.moveTo(0.5, 0.5)
-            cap.lineTo(w - 9, 0.5)
-            cap.lineTo(w - 0.5, 9)
-            cap.lineTo(w - 0.5, h - 0.5)
-            cap.lineTo(0.5, h - 0.5)
-            cap.closeSubpath()
+            cap.addRoundedRect(QRectF(1, 1, w-2, h-2), 5, 5)
             if selected:
                 from PySide6.QtGui import QLinearGradient
                 glow = QLinearGradient(0,0,w,0)
-                glow.setColorAt(0,QColor("#44551b"))
-                glow.setColorAt(1,QColor("#20231b"))
+                for at, color in [(0,"#9eb900"),(.08,"#556304"),(.42,"#2b3308"),(.92,"#1c2108"),(1,"#53620b")]:
+                    glow.setColorAt(at,QColor(color))
                 p.fillPath(cap, glow)
-                p.setPen(QPen(QColor("#66733b"),1))
+                p.setPen(QPen(QColor("#819323"),1))
                 p.drawPath(cap)
-                p.fillRect(0,1,4,h-2,QColor(c.mint))
+                p.drawTiledPixmap(self.rect(), grain())
+                p.fillRect(2,4,4,h-8,QColor(c.mint))
+                p.fillRect(10,2,w-20,1,QColor("#569ec915"))
                 if title:
-                    # Finger grooves are part of the key, not another action.
-                    p.setPen(QPen(QColor("#9C9F94"), 1.1))
-                    for x in (w - 24, w - 20, w - 16):
-                        p.drawLine(x - 2, h // 2 + 5, x + 2, h // 2 - 5)
+                    lamp(p,w-16,h/2,15)
             elif self.underMouse() or self.isDown():
                 p.fillPath(cap, QColor(c.hover if not self.isDown() else c.border))
             if self.hasFocus():
@@ -106,7 +100,7 @@ class _NavigationButton(QPushButton):
             p.end()
 
 
-class Sidebar(QWidget):
+class Sidebar(Plate):
     def __init__(self, on_select: Callable[[str], None]) -> None:
         super().__init__()
         self.setObjectName("Sidebar")
@@ -117,14 +111,14 @@ class Sidebar(QWidget):
         self._group.setExclusive(True)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setContentsMargins(8, 17, 8, 17)
         layout.setSpacing(2)
         self._labels: list[QLabel] = []
         for item in SECTIONS:
             if item.id in _GROUP_TITLES:
                 group = QLabel(_GROUP_TITLES[item.id])
                 group.setObjectName("BankLabel")
-                group.setFixedHeight(30)
+                group.setFixedHeight(24)
                 group.setContentsMargins(12, 6, 0, 0)
                 group.setVisible(False)
                 self._labels.append(group)
@@ -133,9 +127,9 @@ class Sidebar(QWidget):
             button.setObjectName("NavButton")
             button.setProperty("pending", not item.ready)
             button.setCheckable(True)
-            button.setMinimumHeight(28)
+            button.setMinimumHeight(26)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setMaximumHeight(43)
+            button.setMaximumHeight(49)
             size = PORTRAIT_SIZE if item.id == "franky" else ICON_SIZE
             button.setIconSize(QSize(size, size))
             button.setAccessibleName(item.title)
@@ -152,7 +146,7 @@ class Sidebar(QWidget):
             self.buttons[item.id] = button
             layout.addWidget(button, 1)
             button.setVisible(item.ready)
-        layout.addStretch(1)
+        layout.addStretch(0)
         self.set_collapsed(False)
         self._style_navigation()
 
@@ -177,7 +171,7 @@ class Sidebar(QWidget):
         self._fit_groups()
 
     def _fit_groups(self) -> None:
-        show = not self._collapsed and self.height() >= 540
+        show = not self._collapsed and self.height() >= 542
         for label in self._labels:
             label.setVisible(show)
 
@@ -188,7 +182,7 @@ class Sidebar(QWidget):
             #Sidebar {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #1d1e21,stop:0.97 #151618,stop:1 #101113); border-right: 1px solid {t.border}; }}
             QLabel#BankLabel {{ color: #929C97; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }}
             QPushButton#NavButton {{
-                background: transparent; color: {t.ivory}; border: none; font-size: 14px; padding: 0;
+                background: transparent; color: {t.ivory}; border: none; font-size: 15px; padding: 0;
             }}
             """
         )

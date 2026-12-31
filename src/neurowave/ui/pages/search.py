@@ -65,8 +65,8 @@ class SearchPage:
 
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
+        layout.setContentsMargins(9, 7, 9, 7)
+        layout.setSpacing(6)
         heading = QLabel("Поиск")
         heading.setObjectName("PageTitle")
         layout.addWidget(heading)

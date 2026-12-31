@@ -57,8 +57,8 @@ class WavePage:
         self._state: PageState[str] = PageState.loading()
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setSpacing(4)
         self._vm = vm
         self._guarded = guarded
         self._likes = likes
@@ -66,7 +66,7 @@ class WavePage:
         self._changed: set[int] = set()  # ручки, тронутые после последней отправки
         self._sent: tuple[int | None, ...] = ()
         self.hero = Scope()
-        self.hero.setFixedHeight(148)
+        self.hero.setFixedHeight(174)
         self.status = counter()
         self.start_button = QPushButton("Запустить волну")
         self.start_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
@@ -98,7 +98,7 @@ class WavePage:
         for index, name in enumerate(["Настроение", "Энергия", "Новизна", "Знакомое"]):
             column = QVBoxLayout()
             column.setSpacing(2)
-            knob = Knob(name, 67, reset=50, wheel_needs_focus=True)
+            knob = Knob(name, 76, reset=50, wheel_needs_focus=True)
             knob.setValue(50)
             value = counter(KEEP)
             label = QLabel(name)
@@ -108,7 +108,7 @@ class WavePage:
             knob.valueChanged.connect(lambda _, i=index: self._touch(i))
             self.knobs.append(knob)
             self.values.append(value)
-            for widget in [label, knob, value]:
+            for widget in [knob, label, value]:
                 column.addWidget(widget, 0, Qt.AlignmentFlag.AlignCenter)
             row.addLayout(column, 1)
         buttons = QVBoxLayout()
@@ -122,7 +122,7 @@ class WavePage:
         buttons.addWidget(self.apply_knobs)
         self.skip_button = Lever("Пропустить    ▶▶")
         self.skip_button.setObjectName("PrimaryButton")
-        self.skip_button.setMinimumHeight(42)
+        self.skip_button.setMinimumHeight(60)
         self.skip_button.setAccessibleName("Пропустить трек волны")
         self.skip_button.clicked.connect(lambda: guarded("Пропустить", vm.next))
         buttons.addWidget(self.skip_button)
@@ -136,7 +136,9 @@ class WavePage:
         self.state_view = PageStatusView(on_retry=self.reload)
         layout.addWidget(self.state_view)
         bar = QHBoxLayout()
-        bar.addWidget(QLabel("История волны"))
+        caption = QLabel("  История волны")
+        caption.setStyleSheet("font-size: 16px; font-weight: bold; border-left: 4px solid #b8db13;")
+        bar.addWidget(caption)
         bar.addWidget(self.heading)
         self.result = ElidedLabel()
         bar.addWidget(self.result, 1)

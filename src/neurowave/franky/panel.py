@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QHideEvent, QImage, QPaintEvent, QPainter, QPa
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..ui.components.meter import Meter
-from ..ui.components.plate import Plate,counter
+from ..ui.components.plate import Plate, counter, gradient, chassis, cached, lamp
 from .capture import Capture
 from .engine import AnalysisFrame, FrankyEngine, Pose
 
@@ -198,6 +198,73 @@ class Portrait(QWidget):
             painter.end()
 
 
+class _Booth(Plate):
+    """Корпус с двумя перфорированными решётками по краям экрана."""
+
+    def _background(self, p: QPainter) -> None:
+        w, h = self.width(), self.height()
+        chassis(p, QRectF(self.rect()))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor("#645d51"), 2))
+        p.setBrush(QColor("#05050d"))
+        p.drawRoundedRect(QRectF(17, 17, w - 34, h - 34), 23, 23)
+        rail = min(128, (w - min(640, h - 40)) // 2 - 28)
+        if rail < 22:
+            return
+        for x, color in ((27, "#562484"), (w-27-rail, "#164d67")):
+            for y in range(39, h-35, 8):
+                p.fillRect(x,y,rail,4,QColor("#18181c"))
+                p.fillRect(x,y+1,rail,2,QColor("#030305"))
+            p.fillRect(x + rail//2 - 2, 39, 4, h-78, QColor(color))
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        with QPainter(self) as p:
+            p.drawPixmap(0,0,cached(self, "booth", self._background))
+
+
+class _Rocker(QCheckBox):
+    """Большие клавиши с доступным названием и стандартным управлением Qt."""
+
+    def sizeHint(self) -> QSize:
+        return QSize(94, 134)
+
+    def hitButton(self, pos: Any) -> bool:
+        return self.rect().contains(pos)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        with QPainter(self) as p:
+            p.drawPixmap(0,0,cached(self, "plate", lambda layer: chassis(layer, QRectF(self.rect()))))
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if not self.isEnabled():
+                p.setOpacity(0.54)
+            on = self.isChecked()
+            if on:
+                lamp(p,12,12,16)
+            w, h = self.width(), self.height()
+            p.translate(w / 2, (h - 28) / 2)
+            p.setPen(QPen(QColor("#c3ff19" if self.hasFocus() or self.underMouse() else "#655c50"), 1.5))
+            p.setBrush(QColor("#060607"))
+            p.drawRoundedRect(QRectF(-21,-34,42,68),6,6)
+            p.save()
+            if not on:
+                p.scale(1,-1)
+            p.translate(0, 2 if self.isDown() else 0)
+            p.setBrush(gradient(-29,58,"#bbb5a6","#413c35","#161512","#090a09","#393933","#756e61"))
+            p.setPen(QPen(QColor("#020202"), 1.5))
+            p.drawRoundedRect(QRectF(-16,-29,32,58),4,4)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#c6fa0c" if on else "#65605a"))
+            p.drawRoundedRect(QRectF(-12,-22,24,8),2,2)
+            if on:
+                lamp(p, 0, -18, 19)
+            p.restore()
+            font = p.font()
+            font.setPixelSize(11)
+            p.setFont(font)
+            p.setPen(QColor("#cdf82e" if on else "#e7e2d6"))
+            p.drawText(QRectF(-w/2,h/2-38,w,32),Qt.AlignmentFlag.AlignCenter,self.text().replace("Меньше ","Меньше\n"))
+
+
 class FrankyPanel(QWidget):
     """Read-only observer. All engine state is mutated on this widget's thread."""
 
@@ -226,8 +293,8 @@ class FrankyPanel(QWidget):
         box.setSpacing(10)
         box.setContentsMargins(0, 0, 0, 0)
         self.portrait = Portrait(self)
-        self.set_side(400)
-        self.frame=Plate()
+        self.set_side(640)
+        self.frame = _Booth()
         mount=QVBoxLayout(self.frame)
         mount.setContentsMargins(18,18,18,18)
         mount.addWidget(self.portrait,1,Qt.AlignmentFlag.AlignHCenter)
@@ -238,11 +305,13 @@ class FrankyPanel(QWidget):
         row.setContentsMargins(21,16,21,16)
         row.setSpacing(5)
         row.addWidget(counter("DJ FRANKY   /   ПУЛЬТ"))
-        self.auto = QCheckBox("Автоэмоции")
-        self.audio = QCheckBox("В ритм")
-        self.reduce = QCheckBox("Меньше движения")
+        self.auto = _Rocker("Автоэмоции")
+        self.audio = _Rocker("В ритм")
+        self.reduce = _Rocker("Меньше движения")
         self.audio.setToolTip("Анализировать только поток mpv этого плеера. Звук не сохраняется.")
-        row.addStretch()
+        bank = QHBoxLayout()
+        bank.setSpacing(2)
+        row.addLayout(bank, 1)
         for button, value in (
             (self.auto, prefs.franky_auto),
             (self.audio, prefs.franky_audio),
@@ -251,18 +320,20 @@ class FrankyPanel(QWidget):
             button.setChecked(value)
             button.toggled.connect(self._options)
             button.setObjectName("FrankySwitch")
-            button.setMinimumHeight(42)
+            button.setMinimumSize(89,120)
+            button.setMaximumHeight(192)
+            button.setAccessibleName(button.text())
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            row.addWidget(button)
-        row.addStretch()
+            bank.addWidget(button)
         box.addWidget(self._options_row)
         self.note = QLabel()
         self.note.setObjectName("Muted")
         self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.meter=Meter("ЭНЕРГИЯ  %")
+        self.meter.setFixedSize(256,122)
         row.addWidget(self.meter,0,Qt.AlignmentFlag.AlignCenter)
         self.note.setWordWrap(True)
-        self.note.setFixedWidth(212)
+        self.note.setFixedWidth(276)
         row.addWidget(self.note)
         self._options()
 
@@ -271,8 +342,9 @@ class FrankyPanel(QWidget):
         self.note.setVisible(visible)
 
     def set_side(self, side: int) -> None:
-        n = max(112, min(400, side))
-        self.portrait.setFixedWidth(n)
+        n = max(112, min(640, side))
+        self.portrait.setMinimumWidth(112)
+        self.portrait.setMaximumWidth(n)
         self.portrait.setMaximumHeight(n)
         self.portrait.updateGeometry()
 

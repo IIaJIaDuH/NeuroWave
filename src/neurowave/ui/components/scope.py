@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath, QLinearGradient
 from PySide6.QtWidgets import QWidget
 from ..theme import DEEP_SPACE as t
-from .plate import chassis, mono
+from .plate import cached, chassis, mono
 from .wave_motion import WaveSignal
 
 
@@ -73,7 +73,7 @@ class Scope(QWidget):
     def paintEvent(self, event):
         with QPainter(self) as p:
             w, h = self.width(), self.height()
-            chassis(p, QRectF(self.rect()))
+            p.drawPixmap(0, 0, cached(self, "plate", lambda layer: chassis(layer, QRectF(self.rect()))))
             p.setClipRect(16, 9, w - 32, h - 18)
             p.fillRect(self.rect(), QColor(t.black))
             for grid_x in range(16, w, 26):
@@ -109,18 +109,19 @@ class Scope(QWidget):
                         ("32", "85", "180", "400", "880", "1.9k", "4.7k")[i],
                     )
             else:
-                for j in range(8):
+                for j in range(14):
                     path = QPainterPath()
                     for i in range(401):
                         u = i / 400
                         k = min(6, int(u * 7))
                         a = sin(pi * (7 * u - k)) ** 2 * bands[k]
-                        y = h * 0.55 + (h - 62) * 0.51 * a * sin(7 * pi * u + self._phase + j * 0.43)
+                        phase = self._phase + j * 0.48 + u * 7 * pi
+                        y = h * 0.54 + (h - 54) * 0.55 * a * sin(phase) * (0.78 + 0.22*sin(j*2.2+u*36))
                         if i:
                             path.lineTo(16 + (w - 32) * u, y)
                         else:
                             path.moveTo(16, y)
-                    for width, opacity in [(9, 0.035), (3, 0.11), (1.45, 0.92 if j == 0 else 0.38)]:
+                    for width, opacity in [(16, 0.042), (5, 0.1), (1.35, 0.94 if j == 0 else 0.4)]:
                         p.setOpacity(opacity)
                         p.setPen(QPen(g, width))
                         p.drawPath(path)

@@ -407,3 +407,39 @@ def test_memory_status_says_state_once(qapp, tmp_path, player):
         panel.apply(LoadResult("settings-franky-memory", 1, PageState.ready((view,))))
         assert panel.status.text() == message
     panel.close()
+
+
+
+def test_deck_queue_follows_playback_and_collapses(make, monkeypatch):
+    window, player, tracks, _ = make()
+    player.play_tracks(tracks, 1)
+    open_page(window, "nowplaying")
+    page = window._nowplaying
+    rail = page.upcoming
+    assert rail.isVisible()
+    assert rail.slots == [(i, tracks[i].key) for i in (2, 3, 4)]
+    calls = []
+    monkeypatch.setattr(rail.vm, "play_at", lambda pos, key: calls.append((pos, key)))
+    rail.rows[1][0].click()
+    assert calls == [(3, tracks[3].key)]
+    player.play_tracks(tracks, len(tracks)-1)
+    settle(window)
+    assert not rail.slots
+    assert all(row[0].isHidden() for row in rail.rows)
+    window.resize(900,600)
+    settle(window)
+    assert not rail.isVisible() and page.vinyl.isVisible()
+    assert not page.title.contentsMargins().right()
+
+
+def test_console_pages_fit_and_share_franky_stage(make):
+    window, *_ = make()
+    settle(window)
+    home = window._music_pages["home"]
+    assert home.widget.verticalScrollBar().maximum() == 0
+    assert home.shelf.gridSize().width() * 6 <= home.shelf.viewport().width()
+    open_page(window, "franky")
+    panel = window._nowplaying.franky
+    assert panel.width() >= window._nowplaying.width() * 0.9
+    assert panel.portrait.height() > 400
+    assert panel.auto.geometry().right() < panel.audio.geometry().left()

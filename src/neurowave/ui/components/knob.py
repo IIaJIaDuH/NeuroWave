@@ -75,8 +75,14 @@ class Knob(QSlider):
             p.setPen(QPen(QColor(t.ivory if self.hasFocus() else t.black), 3))
             p.setBrush(gradient(-38, 76, t.rim, t.steel, t.black, t.black))
             p.drawEllipse(QPointF(), 38, 38)
+            p.save()
+            for _ in range(48):
+                p.setPen(QPen(QColor("#15130f"),1.6))
+                p.drawLine(0,-37,0,-33)
+                p.rotate(7.5)
+            p.restore()
             metal = QConicalGradient(0, 0, 37)
-            for i, c in enumerate([t.panel, t.steel, t.panel, t.black, t.panel, t.steel, t.panel, t.black, t.panel]):
+            for i, c in enumerate([t.panel, "#706f69", t.panel, t.black, t.panel, "#585651", t.panel, t.black, t.panel]):
                 metal.setColorAt(i / 8, QColor(c))
             p.setBrush(metal)
             p.setPen(QPen(QColor(t.black), 2))

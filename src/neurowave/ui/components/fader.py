@@ -66,9 +66,9 @@ class Fader(QSlider):
             p.fillRect(16, 9, 7, 94, QColor(t.black))
             p.fillRect(18, y, 3, 103 - y, QColor(t.mint))
             p.setPen(QPen(QColor(t.mint if self.hasFocus() else t.black), 1.5))
-            p.setBrush(gradient(y - 12, 24, t.rim, t.black, t.steel, t.panel, t.rim))
-            p.drawRoundedRect(QRectF(5, y - 12, 29, 24), 3, 3)
-            p.fillRect(7, y - 1, 25, 2, QColor(t.mint))
+            p.setBrush(gradient(y - 12, 24, "#a19886", "#302b29", t.black, "#625d56", "#171616", "#8a8378"))
+            p.drawRoundedRect(QRectF(4, y - 12, 31, 24), 3, 3)
+            p.fillRect(6, y - 1, 27, 2, QColor(t.mint))
 
 
 class Rack(Plate):
@@ -89,7 +89,7 @@ class Rack(Plate):
             heading = QLabel()
             heading.setObjectName("Legend")
             fader = Fader("Усиление")
-            knob = Knob("Точно", 39, wheel_needs_focus=True)
+            knob = Knob("Точно", 47, wheel_needs_focus=True)
             knob.setRange(-240, 240)
             value = QLabel()
             value.setStyleSheet(f"color:{t.mint};font: bold 11px '{t.mono}';")

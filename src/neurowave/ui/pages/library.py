@@ -9,7 +9,7 @@ from neurowave.domain import Track
 from ..components.page_status import StatefulArea
 from ..components.track_table import TrackTable
 from ..components.shelf import Shelf
-from ..components.plate import counter
+from ..components.plate import Plate, counter
 from ..timefmt import mmss
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QCheckBox
@@ -42,10 +42,14 @@ class LibraryPage:
         self._requested = False
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(12)
+        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setSpacing(4)
         title = QLabel("Медиатека")
         title.setObjectName("PageTitle")
+        rack = Plate()
+        bank = QVBoxLayout(rack)
+        bank.setContentsMargins(22, 12, 22, 13)
+        layout.addWidget(rack)
         head = QHBoxLayout()
         head.addWidget(title)
         head.addStretch()
@@ -57,7 +61,7 @@ class LibraryPage:
         head.addWidget(self.group)
         self.list_mode = QCheckBox("Список")
         head.addWidget(self.list_mode)
-        layout.addLayout(head)
+        bank.addLayout(head)
         row = QHBoxLayout()
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Фильтр по названию, исполнителю, альбому или жанру")
@@ -73,7 +77,7 @@ class LibraryPage:
         self.order.setAccessibleName("Сортировка")
         row.addWidget(self.order)
         row.addWidget(self.refresh_button)
-        layout.addLayout(row)
+        bank.addLayout(row)
 
         content = QWidget()
         content_layout = QVBoxLayout(content)

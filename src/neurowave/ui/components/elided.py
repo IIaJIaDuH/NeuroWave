@@ -37,7 +37,7 @@ class ElidedLabel(QLabel):
     def _apply(self) -> None:
         shown = self._full
         if self._sized and shown:
-            shown = QFontMetrics(self.font()).elidedText(shown, Qt.TextElideMode.ElideRight, max(0, self.width()))
+            shown = QFontMetrics(self.font()).elidedText(shown, Qt.TextElideMode.ElideRight, max(0, self.contentsRect().width()))
         if shown != self.text():
             super().setText(shown)
 
@@ -48,7 +48,7 @@ class ElidedLabel(QLabel):
 
     def changeEvent(self, event: Any) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.Type.FontChange:
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.ContentsRectChange):
             self._apply()
 
 

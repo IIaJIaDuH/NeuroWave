@@ -12,11 +12,12 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMoveEvent
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout
 
 from .components.cover import CoverService
 from .components.elided import ElidedLabel,TrackLabel
 from .components.knob import Knob
+from .components.plate import Plate
 from .components.vinyl import Vinyl
 from .components.transport import Guarded, IconButton, LikeButton, ProgressControl, TransportRow, track_subtitle
 from .data.like_controller import LikeController
@@ -31,7 +32,7 @@ PIN_TIP = "Поверх всех окон"
 RESTORE_TIP = "Вернуть главное окно"
 
 
-class MiniPlayer(QWidget):
+class MiniPlayer(Plate):
     """Компактное окно управления воспроизведением."""
 
     def __init__(
@@ -59,7 +60,7 @@ class MiniPlayer(QWidget):
         """)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(15, 11, 15, 11)
+        root.setContentsMargins(20, 11, 20, 11)
         root.setSpacing(7)
 
         top = QHBoxLayout()

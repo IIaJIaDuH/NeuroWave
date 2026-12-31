@@ -16,6 +16,7 @@ from ..components.icons import icon
 from ..components.elided import ElidedLabel
 from ..components.cover import CoverView
 from ..theme import DEEP_SPACE as t
+from ..timefmt import mmss
 from PySide6.QtWidgets import QPushButton
 from ..components.keys import InstrumentKey
 from collections.abc import Callable
@@ -51,10 +52,10 @@ class HomePage:
         self._wave_intro = WAVE_INTRO if catalog is not None else NO_WAVE
         body = QWidget()
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(18, 12, 18, 12)
-        outer.setSpacing(6)
+        outer.setContentsMargins(6, 4, 6, 4)
+        outer.setSpacing(3)
 
-        self.hero = WaveHero(self._wave_intro, height=222)
+        self.hero = WaveHero(self._wave_intro, height=238)
         self.source = self.hero.description
         self.wave_button = self.hero.start_button
         self._wave_active = False
@@ -62,10 +63,18 @@ class HomePage:
         outer.addWidget(self.hero)
 
         row = QHBoxLayout()
-        row.setContentsMargins(0, 5, 0, 0)
+        history = Plate()
+        history_layout = QVBoxLayout(history)
+        history_layout.setContentsMargins(12, 9, 12, 6)
+        history_layout.setSpacing(2)
+        row.setContentsMargins(10, 0, 10, 0)
+        led = QLabel()
+        led.setFixedSize(8, 8)
+        led.setStyleSheet(f"background:{t.mint};")
+        row.addWidget(led)
         row.setSpacing(14)
         heading = QLabel("Недавно слушали")
-        heading.setStyleSheet("font-size: 20px; font-weight: 750; letter-spacing: -0.7px;")
+        heading.setStyleSheet("font-size: 17px; font-weight: 750; letter-spacing: -0.7px;")
         row.addWidget(heading)
         rule = QLabel()
         rule.setFixedHeight(1)
@@ -74,7 +83,7 @@ class HomePage:
         self._total = QLabel()
         self._total.setObjectName("Legend")
         row.addWidget(self._total)
-        outer.addLayout(row)
+        history_layout.addLayout(row)
         self.recent = TrackTable(vm, guarded, likes=likes)
         self.recent.setParent(body)
         self.recent.hide()
@@ -98,28 +107,44 @@ class HomePage:
             status_layout.setAlignment(recent_status.message, Qt.AlignmentFlag(0))
         recent_status.message.setMaximumWidth(self.recent_area.maximumWidth())
         recent_status.mark.setFixedSize(42, 42)
-        recent_status.mark.setStyleSheet(f"color: {t.mint}; font-size: 20px;")
+        recent_status.mark.setStyleSheet(f"color: {t.mint}; font-size: 17px;")
         self.recent_area.setMinimumHeight(TABLE_MIN_HEIGHT)
         self.recent_area.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
-        self.recent_area.setMinimumHeight(178)
-        self.recent_area.setMaximumHeight(205)
-        outer.addWidget(self.recent_area, 1)
+        self.recent_area.setMinimumHeight(187)
+        self.recent_area.setMaximumHeight(270)
+        history_layout.addWidget(self.recent_area)
+        outer.addWidget(history, 2)
         controls = QHBoxLayout()
+        controls.setSpacing(3)
         resume = Plate()
         bank = QHBoxLayout(resume)
         bank.setContentsMargins(19, 12, 18, 12)
-        self.current_cover = CoverView(54)
+        self.current_cover = CoverView(64)
         self.current = ElidedLabel()
         self.current.setTextFormat(Qt.TextFormat.PlainText)
+        self.current.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.artist = ElidedLabel()
+        self.artist.setObjectName("Muted")
+        self.artist.setTextFormat(Qt.TextFormat.PlainText)
+        self.artist.setStyleSheet("font-size: 12px;")
+        bank.setSpacing(12)
         bank.addWidget(self.current_cover)
         stack = QVBoxLayout()
         label = QLabel("ПРОДОЛЖИТЬ")
         label.setObjectName("Legend")
+        stack.setSpacing(4)
+        stack.addStretch()
         stack.addWidget(label)
         stack.addWidget(self.current)
+        stack.addWidget(self.artist)
+        self.position = QLabel()
+        self.position.setObjectName('Legend')
+        stack.addWidget(self.position)
+        stack.addStretch()
         bank.addLayout(stack, 1)
         self.resume = QPushButton()
-        self.resume.setFixedSize(44, 42)
+        self.resume.setFixedSize(44, 44)
+        self.resume.setStyleSheet("QPushButton {padding:0;border-radius:22px;border:1px solid #98b41a;background:#0c0d09;} QPushButton:hover, QPushButton:focus {background:#363d08;}")
         self.resume.setAccessibleName("Продолжить или приостановить")
         self.resume.clicked.connect(
             lambda: guarded("Продолжить", vm.toggle) if self._track else self.recent.play_row(0)
@@ -136,7 +161,7 @@ class HomePage:
             button = InstrumentKey(title, section)
             button.clicked.connect(lambda _, sid=section: self.navigate(sid))
             controls.addWidget(button, 1)
-        outer.addLayout(controls)
+        outer.addLayout(controls, 1)
         self.widget: QScrollArea = scrollable(body)
         self.hero.follow_viewport(self.widget.viewport())
         self.reload()
@@ -183,6 +208,9 @@ class HomePage:
         self._track = snap.track
         self.current_cover.show_track(track)
         self.current.set_full_text(track.title if track else "Выберите трек")
+        self.artist.set_full_text(track.artists_line if track else '')
+        self.position.setVisible(snap.track is not None and snap.duration_known)
+        self.position.setText(f"{mmss(snap.position_ms)}  /  {mmss(snap.duration_ms)}")
         self.resume.setEnabled(track is not None)
         if self.resume.property("playing") != snap.is_playing:
             self.resume.setProperty("playing", snap.is_playing)
@@ -190,6 +218,7 @@ class HomePage:
         if self._wave_active != snap.wave_active:
             self._wave_active = snap.wave_active
             self.wave_button.setText("Настроить волну" if snap.wave_active else "Запустить волну")
+            self.wave_button.setAccessibleName(self.wave_button.text())
         text = "Волна играет" if snap.wave_active else self._wave_intro
         if self.source.text() != text:
             self.source.setText(text)

@@ -260,7 +260,7 @@ class AnalyzerCard(Plate):
         pair = QHBoxLayout()
         pair.setSpacing(3)
         for dial in self.needles:
-            dial.setFixedSize(100, 51)
+            dial.setFixedSize(144, 72)
             dial.setToolTip(f"{dial.accessibleName()}  ·  −60…0 dBFS")
             pair.addWidget(dial)
         grid.addLayout(pair, 0, 0, 1, 3)

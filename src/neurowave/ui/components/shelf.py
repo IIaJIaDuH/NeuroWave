@@ -34,9 +34,9 @@ class _Sleeve(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = option.rect.adjusted(5, 3, -5, -8)
         p.setPen(QPen(QColor(t.mint if active else t.steel), 1))
-        p.setBrush(gradient(r.top(), r.height(), t.black, t.hover if active else t.panel))
+        p.setBrush(gradient(r.top(), r.height(), t.black, t.hover if active else "#141416"))
         p.drawRoundedRect(r, 4, 4)
-        side = r.height() - 54
+        side = min(r.width()-38, r.height()-54) if self.view.records else r.height()-54
         source = None
         url = cover_url_for(track.cover_url, COVER_SIZE_LARGE)
         if self.view.covers and url:
@@ -48,7 +48,7 @@ class _Sleeve(QStyledItemDelegate):
             p.setBrush(QColor(t.mint))
             p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(r.right() - side // 2 - 22, r.top() + side // 2 - 16, 36, 36)
-            p.fillRect(r.left() - 5, r.bottom() + 3, r.width() + 10, 6, gradient(r.bottom() + 3, 6, t.steel, t.black))
+            p.fillRect(r.left() - 5, r.bottom() + 2, r.width() + 10, 9, gradient(r.bottom() + 2, 9, "#907f69","#403229","#231c16","#0b0908"))
         width = side if self.view.records else r.width() - 6
         size = max(side, width)
         if source is not None and url:
@@ -116,7 +116,7 @@ class Shelf(QListView):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Двойной щелчок или Enter — воспроизвести")
         if not records:
-            self.setFixedHeight(178)
+            self.setMinimumHeight(189)
             self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.customContextMenuRequested.connect(self._menu)
@@ -161,8 +161,14 @@ class Shelf(QListView):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         width = self.viewport().width()
-        cols = max(1, width // (170 if self.records else 158))
-        self.setGridSize(QSize(max(166 if self.records else 146, width // cols), 191 if self.records else 166))
+        # Qt резервирует ширину под полосу прокрутки при переносе ряда.
+        if self.records:
+            width = min(width, self.width() - self.verticalScrollBar().sizeHint().width()) - 2
+        cols = max(1, width // 177)
+        if not self.records:
+            cols = min(cols, 7)
+        cell = max(166 if self.records else 146, width // cols)
+        self.setGridSize(QSize(cell, min(246, cell+18) if self.records else max(166, min(cell+32, self.viewport().height()-2))))
 
     def wheelEvent(self, e):
         if self.records or not e.angleDelta().y():

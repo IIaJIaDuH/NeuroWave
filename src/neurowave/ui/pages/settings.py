@@ -237,7 +237,8 @@ class SettingsPage:
         body.setObjectName("SettingsSection")
         outer = QVBoxLayout(body)
         outer.setContentsMargins(8, 8, 8, 8)
-        card = QWidget()
+        from ..components.plate import Plate
+        card = Plate()
         card.setObjectName("SettingsCard")
         card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         card.setStyleSheet(
