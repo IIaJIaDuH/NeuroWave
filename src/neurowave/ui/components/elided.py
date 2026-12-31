@@ -30,6 +30,8 @@ class ElidedLabel(QLabel):
         return self._full
 
     def set_full_text(self, text: str) -> None:
+        if self._full == text:
+            return
         self._full = text
         self.setToolTip(text)
         self._apply()

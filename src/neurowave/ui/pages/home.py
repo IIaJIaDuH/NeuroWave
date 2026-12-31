@@ -144,7 +144,10 @@ class HomePage:
         bank.addLayout(stack, 1)
         self.resume = QPushButton()
         self.resume.setFixedSize(44, 44)
-        self.resume.setStyleSheet("QPushButton {padding:0;border-radius:22px;border:1px solid #98b41a;background:#0c0d09;} QPushButton:hover, QPushButton:focus {background:#363d08;}")
+        self.resume.setStyleSheet(
+            f"QPushButton {{padding:0;border-radius:22px;border:1px solid {t.key_edge};background:{t.key_face};}}"
+            f"QPushButton:hover, QPushButton:focus {{background:{t.key_highlight};}}"
+        )
         self.resume.setAccessibleName("Продолжить или приостановить")
         self.resume.clicked.connect(
             lambda: guarded("Продолжить", vm.toggle) if self._track else self.recent.play_row(0)

@@ -163,9 +163,12 @@ class Shelf(QListView):
         width = self.viewport().width()
         # Qt резервирует ширину под полосу прокрутки при переносе ряда.
         if self.records:
-            width = min(width, self.width() - self.verticalScrollBar().sizeHint().width()) - 2
+            # Запас с обеих сторон предотвращает прыжки числа обложек при появлении полосы.
+            width = self.width() - 2 * (self.verticalScrollBar().sizeHint().width() + 2)
         cols = max(1, width // 177)
-        if not self.records:
+        if self.records and cols > 6:
+            cols = max(6, width // 203)
+        elif not self.records:
             cols = min(cols, 7)
         cell = max(166 if self.records else 146, width // cols)
         self.setGridSize(QSize(cell, min(246, cell+18) if self.records else max(166, min(cell+32, self.viewport().height()-2))))

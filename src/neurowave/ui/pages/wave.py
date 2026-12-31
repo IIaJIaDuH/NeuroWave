@@ -10,6 +10,7 @@ from neurowave.domain import Track
 from ..components.elided import ElidedLabel
 from ..components.page_status import PageStatusView
 from ..components.scope import Scope
+from ..theme import DEEP_SPACE
 from ..components.knob import Knob
 from ..components.plate import Plate, counter
 from ..components.keys import Lever
@@ -137,7 +138,7 @@ class WavePage:
         layout.addWidget(self.state_view)
         bar = QHBoxLayout()
         caption = QLabel("  История волны")
-        caption.setStyleSheet("font-size: 16px; font-weight: bold; border-left: 4px solid #b8db13;")
+        caption.setStyleSheet(f"font-size: 16px; font-weight: bold; border-left: 4px solid {DEEP_SPACE.mint};")
         bar.addWidget(caption)
         bar.addWidget(self.heading)
         self.result = ElidedLabel()

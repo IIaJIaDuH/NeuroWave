@@ -33,6 +33,9 @@ class Tokens:
     rim: str = "#86857F"
     lamp: str = "#EBCE97"
     mono: str = "DejaVu Sans Mono"
+    key_edge: str = "#98B41A"
+    key_face: str = "#0C0D09"
+    key_highlight: str = "#363D08"
     glow: int = 65
     radius_card: int = 4
     radius_button: int = 3

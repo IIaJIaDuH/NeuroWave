@@ -340,6 +340,7 @@ class LikeButton(IconButton):
     def __init__(self, likes: LikeController | None, size: int = 32) -> None:
         super().__init__("heart", LIKE_TITLE, size, glyph="♡")
         self._likes = likes
+        self._presentation: LikePresentation | None = None
         self._track: Track | None = None
         self.clicked.connect(self._on_click)
         self.refresh_like()
@@ -360,6 +361,9 @@ class LikeButton(IconButton):
 
     def refresh_like(self) -> None:
         view = like_presentation(self._likes, self._track)
+        if self._presentation == view:
+            return
+        self._presentation = view
         self.setText(view.glyph)
         self.set_symbol("heart-fill" if view.glyph == "♥" else "heart", colors.mint if view.glyph == "♥" else None)
         self.setAccessibleName(view.name)

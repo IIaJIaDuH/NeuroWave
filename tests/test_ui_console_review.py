@@ -443,3 +443,16 @@ def test_console_pages_fit_and_share_franky_stage(make):
     assert panel.width() >= window._nowplaying.width() * 0.9
     assert panel.portrait.height() > 400
     assert panel.auto.geometry().right() < panel.audio.geometry().left()
+
+
+def test_shelves_leave_no_empty_slot_after_resizing(make):
+    window, *_ = make(count=12)
+    shelf = open_page(window, "library").shelf
+    for width in (1366, 1440, 1536, 1920, 900):
+        window.resize(width, 864)
+        settle(window)
+        first_row = [
+            shelf.visualRect(shelf.model().index(i, 0)) for i in range(12)
+        ]
+        used = max(rect.right() for rect in first_row if rect.top() == first_row[0].top())
+        assert 0 <= shelf.viewport().width() - used <= 36, width
