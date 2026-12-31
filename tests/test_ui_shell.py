@@ -290,6 +290,25 @@ def test_close_saves_state(env, tmp_path) -> None:
     assert (saved.width, saved.height) == (1000, 650)
 
 
+def test_saved_position_is_the_frame_corner(env, tmp_path, monkeypatch) -> None:
+    """Оконный менеджер добавляет заголовок. Без поправки окно сползало вниз при каждом запуске."""
+    build, *_ = env
+    window = build(UiPreferences())
+    _show(window, 1000, 650)
+    inner = window.geometry()
+    monkeypatch.setattr(window, "frameGeometry", lambda: inner.adjusted(-1, -20, 1, 1))
+    window.close()
+    saved = load_preferences(next(tmp_path.rglob("ui-state.json")))
+    assert (saved.x, saved.y) == (inner.x() - 1, inner.y() - 20)
+
+
+def test_missing_output_is_named_in_words(env) -> None:
+    _, _, _, model = env
+    model.set_output_labels([("auto", "Авто"), ("pulse/dac", "DAC")])
+    assert model._output_name("pulse/dac") == "DAC"
+    assert model._output_name("pulse/bt") == "Отключён, звук в системном"
+
+
 def test_close_without_prefs_writes_nothing(env, tmp_path) -> None:
     build, *_ = env
     window = build()

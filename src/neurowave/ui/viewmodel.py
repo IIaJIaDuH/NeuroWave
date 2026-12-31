@@ -529,7 +529,10 @@ class PlayerViewModel:
 
     def _output_name(self, output_id: str) -> str:
         with self._state_lock:
-            return self._output_labels.get(output_id, output_id)
+            labels = self._output_labels
+            if output_id not in labels and any(known != "auto" for known in labels):
+                return "Отключён, звук в системном"  # выбранного устройства нет, mpv играет через auto
+            return labels.get(output_id, output_id)
 
     # --- команды -------------------------------------------------------
     def _nav(self, name: str, action: Callable[[], Any]) -> None:

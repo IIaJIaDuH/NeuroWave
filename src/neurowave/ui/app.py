@@ -715,13 +715,15 @@ def _build_window(
             exit_fullscreen()  # иначе в файл попадёт размер полного экрана
         maximized = window.isMaximized()
         geometry = window.normalGeometry() if maximized else window.geometry()
+        # move() при запуске ставит рамку, а geometry() без неё: иначе окно сползает на высоту заголовка.
+        frame = window.frameGeometry().topLeft() - window.geometry().topLeft()
         # replace(): трей, мини-плеер и режим «Сейчас играет» хранятся в тех же prefs.
         state = replace(
             prefs,
             width=geometry.width(),
             height=geometry.height(),
-            x=geometry.x(),
-            y=geometry.y(),
+            x=geometry.x() + frame.x(),
+            y=geometry.y() + frame.y(),
             maximized=maximized,
             section=current["section"],
         )
