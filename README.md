@@ -91,6 +91,7 @@ neurowave app
 
 - Известные сбои и порядок их исправления: [ROADMAP](docs/ROADMAP.md#сейчас).
 - Что проверено живьём, а что только тестами: [BETA-CHECKLIST](docs/BETA-CHECKLIST.md).
+- Проверить самому на своём компьютере: [чек-лист](docs/manual-test.md).
 - Что изменилось: [CHANGELOG](CHANGELOG.md).
 
 ## Куда смотреть

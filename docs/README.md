@@ -11,6 +11,7 @@
 | [ROADMAP-2027.md](ROADMAP-2027.md) | Предлагаемая продуктовая дорожная карта и ближайшая итерация |
 | [TASK-CLAUDE-SOUNDLAB-PRO.md](TASK-CLAUDE-SOUNDLAB-PRO.md) | Задание Claude: общий PCM-анализ и спектроанализатор |
 | [BETA-CHECKLIST.md](BETA-CHECKLIST.md) | Что проверено, чем и что открыто |
+| [manual-test.md](manual-test.md) | Ручная проверка 0.1.0 на компьютере владельца: установка, обновление с `front`, пункты с местом для результата |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Что умеет программа, команды и ограничения |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Как устроены слои и что нельзя нарушать |
 | [HELP.md](HELP.md) | Что делать, если не работает |

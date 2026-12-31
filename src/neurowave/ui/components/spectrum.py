@@ -349,8 +349,11 @@ class AnalyzerCard(Plate):
         """Видна карточка или её приборы: в Sound Lab стрелки стоят выше, на первом экране."""
         return any(w.isVisible() and not w.visibleRegion().isEmpty() for w in (self, *self.needles))
 
+    def _reduced(self) -> bool:
+        return self._prefs.franky_reduced or self._vm.franky_reduced_motion
+
     def _start(self) -> None:
-        interval = REDUCED_INTERVAL_MS if self._vm.franky_reduced_motion else INTERVAL_MS
+        interval = REDUCED_INTERVAL_MS if self._reduced() else INTERVAL_MS
         if self._timer.isActive() and self._timer.interval() == interval:
             return
         self._timer.start(interval)
@@ -413,7 +416,7 @@ class AnalyzerCard(Plate):
         self._drawn_at = now
         self._latest = frames[-1].captured_at
         bands = merge_bands(frames[-1].bands, count)
-        if self._shown and not self._vm.franky_reduced_motion:
+        if self._shown and not self._reduced():
             bands = tuple(fall(a, b, elapsed) for a, b in zip(self._shown, bands, strict=True))
         self._shown = bands
         self.spectrum.show_bands(bands, count)
@@ -427,7 +430,7 @@ class AnalyzerCard(Plate):
         rms = frames[-1].rms
         self.bars.show_levels((peaks, rms))
         for dial, level in zip(self.needles, rms, strict=True):
-            dial.set_rms(level, self._vm.franky_reduced_motion)
+            dial.set_rms(level, self._reduced())
         if now - self._numbers_at >= NUMBERS_S:
             self._numbers_at = now
             self._show_numbers(peaks, rms)

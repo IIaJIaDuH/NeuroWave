@@ -354,8 +354,12 @@ def test_band_choice_is_instant_and_remembered(lab, scripted):
     assert lab.card._generation == generation  # запись не перезапускалась
 
 
-def test_reduced_motion_slows_updates_and_removes_glide(lab, scripted):
-    lab.player.settings.reduced_motion = True
+@pytest.mark.parametrize("place", ["настройки", "кабина Франки"])
+def test_reduced_motion_slows_updates_and_removes_glide(lab, scripted, place):
+    if place == "настройки":
+        lab.player.settings.reduced_motion = True
+    else:
+        lab.card._prefs.franky_reduced = True
     lab.window._refresh()
     assert lab.card._timer.interval() == module.REDUCED_INTERVAL_MS
     scripted.feed(-10.0)

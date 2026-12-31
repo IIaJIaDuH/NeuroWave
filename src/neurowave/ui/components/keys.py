@@ -21,6 +21,13 @@ def lit_frame(p: QPainter, r: QRectF, radius: float = 6, strength: float = 1.0) 
     p.restore()
 
 
+def focus_ring(p: QPainter, rect: QRectF) -> None:
+    """Фокус клавиатуры на включённой клавише: подсветка включения его закрывает."""
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(t.ivory), 1.6))
+    p.drawRoundedRect(rect, 4, 4)
+
+
 class Lever(QPushButton):
     """Большой рычаг «Пропустить» в раме со штриховкой."""
 
@@ -199,6 +206,8 @@ class PresetKey(QPushButton):
                 lit_frame(p, QRectF(3, 3, w - 6, h - 6), 5)
             elif self.underMouse() or self.hasFocus():
                 lit_frame(p, QRectF(3, 3, w - 6, h - 6), 5, 0.45)
+            if on and self.hasFocus():
+                focus_ring(p, QRectF(7, 7, w - 14, h - 14))
             p.translate(0, 1 if self.isDown() else 0)
             name = self.text()
             color = QColor(self.COLORS[name])
@@ -270,6 +279,8 @@ class PureSwitch(QCheckBox):
                 p.fillRect(QRectF(4, 4, w - 8, h * 0.55), wash)
             if on or self.hasFocus() or self.underMouse():
                 lit_frame(p, QRectF(3, 3, w - 6, h - 6), 5, 0.8 if on else 0.4)
+            if on and self.hasFocus():
+                focus_ring(p, QRectF(7, 7, w - 14, h - 14))
             p.setFont(skin.face(20, spacing=1))
             p.setPen(QColor(t.mint if on else t.muted))
             p.drawText(QRectF(0, 10, w, 24), Qt.AlignmentFlag.AlignCenter, "PURE")
@@ -314,6 +325,8 @@ class PureBadge(QCheckBox):
             p.drawRoundedRect(box, 6, 6)
             if on or self.hasFocus() or self.underMouse():
                 lit_frame(p, box, 6, 0.85 if on else 0.4)
+            if on and self.hasFocus():
+                focus_ring(p, box.adjusted(3, 3, -3, -3))
             p.setPen(QColor(t.mint if on else t.muted))
             p.setFont(skin.face(16, spacing=0.5))
             p.drawText(box.adjusted(0, 2, 0, -12), Qt.AlignmentFlag.AlignCenter, "PURE")

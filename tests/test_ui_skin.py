@@ -76,3 +76,15 @@ def test_frame_reaches_every_edge(app, name, size):
         skin.nine(p, name, QRectF(0, 0, width, height))
     for x, y in ((width // 2, 2), (width // 2, height - 3), (2, height // 2), (width - 3, height // 2)):
         assert image.pixelColor(x, y).alpha() > 150, (name, size, x, y)
+
+
+def test_focus_is_visible_on_keys_that_are_on(app, monkeypatch):
+    from neurowave.ui.components.keys import PresetKey, PureBadge, PureSwitch
+
+    for key in (PresetKey("Тёплый"), PureSwitch(), PureBadge()):
+        key.resize(118, 150) if not isinstance(key, PureBadge) else None
+        key.setChecked(True)
+        monkeypatch.setattr(key, "hasFocus", lambda: False)
+        plain = key.grab().toImage()
+        monkeypatch.setattr(key, "hasFocus", lambda: True)
+        assert key.grab().toImage() != plain, type(key).__name__
