@@ -2,13 +2,14 @@ name: tests
 
 on:
   push:
-    branches: [main, feat/franky-console, feat/console-finish]
+    branches: [main]
   pull_request:
 
 jobs:
   lint:
     name: ruff
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -20,11 +21,12 @@ jobs:
         run: python -m pip install "ruff>=0.6"
 
       - name: Проверка
-        run: ruff check src tests packaging
+        run: ruff check src tests packaging tools
 
   typing:
     name: mypy
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +48,7 @@ jobs:
   pytest:
     name: pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +83,7 @@ jobs:
   qt:
     name: Qt window (offscreen, full suite)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -122,6 +126,7 @@ jobs:
   integration:
     name: mpv integration (Python 3.12)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -150,6 +155,7 @@ jobs:
   stress:
     name: stress (Python 3.12)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
