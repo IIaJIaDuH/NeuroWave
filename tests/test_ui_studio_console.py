@@ -64,8 +64,8 @@ def test_deck_play_key_does_not_look_active_when_disabled(app):
     lit = play.grab().toImage()
     play.setDisabled(True)
     dark = play.grab().toImage()
-    assert lit.pixelColor(lit.width() // 5, lit.height() // 2).lightness() > dark.pixelColor(
-        dark.width() // 5, dark.height() // 2
+    assert lit.pixelColor(lit.width() // 3, lit.height() // 2).lightness() > dark.pixelColor(
+        dark.width() // 3, dark.height() // 2
     ).lightness()
     assert play.accessibleName() == "Воспроизвести"
 

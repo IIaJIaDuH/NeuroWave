@@ -1,11 +1,12 @@
 """Семь полос анализатора Франки. При отсутствии сигнала — явно подписанный эскиз."""
 
 from math import sin, pi
-from PySide6.QtCore import Qt, QRectF, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter, QColor, QPen, QPainterPath, QLinearGradient
 from PySide6.QtWidgets import QWidget
 from ..theme import DEEP_SPACE as t
-from .plate import cached, chassis, mono
+from . import skin
+from .plate import cached, chassis, mono, screen
 from .wave_motion import WaveSignal
 
 
@@ -70,30 +71,50 @@ class Scope(QWidget):
         self._stop()
         super().hideEvent(event)
 
+    def _case(self, p):
+        w, h = self.width(), self.height()
+        chassis(p, QRectF(self.rect()))
+        glass = QRectF(15, 13, w - 30, h - 26)
+        screen(p, glass, 7, "#040505")
+        p.save()
+        p.setClipRect(glass.adjusted(2, 2, -2, -2))
+        for x in range(30, w, 28):
+            p.fillRect(x, 0, 1, h, QColor(150, 190, 194, 17))
+        for y in range(h // 2 % 24, h, 24):
+            p.fillRect(0, y, w, 1, QColor(150, 190, 194, 17))
+        p.restore()
+        if self.spectrum:
+            return
+        # Уголки видоискателя
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for width, alpha in ((4, 40), (1.6, 210)):
+            p.setPen(QPen(QColor(196, 247, 53, alpha), width))
+            for cx, dx in ((glass.left() + 9, 14), (glass.right() - 9, -14)):
+                for cy, dy in ((glass.top() + 9, 14), (glass.bottom() - 9, -14)):
+                    p.drawPolyline([QPointF(cx + dx, cy), QPointF(cx, cy), QPointF(cx, cy + dy)])
+
     def paintEvent(self, event):
         with QPainter(self) as p:
             w, h = self.width(), self.height()
-            p.drawPixmap(0, 0, cached(self, "plate", lambda layer: chassis(layer, QRectF(self.rect()))))
-            p.setClipRect(16, 9, w - 32, h - 18)
-            p.fillRect(self.rect(), QColor(t.black))
-            for grid_x in range(16, w, 26):
-                p.fillRect(grid_x, 0, 1, h, QColor(155, 190, 194, 23))
-            for grid_y in range(h // 2 % 22, h, 22):
-                p.fillRect(0, grid_y, w, 1, QColor(155, 190, 194, 23))
-            p.setFont(mono(11))
+            p.drawPixmap(0, 0, cached(self, "scope", self._case))
+            p.setClipRect(17, 15, w - 34, h - 30)
+            p.setFont(mono(13))
             live = any(self._bands)
-            p.setPen(QColor(t.mint))
-            p.drawText(28, 29, "●   СПЕКТР" if self.spectrum else "●   ГЕНЕРАТОР ВОЛНЫ")
+            if self.spectrum:
+                p.setPen(QColor(t.mint))
+                p.drawText(34, 40, "●   СПЕКТР")
             p.setPen(QColor(t.muted))
             hint = "СИГНАЛ" if live else "НЕТ СИГНАЛА" if self._timer.isActive() else self._hint
+            p.setFont(skin.face(13, spacing=0.7))
+            side = Qt.AlignmentFlag.AlignRight if self.spectrum else Qt.AlignmentFlag.AlignLeft
             p.drawText(
-                QRectF(0, 14, w - 28, 20),
-                Qt.AlignmentFlag.AlignRight,
-                "  ".join([hint] if live else ["ЭСКИЗ  /", hint]),
+                QRectF(36, 26 if self.spectrum else h - 42, w - 72, 18),
+                side | Qt.AlignmentFlag.AlignVCenter,
+                hint if live else f"ЭСКИЗ  •  {hint}",
             )
-            bands = self._bands if live else (0.44, 0.81, 0.35, 0.59, 0.85, 0.28, 0.45)
+            bands = self._bands if live else (0.44, 0.81, 0.92, 0.38, 0.88, 0.62, 0.34)
             g = QLinearGradient(16, 0, w - 16, 0)
-            for x, c in [(0, t.violet), (0.46, t.cyan), (1, t.mint)]:
+            for x, c in [(0, "#8a4bff"), (0.16, "#7a63ff"), (0.36, "#2fa4ff"), (0.58, "#35dbe0"), (0.76, "#8fe23c"), (1, t.mint)]:
                 g.setColorAt(x, QColor(c))
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             if self.spectrum:
@@ -108,20 +129,29 @@ class Scope(QWidget):
                         Qt.AlignmentFlag.AlignCenter,
                         ("32", "85", "180", "400", "880", "1.9k", "4.7k")[i],
                     )
-            else:
-                for j in range(14):
+                return
+            middle, room, span = h * 0.5, (h - 62) * 0.5, w - 36
+            edges = [i / 240 for i in range(241)]
+            for j in range(9):
+                # Нити одного узла: у внешней полная амплитуда, у внутренних меньше.
+                lane = 1 - j / 9
+                for sign in (1, -1):
                     path = QPainterPath()
-                    for i in range(401):
-                        u = i / 400
+                    for i, u in enumerate(edges):
                         k = min(6, int(u * 7))
-                        a = sin(pi * (7 * u - k)) ** 2 * bands[k]
-                        phase = self._phase + j * 0.48 + u * 7 * pi
-                        y = h * 0.54 + (h - 54) * 0.55 * a * sin(phase) * (0.78 + 0.22*sin(j*2.2+u*36))
+                        envelope = sin(pi * (7 * u - k)) ** 2 * bands[k]
+                        ripple = 1 + 0.10 * sin(self._phase * 1.3 + j * 1.9 + u * 31)
+                        y = middle + sign * room * envelope * lane * ripple * (0.92 + 0.08 * sin(self._phase + k * 2.1))
                         if i:
-                            path.lineTo(16 + (w - 32) * u, y)
+                            path.lineTo(18 + span * u, y)
                         else:
-                            path.moveTo(16, y)
-                    for width, opacity in [(16, 0.042), (5, 0.1), (1.35, 0.94 if j == 0 else 0.4)]:
+                            path.moveTo(18, y)
+                    strands = [(9, 0.05), (1.3, 0.95)] if j == 0 else [(1.0, 0.62 * lane + 0.12)]
+                    for width, opacity in strands:
                         p.setOpacity(opacity)
                         p.setPen(QPen(g, width))
                         p.drawPath(path)
+            for width, opacity in ((14, 0.07), (6, 0.18), (1.6, 0.95)):
+                p.setOpacity(opacity)
+                p.setPen(QPen(g, width))
+                p.drawLine(QPointF(18, middle), QPointF(w - 18, middle))

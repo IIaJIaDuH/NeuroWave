@@ -762,7 +762,7 @@ def test_nowplaying_shows_track_with_u01_and_d06(make) -> None:
     _show(window, 900, 600)
     window._refresh()
     _process()
-    assert "…" in page.title.text() and page.title.toolTip() == long_title
+    assert "…" in page.big_title.text() and page.big_title.toolTip() == long_title
     assert page.progress.time_label.text() == "0:07 / --:--"
     assert page.progress.seek.isEnabled() is False
     assert window.minimumSizeHint().width() <= 900 and window.width() == 900
@@ -1111,9 +1111,9 @@ def test_franky_checkbox_draws_checkmark_and_disabled_state(make) -> None:
     check.setChecked(True)
     _process()
     checked = check.grab().toImage()
-    # The indicator has both a lime surface and a dark checkmark inside it.
+    # Включённая клавиша светится лаймом внутри тёмного гнезда.
     scale = checked.devicePixelRatio()
-    colors = [checked.pixelColor(int(x * scale), int(y * scale)) for x in range(3, 13) for y in range(3, 13)]
+    colors = [checked.pixelColor(int(x * scale), int(y * scale)) for x in range(0, check.width(), 3) for y in range(0, check.height(), 3)]
     assert any(c.green() > 220 and c.red() > 140 and c.blue() < 130 for c in colors)
     assert any(c.red() < 80 and c.green() < 100 and c.blue() < 80 for c in colors)
     # Disabled — только через настоящий путь панели: «Меньше движения»

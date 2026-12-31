@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from collections.abc import Callable
+
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from neurowave.domain import Track
@@ -12,7 +15,8 @@ from ..components.page_status import PageStatusView
 from ..components.scope import Scope
 from ..theme import DEEP_SPACE
 from ..components.knob import Knob
-from ..components.plate import Plate, counter
+from ..components.icons import icon
+from ..components.plate import Plate, Tag, counter
 from ..components.keys import Lever
 from ..components.track_table import TrackTable, COL_SOURCE
 from ..data.like_controller import LikeController
@@ -40,6 +44,19 @@ def _known(title: str) -> list[str]:
     return [title] if title else []
 
 
+class _Fit(QObject):
+    """Сообщает ширину видимой области страницы."""
+
+    def __init__(self, apply: Callable[[int], None]) -> None:
+        super().__init__()
+        self._apply = apply
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if isinstance(event, QResizeEvent):
+            self._apply(event.size().width())
+        return False
+
+
 class WavePage:
     def __init__(
         self,
@@ -58,8 +75,8 @@ class WavePage:
         self._state: PageState[str] = PageState.loading()
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(6, 5, 6, 5)
-        layout.setSpacing(4)
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
         self._vm = vm
         self._guarded = guarded
         self._likes = likes
@@ -67,8 +84,10 @@ class WavePage:
         self._changed: set[int] = set()  # ручки, тронутые после последней отправки
         self._sent: tuple[int | None, ...] = ()
         self.hero = Scope()
-        self.hero.setFixedHeight(174)
-        self.status = counter()
+        self.hero.setMinimumHeight(176)
+        self.hero.setMaximumHeight(320)
+        self.status = QLabel()
+        self.status.setStyleSheet(f"color: {DEEP_SPACE.mint}; font-size: 15px; letter-spacing: 0.8px;")
         self.start_button = QPushButton("Запустить волну")
         self.start_button.clicked.connect(lambda: guarded("Волна", vm.start_wave))
         self.start_button.setObjectName("PrimaryButton")
@@ -78,67 +97,99 @@ class WavePage:
         self.source.setObjectName("Muted")
         self.note = QLabel(NOTE)
         self.note.setObjectName("Muted")
-        self.current_track = ElidedLabel()
-        self.current_track.setTextFormat(Qt.TextFormat.PlainText)
+        # Подписи лежат прямо на экране осциллографа.
+        glass = QVBoxLayout(self.hero)
+        glass.setContentsMargins(34, 24, 34, 26)
         head = QHBoxLayout()
+        head.setSpacing(12)
+        led = QLabel("●")
+        led.setStyleSheet(f"color: {DEEP_SPACE.mint}; font-size: 13px;")
+        head.addWidget(led)
         head.addWidget(self.status)
-        head.addWidget(self.source)
-        head.addWidget(self.note)
-        head.addWidget(self.current_track, 1)
-        head.addWidget(self.start_button)
-        layout.addLayout(head)
-        layout.addWidget(self.hero)
+        head.addStretch(1)
+        self.on_air = Tag("")
+        self.on_air.setMaximumWidth(460)
+        head.addWidget(self.on_air)
+        glass.addLayout(head)
+        glass.addStretch(1)
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        foot.addWidget(self.note)
+        foot.addWidget(self.source)
+        glass.addLayout(foot)
+        layout.addWidget(self.hero, 5)
+        bank = QHBoxLayout()
+        bank.setSpacing(2)
         rack = Plate()
-        rack_column = QVBoxLayout(rack)
-        rack_column.setContentsMargins(19, 12, 19, 10)
-        rack_column.setSpacing(4)
-        row = QHBoxLayout()
-        rack_column.addLayout(row)
+        rack.setFixedHeight(152)
+        row = QHBoxLayout(rack)
+        row.setContentsMargins(22, 9, 22, 11)
+        row.setSpacing(4)
         self.knobs = []
         self.values: list[QLabel] = []
+        ends = ("тёмное → светлое", "покой → драйв", "привычное → новое", "редкое → любимое")
         for index, name in enumerate(["Настроение", "Энергия", "Новизна", "Знакомое"]):
             column = QVBoxLayout()
-            column.setSpacing(2)
-            knob = Knob(name, 76, reset=50, wheel_needs_focus=True)
+            column.setSpacing(0)
+            knob = Knob(name, 74, reset=50, wheel_needs_focus=True)
             knob.setValue(50)
-            value = counter(KEEP)
+            value = QLabel(KEEP)  # режим, который получит сервис
+            value.setObjectName("Lime")
             label = QLabel(name)
-            knob.valueChanged.connect(lambda n, text=label, title=name: text.setText(f"{title}  {n}"))
-            label.setText(f"{name}  {knob.value()}")
-            label.setToolTip("Положение ручки от 0 до 100. Под ней показан режим, который получит сервис.")
+            label.setStyleSheet("font-size: 15px;")
+            number = counter(str(knob.value()))
+            number.setFixedSize(66, 27)
+            number.setStyleSheet("padding: 0; font-size: 17px;")
+            knob.valueChanged.connect(lambda n, text=number: text.setText(str(n)))
+            label.setToolTip(f"{ends[index].capitalize()}. Ниже положение ручки и режим, который получит сервис.")
             knob.valueChanged.connect(lambda _, i=index: self._touch(i))
             self.knobs.append(knob)
             self.values.append(value)
-            for widget in [knob, label, value]:
+            for widget in [knob, label, value, number]:
                 column.addWidget(widget, 0, Qt.AlignmentFlag.AlignCenter)
             row.addLayout(column, 1)
-        buttons = QVBoxLayout()
-        self.mode = QLabel()
+        bank.addWidget(rack, 1)
+        box = Plate()
+        box.setFixedHeight(152)
+        box.setFixedWidth(214)
+        self._box = box
+        buttons = QVBoxLayout(box)
+        buttons.setContentsMargins(20, 12, 20, 12)
+        buttons.setSpacing(5)
+        caption = QLabel("ПАРАМЕТРЫ ВОЛНЫ")
+        caption.setObjectName("RackLabel")
+        buttons.addWidget(caption)
+        self.mode = ElidedLabel()
         self.mode.setObjectName("Muted")
-        self.mode.setAlignment(Qt.AlignmentFlag.AlignCenter)
         buttons.addWidget(self.mode)
         self.apply_knobs = QPushButton("Применить в сервисе")
-        self.apply_knobs.setToolTip("Сохранить режим подбора в аккаунте. На текущий трек не влияет.")
+        self.apply_knobs.setToolTip("Сохранить режим подбора в аккаунте. На текущий трек не влияет.\n" + TUNE_NOTE)
         self.apply_knobs.clicked.connect(self._tune)
         buttons.addWidget(self.apply_knobs)
-        self.skip_button = Lever("Пропустить    ▶▶")
-        self.skip_button.setObjectName("PrimaryButton")
-        self.skip_button.setMinimumHeight(60)
+        buttons.addWidget(self.start_button)
+        bank.addWidget(box)
+        self.skip_button = Lever("Пропустить", "МОЯ ВОЛНА")
         self.skip_button.setAccessibleName("Пропустить трек волны")
         self.skip_button.clicked.connect(lambda: guarded("Пропустить", vm.next))
-        buttons.addWidget(self.skip_button)
-        row.addLayout(buttons, 2)
-        self.tune_note = QLabel(TUNE_NOTE)
+        bank.addWidget(self.skip_button)
+        layout.addLayout(bank)
+        self.tune_note = ElidedLabel(TUNE_NOTE)  # перенос строк растягивал бы страницу за нижний край
         self.tune_note.setObjectName("Muted")
-        self.tune_note.setWordWrap(True)
-        self.tune_note.setStyleSheet("font-size: 11px;")
-        rack_column.addWidget(self.tune_note)
-        layout.addWidget(rack)
+        history = Plate()
+        history_column = QVBoxLayout(history)
+        history_column.setContentsMargins(17, 10, 17, 14)
+        history_column.setSpacing(5)
+        layout.addWidget(history, 6)
         self.state_view = PageStatusView(on_retry=self.reload)
-        layout.addWidget(self.state_view)
+        history_column.addWidget(self.state_view)
         bar = QHBoxLayout()
-        caption = QLabel("  История волны")
-        caption.setStyleSheet(f"font-size: 16px; font-weight: bold; border-left: 4px solid {DEEP_SPACE.mint};")
+        bar.setSpacing(10)
+        glyph = QLabel()
+        glyph.setPixmap(icon("wave", DEEP_SPACE.mint, 24).pixmap(24, 24))
+        bar.addSpacing(8)
+        bar.addWidget(glyph)
+        caption = QLabel("История волны")
+        caption.setStyleSheet("font-size: 18px;")
         bar.addWidget(caption)
         bar.addWidget(self.heading)
         self.result = ElidedLabel()
@@ -148,7 +199,8 @@ class WavePage:
         self.dislike.setEnabled(False)
         self.dislike.setToolTip(DISLIKE_HINT)
         bar.addWidget(self.dislike)
-        layout.addLayout(bar)
+        history_column.addLayout(bar)
+        history_column.addWidget(self.tune_note)
         self.history: TrackTable = TrackTable(vm, guarded, likes=likes)
         if getattr(catalog, "can_dislike_wave", lambda: False)():
             self.history.negative_feedback = self._dislike
@@ -156,15 +208,27 @@ class WavePage:
         self.history.setMinimumHeight(135)
         self.history.selectionModel().selectionChanged.connect(self._selection)
         self.history.setToolTip("Сердце добавляет трек в избранное, минус отмечает «Не нравится».")
-        layout.addWidget(self.history, 1)
+        history_column.addWidget(self.history, 1)
+        self._fit = _Fit(self.fit)
         self._history: tuple[Track, ...] = ()
         self._pending: set[str] = set()
         self.widget = scrollable(body)
+        self._rack, self._narrow = rack, False
+        self.widget.viewport().installEventFilter(self._fit)
         self._describe()
         if catalog is None or loader is None:
             self._set_state(PageState.unsupported(NO_CATALOG))
         else:
             self._set_state(PageState.loading())
+
+    def fit(self, width: int) -> None:
+        """В узком окне рычаг и параметры ужимаются, чтобы ряд не уходил за край."""
+        narrow = width < 930
+        if narrow == self._narrow:
+            return
+        self._narrow = narrow
+        self.skip_button.setFixedSize(*((222, 113) if narrow else (298, 152)))
+        self._box.setFixedWidth(196 if narrow else 214)
 
     # --- данные ---------------------------------------------------------
     @property
@@ -236,7 +300,7 @@ class WavePage:
     def _describe(self) -> None:
         describe = getattr(self._catalog, "describe_wave", None)
         if not self._can_tune() or describe is None:
-            self.mode.setText("Настройки недоступны")
+            self.mode.set_full_text("Настройки недоступны")
             words = [KEEP] * 4
         else:
             choice = describe(self._tune_values())
@@ -245,7 +309,7 @@ class WavePage:
             words = [feeling, feeling, selection, selection]
             if choice.feeling_from:
                 words[0 if choice.feeling_from == "energy" else 1] = DROPPED
-            self.mode.setText(f"{feeling.capitalize()}  ·  {selection}" if self._changed else "Ничего не изменено")
+            self.mode.set_full_text(f"{feeling.capitalize()}  ·  {selection}" if self._changed else "Ничего не изменено")
         for label, word in zip(self.values, words, strict=True):
             label.setText(word)
 
@@ -302,9 +366,11 @@ class WavePage:
         self.start_button.setText("Новая волна" if self._wave_active else "Запустить волну")
         self.heading.setText("В эфире" if self._wave_active else "Не в эфире")
         track = self._track
-        self.current_track.setVisible(track is not None)
+        self.on_air.setVisible(track is not None)
         if track is not None:
-            self.current_track.set_full_text(" · ".join(part for part in (track.title, track.artists_line) if part))
+            self.on_air.setText(" • ".join(part for part in (track.title, track.artists_line) if part))
+            self.on_air.setToolTip(self.on_air.text())
+            self.on_air.updateGeometry()
         if ready:
             self.source.setText(f"Источник: {state.items[0]}")
         else:

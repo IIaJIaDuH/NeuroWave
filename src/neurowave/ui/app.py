@@ -60,9 +60,9 @@ EXTRA_QSS = (
     f"QTableView#TrackTable::item, QListWidget#RefList::item, QListWidget#QueueList::item {{ padding: 6px 8px; }}\n"
     f"QHeaderView::section {{ background-color: {DEEP_SPACE.midnight}; color: {DEEP_SPACE.muted}; border: none; "
     f"border-bottom: 1px solid {DEEP_SPACE.border}; padding: 6px 8px; }}\n"
-    f"QTabWidget::pane {{ border: none; background: {DEEP_SPACE.panel}; }}\n"
-    f"QTabBar::tab {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; padding: 9px 14px; font-size: 13px; font-weight: 600; border: none; border-bottom: 2px solid {DEEP_SPACE.border}; }}\n"
-    f"QTabBar::tab:selected {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; border-bottom: 2px solid {DEEP_SPACE.mint}; }}\n"
+    f"QTabWidget::pane {{ border: none; background: transparent; }}\n"
+    f"QTabBar::tab {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPACE.muted}; padding: 7px 18px; font-size: 15px; border: 1px solid #3f3c36; margin-right: 3px; border-radius: 5px; margin-bottom: 7px; }}\n"
+    f"QTabBar::tab:selected {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}\n"
     f"QTabBar::tab:disabled {{ color: {DEEP_SPACE.disabled}; }}\n"
     f"QMenu {{ background-color: {DEEP_SPACE.panel}; border: 1px solid {DEEP_SPACE.border}; }}\n"
     f"QMenu::item {{ padding: 6px 20px; }}\n"
@@ -78,8 +78,8 @@ EXTRA_QSS = (
 
 EXTRA_QSS += f"""
 QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background: #131617; color: {DEEP_SPACE.ivory}; border: 1px solid {DEEP_SPACE.border};
-    border-radius: 3px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
+    background: #0b0c0b; color: {DEEP_SPACE.ivory}; border: 1px solid #45423b;
+    border-radius: 5px; padding: 7px 10px; selection-background-color: {DEEP_SPACE.mint};
     selection-color: {DEEP_SPACE.midnight};
 }}
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
@@ -92,20 +92,20 @@ QComboBox QAbstractItemView {{ background: {DEEP_SPACE.panel}; color: {DEEP_SPAC
     selection-color: {DEEP_SPACE.mint}; outline: none; padding: 4px; }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #424A49; min-height: 28px; border-radius: 3px; }}
-QScrollBar::handle:vertical:hover {{ background: #8B9390; }}
+QScrollBar::handle:vertical {{ background: #55612a; min-height: 28px; border-radius: 3px; }}
+QScrollBar::handle:vertical:hover {{ background: #a6cc2a; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: #424A49; min-width: 28px; border-radius: 3px; }}
+QScrollBar::handle:horizontal {{ background: #55612a; min-width: 28px; border-radius: 3px; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
 QTabBar::tab:hover {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover}; }}
 QMenu {{ border-radius: 3px; padding: 5px; }}
 QMenu::item {{ border-radius: 2px; }}
-QTableView#TrackTable::item {{ padding: 5px 12px; border-bottom: 1px solid #212526; }}
+QTableView#TrackTable::item {{ padding: 5px 12px; border-bottom: 1px solid #262620; }}
 QTableView#TrackTable::item:hover, QListWidget#QueueList::item:hover, QListWidget#RefList::item:hover {{
-    background-color: #202526;
+    background-color: #191c10;
 }}
 QCheckBox {{ spacing: 7px; color: {DEEP_SPACE.muted}; }}
 QCheckBox#FrankySwitch {{ color: {DEEP_SPACE.ivory}; font-weight: bold; spacing: 10px; }}
@@ -114,13 +114,12 @@ QCheckBox:hover {{ color: {DEEP_SPACE.ivory}; }}
 QToolTip {{ color: {DEEP_SPACE.ivory}; background: {DEEP_SPACE.hover};
     border: 1px solid {DEEP_SPACE.border}; padding: 6px; }}
 QSlider::sub-page:horizontal {{ background: {DEEP_SPACE.mint}; }}
-QLabel#RackLabel {{ color: #C1C9C5; font-size: 11px; font-weight: 700; letter-spacing: 1.6px; }}
-#NowPlayingMode {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 {DEEP_SPACE.hover},stop:1 {DEEP_SPACE.midnight});
-    border: 1px solid {DEEP_SPACE.steel}; border-bottom: 2px solid {DEEP_SPACE.black}; color: {DEEP_SPACE.muted};
-    border-radius: 3px; padding: 7px 10px; }}
-#NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.ivory}; }}
-#NowPlayingMode:checked, QTabBar::tab:selected {{ background: {DEEP_SPACE.mint}; color: {DEEP_SPACE.black};
-    border: 1px solid {DEEP_SPACE.mint}; border-bottom: 2px solid {DEEP_SPACE.steel}; font-weight: 700; }}
+QLabel#RackLabel {{ color: #c9c8bd; font-size: 14px; letter-spacing: 1.6px; }}
+#NowPlayingMode {{ background: transparent; border: 1px solid transparent; color: {DEEP_SPACE.ivory};
+    border-radius: 6px; padding: 5px 12px; font-size: 15px; }}
+#NowPlayingMode:hover {{ background: {DEEP_SPACE.hover}; color: {DEEP_SPACE.mint}; }}
+#NowPlayingMode:checked, QTabBar::tab:selected {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #cdf53f,stop:1 #a3cc17);
+    color: {DEEP_SPACE.black}; border: 1px solid #e2ff8c; font-weight: 700; }}
 #NowPlayingMode:focus {{ border: 2px solid {DEEP_SPACE.ivory}; }}
 """
 
@@ -218,7 +217,7 @@ def _build_window(
     from .data.shell_policy import close_action
 
     from PySide6.QtCore import QRectF, Qt, QTimer
-    from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+    from PySide6.QtGui import QGuiApplication, QKeySequence, QPixmapCache, QShortcut
     from PySide6.QtWidgets import (
         QApplication,
         QHBoxLayout,
@@ -258,6 +257,11 @@ def _build_window(
         app_instance.setStyle(StudioStyle())
         app_instance._neurowave_studio_style = True  # type: ignore[attr-defined]
 
+    from .components.skin import install_fonts
+
+    install_fonts()
+    # Корпуса приборов рисуются один раз и хранятся готовыми: на весь экран нужно больше 10 МБ по умолчанию.
+    QPixmapCache.setCacheLimit(max(QPixmapCache.cacheLimit(), 32 * 1024))
     from ..integrations.tray import make_icon
     from .components.app_tray import AppTray, CloseToTrayOption
     from .components.cover import CoverService
@@ -380,6 +384,7 @@ def _build_window(
         player_bar.update_state(snap)
         nowplaying.update_state(snap)
         topbar.update_state(snap)
+        sidebar.update_state(snap)
         mini = mini_ref["mini"]
         if mini is not None:
             mini.setProperty("reduced",window.property("reduced"))
@@ -522,6 +527,7 @@ def _build_window(
     def go(section_id: str) -> None:
         item = section(section_id)
         current["section"] = item.id
+        topbar.show_section(item)
         if item.id == "franky":
             nowplaying.mode_buttons["franky"].setChecked(True)
         transition.switch(
@@ -612,7 +618,11 @@ def _build_window(
 
     # Порядок создания задаёт Tab-порядок: sidebar → страница → player bar.
     sidebar = Sidebar(go)
-    home.navigate=sidebar.select
+    home.navigate = sidebar.select
+    nowplaying.upcoming.open_queue = lambda: sidebar.select("queue")
+    if hasattr(nowplaying.upcoming.signal, "attach"):
+        nowplaying.upcoming.signal.attach(prefs)
+    home.next_card.cover.set_service(covers)
     home.shelf.set_covers(covers)
     queue_page.vinyl.set_service(covers)
     home.current_cover.set_service(covers)
@@ -658,18 +668,20 @@ def _build_window(
     )
 
     central = QWidget()
-    outer = QVBoxLayout(central)
-    outer.setContentsMargins(0, 0, 0, 0)
-    outer.setSpacing(0)
-    body = QHBoxLayout()
+    # Слева на всю высоту логотип, меню и табличка состояния; справа панель, страница и пульт.
+    body = QHBoxLayout(central)
     body.setContentsMargins(0, 0, 0, 0)
     body.setSpacing(0)
+    outer = QVBoxLayout()
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.setSpacing(0)
     body.addWidget(sidebar)
-    body.addWidget(pages, 1)
+    body.addLayout(outer, 1)
     outer.addWidget(topbar)
-    outer.addLayout(body, 1)
+    outer.addWidget(pages, 1)
     outer.addWidget(error_bar)
     outer.addWidget(player_bar)
+    topbar.adopt(player_bar.output, player_bar.pure)
     window.setCentralWidget(central)
     for table in window.findChildren(TrackTable):
         table.set_covers(covers)  # обложки только в видимых строках
@@ -719,10 +731,10 @@ def _build_window(
         player_bar.mini_button,
         player_bar.seek,
         player_bar.volume,
-        player_bar.pure,
         player_bar.profile,
-        player_bar.output,
         topbar.search,
+        player_bar.output,
+        player_bar.pure,
         topbar.settings_button,
     ]
     for first, second in zip(chain, chain[1:], strict=False):

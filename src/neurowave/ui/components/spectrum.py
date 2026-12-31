@@ -15,15 +15,16 @@ from time import monotonic
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QHideEvent, QPaintEvent, QPainter, QPen, QShowEvent, QLinearGradient
+from PySide6.QtGui import QColor, QHideEvent, QPaintEvent, QPainter, QPen, QShowEvent, QLinearGradient
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ...franky.capture import LIVE, NO_AUDIO, WAIT, Capture
 from ...franky.engine import FRAME_TTL
 from ...franky.levels import BAND_CHOICES, LevelFrame, band_edges_hz, merge_bands
-from .meter import Meter
-from .plate import Plate
+from . import skin
+from .meter import DarkMeter, Meter
+from .plate import Plate, screen
 from ..state import UiPreferences
 from ..theme import DEEP_SPACE
 from ..viewmodel import PlayerViewModel, UiState
@@ -61,9 +62,7 @@ def db_text(value: float | None) -> str:
 
 
 def _mono(painter: QPainter) -> None:
-    font = QFont("DejaVu Sans Mono")
-    font.setPixelSize(DEEP_SPACE.font_meta - 1)
-    painter.setFont(font)
+    painter.setFont(skin.face(12))
 
 
 class SpectrumView(QWidget):
@@ -96,10 +95,9 @@ class SpectrumView(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         rect = QRectF(38, 8, max(10, self.width() - 46), max(10, self.height() - 30))
-        painter.fillRect(self.rect(), QColor(DEEP_SPACE.panel))
-        painter.fillRect(rect, QColor(DEEP_SPACE.midnight))
+        screen(painter, rect.adjusted(-2, -2, 2, 2), 3)
         _mono(painter)
-        grid, muted = QPen(QColor(DEEP_SPACE.border), 1), QColor(DEEP_SPACE.muted)
+        grid, muted = QPen(QColor(150, 190, 194, 30), 1), QColor(DEEP_SPACE.muted)
         for db in range(0, int(FLOOR_DB) - 1, -15):
             y = rect.top() + db / FLOOR_DB * rect.height()
             painter.setPen(grid)
@@ -119,14 +117,9 @@ class SpectrumView(QWidget):
             painter.drawText(QRectF(x - 20, rect.bottom() + 4, 40, 16), Qt.AlignmentFlag.AlignCenter, text)
         if self.bands:
             step = rect.width() / len(self.bands)
-            bar: QColor | QLinearGradient
-            if self.stage:
-                bar = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-                bar.setColorAt(0, QColor(DEEP_SPACE.mint))
-                bar.setColorAt(0.62, QColor(DEEP_SPACE.cyan))
-                bar.setColorAt(1, QColor(DEEP_SPACE.violet))
-            else:
-                bar = QColor(DEEP_SPACE.cyan)
+            bar = QLinearGradient(rect.topLeft(), rect.topRight())
+            for at, color in ((0, DEEP_SPACE.violet), (0.42, DEEP_SPACE.cyan), (0.85, DEEP_SPACE.mint)):
+                bar.setColorAt(at, QColor(color))
             for i, level in enumerate(self.bands):
                 height = (1 - max(FLOOR_DB, min(0.0, level)) / FLOOR_DB) * rect.height()
                 if height > 0:
@@ -156,7 +149,6 @@ class LevelBars(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(DEEP_SPACE.panel))
         _mono(painter)
         rect = QRectF(30, 8, self.width() - 32, self.height() - 16)
         for db in (0, -20, -40, -60):
@@ -172,7 +164,8 @@ class LevelBars(QWidget):
             peak, rms = self.levels[0][i], self.levels[1][i]
             height = (1 - max(METER_FLOOR_DB, min(0.0, rms)) / METER_FLOOR_DB) * column.height()
             painter.fillRect(
-                QRectF(column.left(), column.bottom() - height, column.width(), height), QColor(DEEP_SPACE.cyan)
+                QRectF(column.left(), column.bottom() - height, column.width(), height),
+                QColor(DEEP_SPACE.mint if i else DEEP_SPACE.cyan),
             )
             if peak > METER_FLOOR_DB:
                 y = column.top() + min(0.0, peak) / METER_FLOOR_DB * column.height()
@@ -209,9 +202,14 @@ class AnalyzerCard(Plate):
         self._timer.timeout.connect(self._advance)
 
         self.setObjectName("AnalyzerCard")
+        self._build()
+        self.attach(self._prefs)
+        self.toggle.toggled.connect(self._toggled)
+        self._choice.idToggled.connect(self._bands_changed)
 
+    def _build(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(21, 12, 21, 12)
+        layout.setContentsMargins(24, 13, 24, 13)
         layout.setSpacing(10)
         header = QHBoxLayout()
         title = QLabel("СПЕКТР И УРОВНИ")
@@ -260,7 +258,7 @@ class AnalyzerCard(Plate):
         pair = QHBoxLayout()
         pair.setSpacing(3)
         for dial in self.needles:
-            dial.setFixedSize(144, 72)
+            dial.setFixedSize(150, 112)
             dial.setToolTip(f"{dial.accessibleName()}  ·  −60…0 dBFS")
             pair.addWidget(dial)
         grid.addLayout(pair, 0, 0, 1, 3)
@@ -271,7 +269,7 @@ class AnalyzerCard(Plate):
             grid.addWidget(self._caption(name), line, 0)
             for column in (0, 1):
                 value = QLabel("—")
-                value.setStyleSheet('font-family: "DejaVu Sans Mono";')
+                value.setStyleSheet("font-size: 15px;")
                 value.setMinimumWidth(52)
                 value.setAlignment(Qt.AlignmentFlag.AlignRight)
                 value.setAccessibleDescription(f"{name} {'LR'[column]}, dBFS")
@@ -289,10 +287,6 @@ class AnalyzerCard(Plate):
         content.addWidget(note)
         self.note = note
         layout.addWidget(self.body)
-
-        self.attach(self._prefs)
-        self.toggle.toggled.connect(self._toggled)
-        self._choice.idToggled.connect(self._bands_changed)
 
     @staticmethod
     def _caption(text: str) -> QLabel:
@@ -343,12 +337,16 @@ class AnalyzerCard(Plate):
         """Раз за обновление окна: видимость, пауза, свёрнутое окно."""
         if not self.toggle.isChecked():
             self._stop(OFF)
-        elif not self.isVisible() or self.window().isMinimized() or self.visibleRegion().isEmpty():
+        elif self.window().isMinimized() or not self._on_screen():
             self._stop(STATUS[WAIT])
         elif not snap.is_playing:
             self._stop(IDLE)
         else:
             self._start()
+
+    def _on_screen(self) -> bool:
+        """Видна карточка или её приборы: в Sound Lab стрелки стоят выше, на первом экране."""
+        return any(w.isVisible() and not w.visibleRegion().isEmpty() for w in (self, *self.needles))
 
     def _start(self) -> None:
         interval = REDUCED_INTERVAL_MS if self._vm.franky_reduced_motion else INTERVAL_MS
@@ -455,3 +453,129 @@ class AnalyzerCard(Plate):
         if self.status.text() != text:
             self.status.setText(text)
             self.status.setToolTip(text)
+
+
+class _Quiet:
+    """Места, которых в узкой панели нет: полосы и столбики."""
+
+    def show_bands(self, bands: Sequence[float], count: int) -> None:
+        return None
+
+    show_levels = show_bands
+
+
+class _Bar(QWidget):
+    """Горизонтальный столбик канала из сегментов."""
+
+    def __init__(self, name: str, color: str) -> None:
+        super().__init__()
+        self.setAccessibleName(f"Канал {name}, RMS")
+        self.name, self.color = name, color
+        self.setFixedHeight(20)
+        self.level: float | None = None
+
+    def show_level(self, level: float | None) -> None:
+        if level is not None:
+            level = round(max(METER_FLOOR_DB, min(0.0, level)))
+        if level != self.level:
+            self.level = level
+            self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            screen(p, QRectF(0, 0, 20, 20), 4, "#1a1b19")
+            p.setFont(skin.face(13, bold=True))
+            p.setPen(QColor(DEEP_SPACE.ivory))
+            p.drawText(QRectF(0, 0, 20, 20), Qt.AlignmentFlag.AlignCenter, self.name)
+            count = max(4, (self.width() - 28) // 4)
+            lit = 0 if self.level is None else round(count * (1 - self.level / METER_FLOOR_DB))
+            for i in range(count):
+                p.fillRect(QRectF(27 + i * 4, 5, 2.6, 10), QColor(self.color if i < lit else "#2a2b28"))
+
+
+class SignalDeck(AnalyzerCard):
+    """«Уровень сигнала» возле проигрывателя: те же измерения, две стрелки и сумма."""
+
+    def __init__(self, vm: PlayerViewModel) -> None:
+        super().__init__(vm, stage=True)
+
+    def _build(self) -> None:
+        self.setFixedHeight(214)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 13, 22, 15)
+        layout.setSpacing(5)
+        header = QHBoxLayout()
+        title = QLabel("УРОВЕНЬ СИГНАЛА")
+        title.setObjectName("RackLabel")
+        header.addSpacing(8)
+        header.addWidget(title, 1)
+        self.toggle = QCheckBox()
+        self.toggle.setAccessibleName("Измерять уровень")
+        self.toggle.setToolTip("Измерять только поток mpv этого плеера. Звук не меняется и не сохраняется.")
+        header.addWidget(self.toggle)
+        layout.addLayout(header)
+        self.dark = DarkMeter()
+        self.dark.setToolTip(NOTE)
+        layout.addWidget(self.dark, 1)
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        self.channels = (_Bar("L", DEEP_SPACE.cyan), _Bar("R", DEEP_SPACE.mint))
+        for bar in self.channels:
+            foot.addWidget(bar, 1)
+        self.sum = QLabel("—")
+        self.sum.setMinimumWidth(64)
+        self.sum.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.sum.setToolTip("Среднее RMS двух каналов, dBFS")
+        foot.addWidget(self.sum)
+        layout.addLayout(foot)
+        self.status = QLabel(OFF)
+        self.status.hide()
+        self._choice = QButtonGroup(self)
+        self.band_buttons = {}
+        self.spectrum = self.bars = _Quiet()  # type: ignore[assignment]
+        self.needles = ()  # type: ignore[assignment]
+        self.numbers = {}
+
+    def attach(self, prefs: UiPreferences) -> None:
+        self._prefs = prefs
+        blocked = self.toggle.blockSignals(True)
+        self.toggle.setChecked(prefs.stage_analyzer)
+        self.toggle.blockSignals(blocked)
+        self._show_mode()
+
+    def _show_mode(self) -> None:
+        if not self.toggle.isChecked():
+            self._say(OFF)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        QWidget.showEvent(self, event)
+        if self.toggle.isChecked() != self._prefs.stage_analyzer:
+            self.attach(self._prefs)  # включили на экране «Спектр»
+        self.update_state(self._vm.snapshot())
+
+    def _show_frames(self, frames: list[LevelFrame], now: float) -> None:
+        self._latest = frames[-1].captured_at
+        rms = frames[-1].rms
+        self.dark.show_levels((rms[0], rms[1]))
+        for bar, level in zip(self.channels, rms, strict=True):
+            bar.show_level(level)
+        if now - self._numbers_at >= NUMBERS_S:
+            self._numbers_at = now
+            power = sum(10 ** (level / 10) for level in rms) / 2
+            self.sum.setText(f"Σ {db_text(10 * math.log10(power) if power > 0 else -math.inf)} dB")
+
+    def _clear(self) -> None:
+        self._clear_readings()
+        self.dark.show_levels(None, self._hint())
+        for bar in self.channels:
+            bar.show_level(None)
+        self.sum.setText("—")
+
+    def _hint(self) -> str:
+        return "АНАЛИЗ ВЫКЛЮЧЕН" if not self.toggle.isChecked() else self.status.text().upper()
+
+    def _say(self, text: str) -> None:
+        super()._say(text)
+        if self.dark.levels is None:
+            self.dark.show_levels(None, self._hint())

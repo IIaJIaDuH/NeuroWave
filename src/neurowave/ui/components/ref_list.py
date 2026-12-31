@@ -53,7 +53,7 @@ class _RefDelegate(QStyledItemDelegate):
             )
             painter.restore()
             return
-        painter.fillRect(rect.adjusted(1, 2, -1, -3), gradient(rect.top(), 60, t.steel, t.panel, t.panel, t.black))
+        painter.fillRect(rect.adjusted(1, 2, -1, -3), gradient(rect.top(), 60, "#1f210f", "#161810", "#10110d"))
         painter.fillRect(
             rect.left(),
             rect.top() + 2,

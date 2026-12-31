@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from neurowave.domain import Track
@@ -9,10 +11,9 @@ from neurowave.domain import Track
 from ..components.page_status import StatefulArea
 from ..components.track_table import TrackTable
 from ..components.shelf import Shelf
-from ..components.plate import Plate, counter
-from ..timefmt import mmss
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QCheckBox
+from ..components import skin
+from ..components.keys import Segments, ViewSwitch
+from ..components.plate import Plate, Tag, cached
 from ..data.catalog import CatalogGateway
 from ..data.like_controller import SECTION_LIBRARY, LikeController
 from ..data.loader import Loader, LoadResult
@@ -24,6 +25,23 @@ LIBRARY_KEY = "liked"
 LIBRARY_LIMIT = 200
 EMPTY_MESSAGE = "В медиатеке пока нет понравившихся треков"
 NO_MATCH = "Нет совпадений с фильтром"
+
+
+class _Case(QWidget):
+    """Тёмный шкаф за полками."""
+
+    def paintEvent(self, event):
+        with QPainter(self) as p:
+            p.drawPixmap(0, 0, cached(self, "case-wood", self._draw))
+
+    def _draw(self, p):
+        r = QRectF(self.rect())
+        p.fillRect(r, QColor("#070706"))
+        shade = QLinearGradient(0, 0, r.width(), 0)
+        for at, alpha in ((0, 200), (0.05, 0), (0.95, 0), (1, 200)):
+            shade.setColorAt(at, QColor(0, 0, 0, alpha))
+        p.fillRect(r, shade)
+        skin.nine(p, "plate", r)
 
 
 class LibraryPage:
@@ -42,39 +60,38 @@ class LibraryPage:
         self._requested = False
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(6, 5, 6, 5)
-        layout.setSpacing(4)
-        title = QLabel("Медиатека")
-        title.setObjectName("PageTitle")
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
         rack = Plate()
         bank = QVBoxLayout(rack)
-        bank.setContentsMargins(22, 12, 22, 13)
+        bank.setContentsMargins(26, 11, 26, 11)
+        bank.setSpacing(8)
         layout.addWidget(rack)
         head = QHBoxLayout()
-        head.addWidget(title)
-        head.addStretch()
-        self.count = counter()
-        head.addWidget(self.count)
-        self.group = QComboBox()
-        self.group.addItems(["Альбомы", "Исполнители", "Жанры"])
-        self.group.setAccessibleName("Группировка")
+        head.setSpacing(12)
+        self.group = Segments(["Альбомы", "Исполнители", "Жанры"], "Группировка", tabs=True)
         head.addWidget(self.group)
-        self.list_mode = QCheckBox("Список")
+        head.addStretch(1)
+        self.count = Tag("АРХИВ", " ", width=230)
+        head.addWidget(self.count)
+        head.addStretch(1)
+        self.list_mode = ViewSwitch()
         head.addWidget(self.list_mode)
         bank.addLayout(head)
         row = QHBoxLayout()
+        row.setSpacing(10)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Фильтр по названию, исполнителю, альбому или жанру")
         self.filter.setAccessibleName("Фильтр медиатеки")
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self._on_filter)
         self.refresh_button = QPushButton("Обновить")
-        self.refresh_button.setMinimumHeight(36)
         self.refresh_button.clicked.connect(self.reload)
         row.addWidget(self.filter, 1)
-        self.order = QComboBox()
-        self.order.addItems(["Как в сервисе", "Название", "Исполнитель", "Альбом"])
-        self.order.setAccessibleName("Сортировка")
+        sort = QLabel("СОРТИРОВКА")
+        sort.setObjectName("Legend")
+        row.addWidget(sort)
+        self.order = Segments(["Как в сервисе", "Название", "Исполнитель", "Альбом"], "Сортировка")
         row.addWidget(self.order)
         row.addWidget(self.refresh_button)
         bank.addLayout(row)
@@ -83,17 +100,22 @@ class LibraryPage:
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.setSpacing(8)
+        self._shelves = _Case()
         self.table = TrackTable(vm, guarded, sortable=True, likes=likes)
         self.no_match = QLabel(NO_MATCH)
         self.no_match.setObjectName("Muted")
         self.no_match.setVisible(False)
         self.shelf = Shelf(self.table, True)
-        content_layout.addWidget(self.shelf, 1)
+        case = QVBoxLayout(self._shelves)
+        case.setContentsMargins(12, 9, 8, 9)
+        case.addWidget(self.shelf)
+        content_layout.addWidget(self._shelves, 1)
         content_layout.addWidget(self.table, 1)
         self.table.hide()
         self.group.currentIndexChanged.connect(self._sync_no_match)
         self.list_mode.toggled.connect(self.table.setVisible)
         self.list_mode.toggled.connect(self.shelf.setHidden)
+        self.list_mode.toggled.connect(self._shelves.setHidden)
         self.list_mode.toggled.connect(self.group.setDisabled)
         self.order.currentIndexChanged.connect(
             lambda i: self.table.sortByColumn(i if i else -1, Qt.SortOrder.AscendingOrder)
@@ -153,8 +175,10 @@ class LibraryPage:
         tracks = self.table.displayed_tracks()
         self.shelf.regroup(artist=self.group.currentIndex() == 1, genre=self.group.currentIndex() == 2)
         shown = len(tracks)
-        duration = mmss(sum(track.duration_ms or 0 for track in tracks))
-        self.count.setText(
-            f"ТРЕКОВ  {shown}   /   {duration}" if all(tr.duration_ms for tr in tracks) else f"ТРЕКОВ  {shown}"
-        )
+        minutes = sum(track.duration_ms or 0 for track in tracks) // 60_000
+        length = f"{minutes // 60} Ч {minutes % 60} МИН" if minutes >= 60 else f"{minutes} МИН"
+        known = shown and all(tr.duration_ms for tr in tracks)
+        kind = ("ПЛАСТИНОК", "ИСПОЛНИТЕЛЕЙ", "ЖАНРОВ")[self.group.currentIndex()]
+        self.count.setText(f"АРХИВ: {kind} {len(self.shelf.groups)}")
+        self.count.set_note(f"ТРЕКОВ {shown}  •  {length}" if known else f"ТРЕКОВ {shown}")
         self.no_match.setVisible(self.area.status is PageStatus.READY and shown == 0 and self.table.source_count() > 0)

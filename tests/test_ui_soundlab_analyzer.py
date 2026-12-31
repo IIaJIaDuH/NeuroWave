@@ -242,7 +242,9 @@ def test_drawn_heights_match_the_scale(app):
     image = view.grab().toImage()
     # График занимает y от 8 до 178; −45 dBFS из −90 это ровно середина.
     column = 38 + 354 / 32 / 2
-    assert _pixel(image, column, 90) != module.DEEP_SPACE.cyan and _pixel(image, column, 97) == module.DEEP_SPACE.cyan
+    # Столбики раскрашены по частоте, поэтому сверяется яркость, а не точный цвет.
+    lit = [image.pixelColor(round(column), y).lightness() for y in (90, 97)]
+    assert lit[0] < 40 < 120 < lit[1]
     bars = module.LevelBars()
     bars.resize(82, 216)
     bars.show_levels(((-6.0, -60.0), (-30.0, -60.0)))
@@ -380,9 +382,13 @@ def test_layout_fits(lab, scripted, width):
     card = lab.card
     viewport = lab.window._soundlab.widget.viewport()
     assert card.width() <= viewport.width()
-    for child in (card.spectrum, card.bars, card.toggle, *card.band_buttons.values(), *card.numbers.values()):
+    for child in (card.spectrum, card.bars, *card.band_buttons.values(), *card.numbers.values()):
         corner = child.mapTo(card, child.rect().bottomRight())
         assert card.rect().contains(corner)
+    # Переключатель и стрелки стоят на первом экране, в приборной панели пульта.
+    outputs = lab.window._soundlab.rack.outputs
+    for child in (card.toggle, *card.needles):
+        assert outputs.rect().contains(child.mapTo(outputs, child.rect().bottomRight()))
     before = card.spectrum.grab().toImage()
     card.spectrum.show_bands((), 32)
     assert card.spectrum.grab().toImage() != before

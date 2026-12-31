@@ -465,7 +465,7 @@ def test_table_cover_arrives_without_changing_row_size(table_rig) -> None:
     real = table.model().data(index, Qt.ItemDataRole.DecorationRole)
     assert real is not None and real.cacheKey() != placeholder.cacheKey()
     assert real.deviceIndependentSize().toSize() == QSize(40, 40)
-    assert table.rowHeight(0) == height_before == 56
+    assert table.rowHeight(0) == height_before == 50
     assert table.sizeHintForRow(0) == hint_before
     assert table.iconSize() == QSize(40, 40)
 
@@ -571,7 +571,7 @@ def test_window_player_bar_cover_follows_track(make_window) -> None:
     rig.player.play_tracks([make_track(3)])
     rig.window._refresh()
     assert bar.cover.state == "empty" and bar.cover.text() == "♪"
-    assert (bar.cover.width(), bar.cover.height()) == (70, 70)
+    assert (bar.cover.width(), bar.cover.height()) == (72, 72)
 
 
 def test_window_without_network_is_placeholder(make_window) -> None:
@@ -662,6 +662,8 @@ def test_album_focus_backdrop_resets_on_track_without_cover(make_window) -> None
 
 
 def test_album_focus_cover_side_fits_window(make_window) -> None:
+    from neurowave.ui.pages.nowplaying import ALBUM_SIDE
+
     rig = make_window(FakeFetcher())
     window = rig.window
     page = window._nowplaying
@@ -670,7 +672,7 @@ def test_album_focus_cover_side_fits_window(make_window) -> None:
     window.resize(1100, 1000)
     window.show()
     process()
-    assert page.album_cover.width() == 400
+    assert page.album_cover.width() == ALBUM_SIDE
     window.resize(900, 600)
     process()
     assert 160 <= page.album_cover.width() < 400

@@ -9,12 +9,14 @@ from pathlib import Path
 from time import monotonic
 from typing import Any, Callable
 
-from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QHideEvent, QImage, QPaintEvent, QPainter, QPainterPath, QPen, QShowEvent
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QPointF, QProcess, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QHideEvent, QImage, QLinearGradient, QPainter, QPainterPath, QPaintEvent, QPen, QResizeEvent, QShowEvent
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ..ui.components import skin
+from ..ui.components.keys import Rocker
 from ..ui.components.meter import Meter
-from ..ui.components.plate import Plate, counter, gradient, chassis, cached, lamp
+from ..ui.components.plate import Plate, Tag, cached, lamp, screen
 from .capture import Capture
 from .engine import AnalysisFrame, FrankyEngine, Pose
 
@@ -52,6 +54,8 @@ class Portrait(QWidget):
         self.setAccessibleName("DJ Franky 2.0")
         self._source = QImage()
         self._image = QImage()
+        self._cut = QImage()
+        self._cut_from = 0
         self._process: QProcess | None = None
         self._pending: tuple[float, int] | None = None
         self._last: tuple[float, ...] = ()
@@ -179,90 +183,162 @@ class Portrait(QWidget):
         self._pending = None
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        """Кадр рендерера как есть. Ровный фон рисунка прозрачен: за Франки видна лаборатория."""
         painter = QPainter(self)
         try:
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             n = min(self.width(), self.height())
-            rect = QRectF((self.width() - n) / 2 + 1, (self.height() - n) / 2 + 1, n - 2, n - 2)
-            radius = min(22.0, n * 0.07)
-            path = QPainterPath()
-            path.addRoundedRect(rect, radius, radius)
-            painter.save()
-            painter.setClipPath(path)
-            painter.drawImage(rect, self._image)
-            painter.restore()
-            painter.setPen(QPen(QColor(160, 221, 224, 80), 1.0))
-            painter.drawPath(path)
+            rect = QRectF((self.width() - n) / 2, self.height() - n, n, n)
+            if self._cut.isNull() or self._cut_from != self._image.cacheKey():
+                self._cut_from = self._image.cacheKey()
+                side = min(self._image.width(), 768)
+                self._cut = self._image.scaledToWidth(side, Qt.TransformationMode.SmoothTransformation).convertToFormat(
+                    QImage.Format.Format_ARGB32_Premultiplied
+                )
+                with QPainter(self._cut) as p:
+                    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+                    skin.put(p, "matte", QRectF(0, 0, side, side))
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawImage(rect, self._cut)
         finally:
             painter.end()
 
 
-class _Booth(Plate):
-    """Корпус с двумя перфорированными решётками по краям экрана."""
+class _Booth(QWidget):
+    """Кабина: рама экрана, лаборатория позади Франки и таблички поверх."""
+
+    PAD = (31, 27, 30, 28)  # окно рамы: слева, сверху, справа, снизу
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("Transparent")
+        self.front = _BoothFront(self)
+
+    def glass(self) -> QRectF:
+        left, top, right, bottom = self.PAD
+        return QRectF(left, top, self.width() - left - right, self.height() - top - bottom)
 
     def _background(self, p: QPainter) -> None:
-        w, h = self.width(), self.height()
-        chassis(p, QRectF(self.rect()))
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor("#645d51"), 2))
-        p.setBrush(QColor("#05050d"))
-        p.drawRoundedRect(QRectF(17, 17, w - 34, h - 34), 23, 23)
-        rail = min(128, (w - min(640, h - 40)) // 2 - 28)
-        if rail < 22:
-            return
-        for x, color in ((27, "#562484"), (w-27-rail, "#164d67")):
-            for y in range(39, h-35, 8):
-                p.fillRect(x,y,rail,4,QColor("#18181c"))
-                p.fillRect(x,y+1,rail,2,QColor("#030305"))
-            p.fillRect(x + rail//2 - 2, 39, 4, h-78, QColor(color))
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        glass = self.glass()
+        path = QPainterPath()
+        path.addRoundedRect(glass.adjusted(-3, -3, 3, 3), 38, 38)
+        p.setClipPath(path)
+        p.fillRect(self.rect(), QColor("#050409"))
+        lab = skin.scene("lab")
+        k = max(glass.width() / 770, glass.height() / 509)
+        size = QRectF(0, 0, 770 * k, 509 * k)
+        size.moveCenter(glass.center())
+        size.moveTop(glass.top())
+        p.drawPixmap(size, lab, QRectF(lab.rect()))
+        storm = skin.scene("storm")
+        p.setOpacity(0.85)
+        p.drawPixmap(QRectF(glass.left() + glass.width() * 0.10, glass.top(), glass.width() * 0.80, glass.height() * 0.62), storm, QRectF(storm.rect()))
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.front.setGeometry(self.rect())
+        self.front.raise_()
 
     def paintEvent(self, event: QPaintEvent) -> None:
         with QPainter(self) as p:
-            p.drawPixmap(0,0,cached(self, "booth", self._background))
+            p.drawPixmap(0, 0, cached(self, "booth", self._background))
 
 
-class _Rocker(QCheckBox):
-    """Большие клавиши с доступным названием и стандартным управлением Qt."""
+class _BoothFront(QWidget):
+    """Рама и подписи. Мышь проходит насквозь."""
 
-    def sizeHint(self) -> QSize:
-        return QSize(94, 134)
+    def __init__(self, booth: _Booth) -> None:
+        super().__init__(booth)
+        self._booth = booth
+        self._state = ("", False)
+        self.setObjectName("Transparent")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
-    def hitButton(self, pos: Any) -> bool:
-        return self.rect().contains(pos)
+    def show_state(self, text: str, live: bool) -> None:
+        if (text, live) != self._state:
+            self._state = (text, live)
+            self.update()
+
+    def _case(self, p: QPainter) -> None:
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        glass = self._booth.glass()
+        path = QPainterPath()
+        path.addRoundedRect(glass.adjusted(-2, -2, 2, 2), 38, 38)
+        p.save()
+        p.setClipPath(path)
+        floor = QLinearGradient(0, glass.bottom() - glass.height() * 0.36, 0, glass.bottom())
+        floor.setColorAt(0, QColor(3, 3, 6, 0))
+        floor.setColorAt(1, QColor(3, 3, 6, 205))
+        p.fillRect(glass, floor)
+        p.restore()
+        skin.nine(p, "bezel", QRectF(self.rect()))
+        size = max(40.0, min(74.0, glass.height() * 0.16))
+        x, base = glass.left() + 26, glass.bottom() - 46
+        chip = QRectF(x, base - size * 0.72 - 32, 104, 22)
+        p.setPen(QPen(QColor("#5f7a12"), 1))
+        p.setBrush(QColor(20, 26, 6, 225))
+        p.drawRoundedRect(chip, 4, 4)
+        p.setFont(skin.face(14, spacing=0.6))
+        p.setPen(QColor("#c4f735"))
+        p.drawText(chip, Qt.AlignmentFlag.AlignCenter, "⁄⁄⁄  В ЭФИРЕ")
+        skin.worn_text(p, x, base, "DJ FRANKY", skin.face(size, display=True), [("DJ FRANKY", "#d6d3c8")])
+        p.setFont(skin.face(15, spacing=1.8))
+        p.setPen(QColor("#b9b7ac"))
+        p.drawText(QRectF(x + 1, base + 8, 420, 20), Qt.AlignmentFlag.AlignVCenter, "ЖИВОЙ МИКС  •  ЛАБОРАТОРИЯ ЗВУКА")
 
     def paintEvent(self, event: QPaintEvent) -> None:
         with QPainter(self) as p:
-            p.drawPixmap(0,0,cached(self, "plate", lambda layer: chassis(layer, QRectF(self.rect()))))
+            p.drawPixmap(0, 0, cached(self, "booth-front", self._case))
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            if not self.isEnabled():
-                p.setOpacity(0.54)
-            on = self.isChecked()
-            if on:
-                lamp(p,12,12,16)
+            glass = self._booth.glass()
+            text, live = self._state
+            p.setFont(skin.face(14, spacing=0.8))
+            for title, right, on in (("КАБИНА 01", False, True), (text, True, live)):
+                if not title:
+                    continue
+                w = p.fontMetrics().horizontalAdvance(title) + 40
+                box = QRectF(glass.right() - w - 22 if right else glass.left() + 22, glass.top() + 18, w, 25)
+                p.setPen(QPen(QColor("#5a564c"), 1))
+                p.setBrush(QColor(8, 8, 12, 205))
+                p.drawRoundedRect(box, 6, 6)
+                if on:
+                    lamp(p, box.left() + 14, box.center().y(), 9)
+                else:
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor("#6d6a60"))
+                    p.drawEllipse(QPointF(box.left() + 14, box.center().y()), 3, 3)
+                p.setPen(QColor("#efede6"))
+                p.drawText(box.adjusted(26, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, title)
+
+
+class _Bands(QWidget):
+    """Семь полос, которые видит Франки. Без сигнала пусто."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setAccessibleName("Полосы, которые слышит Франки")
+        self.setMinimumHeight(52)
+        self.levels: tuple[int, ...] = ()
+
+    def show_bands(self, bands: Any) -> None:
+        levels = tuple(round(16 * max(0.0, min(1.0, v))) for v in bands)
+        if levels != self.levels:
+            self.levels = levels
+            self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        with QPainter(self) as p:
             w, h = self.width(), self.height()
-            p.translate(w / 2, (h - 28) / 2)
-            p.setPen(QPen(QColor("#c3ff19" if self.hasFocus() or self.underMouse() else "#655c50"), 1.5))
-            p.setBrush(QColor("#060607"))
-            p.drawRoundedRect(QRectF(-21,-34,42,68),6,6)
-            p.save()
-            if not on:
-                p.scale(1,-1)
-            p.translate(0, 2 if self.isDown() else 0)
-            p.setBrush(gradient(-29,58,"#bbb5a6","#413c35","#161512","#090a09","#393933","#756e61"))
-            p.setPen(QPen(QColor("#020202"), 1.5))
-            p.drawRoundedRect(QRectF(-16,-29,32,58),4,4)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#c6fa0c" if on else "#65605a"))
-            p.drawRoundedRect(QRectF(-12,-22,24,8),2,2)
-            if on:
-                lamp(p, 0, -18, 19)
-            p.restore()
-            font = p.font()
-            font.setPixelSize(11)
-            p.setFont(font)
-            p.setPen(QColor("#cdf82e" if on else "#e7e2d6"))
-            p.drawText(QRectF(-w/2,h/2-38,w,32),Qt.AlignmentFlag.AlignCenter,self.text().replace("Меньше ","Меньше\n"))
+            screen(p, QRectF(0, 0, w, h), 5)
+            size = (w - 24) / 7
+            rows = max(4, int((h - 16) // 5))
+            for i in range(7):
+                level = self.levels[i] if i < len(self.levels) else 0
+                lit = round(rows * level / 16)
+                for n in range(rows):
+                    color = "#26271f" if n >= lit else "#c4f735" if n < rows * 0.72 else "#e8b45b"
+                    p.fillRect(QRectF(12 + i * size, h - 11 - n * 5, size - 6, 3.4), QColor(color))
 
 
 class FrankyPanel(QWidget):
@@ -290,28 +366,30 @@ class FrankyPanel(QWidget):
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self.advance)
         box = QHBoxLayout(self)
-        box.setSpacing(10)
+        box.setSpacing(3)
         box.setContentsMargins(0, 0, 0, 0)
         self.portrait = Portrait(self)
-        self.set_side(640)
+        self.set_side(900)
         self.frame = _Booth()
-        mount=QVBoxLayout(self.frame)
-        mount.setContentsMargins(18,18,18,18)
-        mount.addWidget(self.portrait,1,Qt.AlignmentFlag.AlignHCenter)
-        box.addWidget(self.frame,1)
+        mount = QVBoxLayout(self.frame)
+        mount.setContentsMargins(*_Booth.PAD)
+        mount.addWidget(self.portrait, 1, Qt.AlignmentFlag.AlignHCenter)
+        self.frame.front.raise_()
+        box.addWidget(self.frame, 1)
         self._options_row = Plate(self)
         self._options_row.setObjectName("Transparent")
-        row=QVBoxLayout(self._options_row)
-        row.setContentsMargins(21,16,21,16)
-        row.setSpacing(5)
-        row.addWidget(counter("DJ FRANKY   /   ПУЛЬТ"))
-        self.auto = _Rocker("Автоэмоции")
-        self.audio = _Rocker("В ритм")
-        self.reduce = _Rocker("Меньше движения")
+        self._options_row.setFixedWidth(312)
+        row = QVBoxLayout(self._options_row)
+        row.setContentsMargins(12, 14, 12, 15)
+        row.setSpacing(6)
+        row.addWidget(Tag("ПУЛЬТ УПРАВЛЕНИЯ", "КАБИНА DJ FRANKY", width=186), 0, Qt.AlignmentFlag.AlignHCenter)
+        self.auto = Rocker("Автоэмоции", "реакция на трек", "face")
+        self.audio = Rocker("В ритм", "слушает поток", "wave")
+        self.reduce = Rocker("Меньше движения", "спокойный режим", "pause")
         self.audio.setToolTip("Анализировать только поток mpv этого плеера. Звук не сохраняется.")
         bank = QHBoxLayout()
         bank.setSpacing(2)
-        row.addLayout(bank, 1)
+        row.addLayout(bank, 3)
         for button, value in (
             (self.auto, prefs.franky_auto),
             (self.audio, prefs.franky_audio),
@@ -320,21 +398,23 @@ class FrankyPanel(QWidget):
             button.setChecked(value)
             button.toggled.connect(self._options)
             button.setObjectName("FrankySwitch")
-            button.setMinimumSize(89,120)
-            button.setMaximumHeight(192)
             button.setAccessibleName(button.text())
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             bank.addWidget(button)
         box.addWidget(self._options_row)
-        self.note = QLabel()
-        self.note.setObjectName("Muted")
-        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.meter=Meter("ЭНЕРГИЯ  %")
-        self.meter.setFixedSize(256,122)
-        row.addWidget(self.meter,0,Qt.AlignmentFlag.AlignCenter)
-        self.note.setWordWrap(True)
-        self.note.setFixedWidth(276)
-        row.addWidget(self.note)
+        self.meter = Meter("ЭНЕРГИЯ  %", wide=True)
+        row.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignCenter)
+        self.note = Tag("")
+        self.note.setFixedWidth(262)
+        row.addWidget(self.note, 0, Qt.AlignmentFlag.AlignHCenter)
+        caption = QLabel("ЧТО СЛЫШИТ ФРАНКИ")
+        caption.setObjectName("Legend")
+        caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(caption)
+        self.bands = _Bands()
+        self.bands.setMaximumHeight(112)
+        row.addWidget(self.bands, 1)
+        row.addStretch(0)
         self._options()
 
     def show_controls(self, visible: bool) -> None:
@@ -342,7 +422,7 @@ class FrankyPanel(QWidget):
         self.note.setVisible(visible)
 
     def set_side(self, side: int) -> None:
-        n = max(112, min(640, side))
+        n = max(112, min(900, side))
         self.portrait.setMinimumWidth(112)
         self.portrait.setMaximumWidth(n)
         self.portrait.setMaximumHeight(n)
@@ -474,6 +554,7 @@ class FrankyPanel(QWidget):
         now = monotonic()
         self.pose = engine.step(now)
         self.meter.set_level(self.pose.power if engine.accepts_audio else 0, True)
+        self.bands.show_bands(self.pose.bands if engine.accepts_audio else ())
         self.portrait.submit(self.pose, engine.generation, now)
         if self.portrait.fallback:
             text = "Статичный портрет · соберите модуль анимации"
@@ -489,6 +570,10 @@ class FrankyPanel(QWidget):
             text = "Отдыхает" if not engine.playing else "Анализ музыки выключен"
         if self.note.text() != text:
             self.note.setText(text)
+        self.frame.front.show_state(
+            "МЕНЬШЕ ДВИЖЕНИЯ" if engine.reduced else "СЛУШАЕТ" if engine.accepts_audio and pid else "ИГРАЕТ" if engine.playing else "ПАУЗА",
+            engine.playing and not engine.reduced,
+        )
 
     def _detach(self) -> None:
         if not self._active:

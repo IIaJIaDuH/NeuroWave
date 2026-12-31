@@ -28,7 +28,7 @@ flowchart TB
 | `tests/` | Тесты; `tests/fixtures/yandex/` содержит синтетические ответы Яндекса |
 | `docs/` | Документы, [указатель](README.md) |
 | `packaging/` | Установка и откат (`install.sh`), ярлык, иконка, скрипты замеров и долгого прогона |
-| `tools/` | Сборка и демо Франки, проверка захвата звука |
+| `tools/` | Сборка и демо Франки, деталей интерфейса и шрифтов, снимки окна, проверка захвата звука |
 | `assets/brand/franky/` | Превью и исходники старого спрайтового рига |
 | `.github/` | Проверки CI, шаблоны PR и задач |
 
@@ -42,7 +42,7 @@ flowchart TB
 | `providers/` | Яндекс, локальные файлы, SoundCloud, Spotify; у каждого своя папка |
 | `net/` | Общие HTTP-запросы и повторы |
 | `storage/` | SQLite, дисковый кеш, токены |
-| `ui/` | Окно: `pages/` экраны, `components/` детали, `data/` логика без Qt, `theme/` цвета, `state/` размер и вид окна |
+| `ui/` | Окно: `pages/` экраны, `components/` детали, `data/` логика без Qt, `theme/` цвета, `state/` размер и вид окна, `skin/` картинки деталей, `fonts/` шрифты |
 | `franky/` | Действующий Франки: мимика, рендерер на C++. Здесь же общий захват `franky/capture.py` и измеритель Sound Lab `franky/levels.py`, `franky/meter.py` |
 | `integrations/` | MPRIS и трей |
 | `cli.py`, `cli_commands/` | Команды терминала, диагностика, отчёт о сбое |
@@ -69,6 +69,7 @@ flowchart TB
 | Кеш и база | `storage/` | `test_cache*.py`, `test_storage.py`, `test_migration.py` |
 | Экран окна | `ui/pages/`, затем `ui/viewmodel.py` | `test_ui_*.py`, `test_viewmodel.py` |
 | Цвета и отступы | `ui/theme/tokens.py` | `test_ui_theme.py` |
+| Металл, ручки, рамы, шрифты | `ui/components/skin.py`, `ui/components/plate.py`; сами картинки собирает `tools/build_skin.py` | `test_ui_skin.py` |
 | Мимика Франки | `franky/engine.py` | `test_franky_engine2.py` |
 | Вид и анимация Франки | `franky/panel.py`, `franky/native/`; баннер в `ui/components/wave_art.py` | `test_franky_panel.py`, `test_ui_wave_art.py` |
 | Команда терминала | `cli_commands/parser.py` и файл команды | `test_cli_*.py` |

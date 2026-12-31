@@ -303,7 +303,9 @@ def test_player_bar_choices_are_readable(make):
     bar.set_outputs([("auto", "Авто")])
     assert _text_room(bar.profile) >= bar.profile.fontMetrics().horizontalAdvance("Без обработки")
     assert _text_room(bar.output) >= bar.output.fontMetrics().horizontalAdvance("Авто")
-    assert not bar.profile.geometry().intersects(bar.output.geometry())
+    # Выход и Pure стоят в верхней панели, профиль остался в пульте.
+    assert window._topbar.isAncestorOf(bar.output) and window._topbar.isAncestorOf(bar.pure)
+    assert bar.output.isVisible() and bar.pure.isVisible() and bar.isAncestorOf(bar.profile)
     long_name = "Наушники Bluetooth с очень длинным названием"
     bar.set_outputs([("bt", long_name)])
     assert bar.output.toolTip() == long_name
@@ -385,7 +387,7 @@ def test_rack_names_and_tab_order(make):
         order.append(widget)
         widget = widget.nextInFocusChain()
     combo = order.index(page.analyzer.findChildren(QAbstractButton)[0])
-    assert order.index(page.rack.preview) < combo < order.index(page.a_button)
+    assert order.index(page.rack.preview) < order.index(page.a_button) < combo
 
 
 def test_spectrum_segments_stay_above_labels(qapp):

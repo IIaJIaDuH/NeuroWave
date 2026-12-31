@@ -12,11 +12,8 @@ from ..components.track_table import TrackTable
 from ..components.wave_art import WaveHero
 from ..components.shelf import Shelf
 from ..components.plate import Plate
-from ..components.icons import icon
-from ..components.elided import ElidedLabel
-from ..components.cover import CoverView
+from ..components.track_card import TrackCard
 from ..theme import DEEP_SPACE as t
-from ..timefmt import mmss
 from PySide6.QtWidgets import QPushButton
 from ..components.keys import InstrumentKey
 from collections.abc import Callable
@@ -52,10 +49,10 @@ class HomePage:
         self._wave_intro = WAVE_INTRO if catalog is not None else NO_WAVE
         body = QWidget()
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(6, 4, 6, 4)
-        outer.setSpacing(3)
+        outer.setContentsMargins(5, 4, 5, 3)
+        outer.setSpacing(2)
 
-        self.hero = WaveHero(self._wave_intro, height=238)
+        self.hero = WaveHero(self._wave_intro, height=246)
         self.source = self.hero.description
         self.wave_button = self.hero.start_button
         self._wave_active = False
@@ -65,21 +62,18 @@ class HomePage:
         row = QHBoxLayout()
         history = Plate()
         history_layout = QVBoxLayout(history)
-        history_layout.setContentsMargins(12, 9, 12, 6)
+        history_layout.setContentsMargins(16, 7, 16, 8)
         history_layout.setSpacing(2)
-        row.setContentsMargins(10, 0, 10, 0)
+        row.setContentsMargins(10, 0, 8, 0)
         led = QLabel()
         led.setFixedSize(8, 8)
         led.setStyleSheet(f"background:{t.mint};")
         row.addWidget(led)
         row.setSpacing(14)
         heading = QLabel("Недавно слушали")
-        heading.setStyleSheet("font-size: 17px; font-weight: 750; letter-spacing: -0.7px;")
+        heading.setStyleSheet("font-size: 18px;")
         row.addWidget(heading)
-        rule = QLabel()
-        rule.setFixedHeight(1)
-        rule.setStyleSheet(f"background: {t.steel};")
-        row.addWidget(rule, 1)
+        row.addStretch(1)
         self._total = QLabel()
         self._total.setObjectName("Legend")
         row.addWidget(self._total)
@@ -92,7 +86,7 @@ class HomePage:
         for delta, symbol in [(-1, "‹"), (1, "›")]:
             key = QPushButton(symbol)
             key.setAccessibleName("Раньше" if delta > 0 else "Позже")
-            key.setFixedSize(30, 27)
+            key.setFixedSize(28, 24)
             key.setStyleSheet("padding:0;font-size:19px;")
             key.clicked.connect(
                 lambda _, d=delta: self.shelf.horizontalScrollBar().setValue(
@@ -110,52 +104,46 @@ class HomePage:
         recent_status.mark.setStyleSheet(f"color: {t.mint}; font-size: 17px;")
         self.recent_area.setMinimumHeight(TABLE_MIN_HEIGHT)
         self.recent_area.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
-        self.recent_area.setMinimumHeight(187)
+        self.recent_area.setMinimumHeight(150)
         self.recent_area.setMaximumHeight(270)
         history_layout.addWidget(self.recent_area)
         outer.addWidget(history, 2)
         controls = QHBoxLayout()
-        controls.setSpacing(3)
-        resume = Plate()
-        bank = QHBoxLayout(resume)
-        bank.setContentsMargins(19, 12, 18, 12)
-        self.current_cover = CoverView(64)
-        self.current = ElidedLabel()
-        self.current.setTextFormat(Qt.TextFormat.PlainText)
-        self.current.setStyleSheet("font-size: 16px; font-weight: bold;")
-        self.artist = ElidedLabel()
-        self.artist.setObjectName("Muted")
-        self.artist.setTextFormat(Qt.TextFormat.PlainText)
-        self.artist.setStyleSheet("font-size: 12px;")
-        bank.setSpacing(12)
-        bank.addWidget(self.current_cover)
-        stack = QVBoxLayout()
-        label = QLabel("ПРОДОЛЖИТЬ")
-        label.setObjectName("Legend")
-        stack.setSpacing(4)
-        stack.addStretch()
-        stack.addWidget(label)
-        stack.addWidget(self.current)
-        stack.addWidget(self.artist)
-        self.position = QLabel()
-        self.position.setObjectName('Legend')
-        stack.addWidget(self.position)
-        stack.addStretch()
-        bank.addLayout(stack, 1)
-        self.resume = QPushButton()
-        self.resume.setFixedSize(44, 44)
-        self.resume.setStyleSheet(
-            f"QPushButton {{padding:0;border-radius:22px;border:1px solid {t.key_edge};background:{t.key_face};}}"
-            f"QPushButton:hover, QPushButton:focus {{background:{t.key_highlight};}}"
-        )
-        self.resume.setAccessibleName("Продолжить или приостановить")
+        controls.setSpacing(2)
+        shelf = Plate()
+        bank = QVBoxLayout(shelf)
+        bank.setContentsMargins(16, 7, 16, 9)
+        bank.setSpacing(5)
+        head = QHBoxLayout()
+        head.setContentsMargins(10, 0, 0, 0)
+        head.setSpacing(14)
+        led = QLabel()
+        led.setFixedSize(8, 8)
+        led.setStyleSheet(f"background:{t.mint};")
+        head.addWidget(led)
+        label = QLabel("Продолжить")
+        label.setStyleSheet("font-size: 18px;")
+        head.addWidget(label)
+        head.addStretch(1)
+        bank.addLayout(head)
+        cards = QHBoxLayout()
+        cards.setSpacing(8)
+        self._track: Track | None = None
+        self._first: Track | None = None
+        self.now_card = TrackCard("Продолжить или приостановить")
+        self.current_cover, self.current, self.artist = self.now_card.cover, self.now_card.title, self.now_card.artist
+        self.position, self.resume = self.now_card.time, self.now_card.key
         self.resume.clicked.connect(
             lambda: guarded("Продолжить", vm.toggle) if self._track else self.recent.play_row(0)
         )
-        self._track: Track | None = None
-        self._first: Track | None = None
-        bank.addWidget(self.resume)
-        controls.addWidget(resume, 2)
+        cards.addWidget(self.now_card, 1)
+        self.next_card = TrackCard("Включить следующий трек")
+        self.next_card.key.clicked.connect(self._play_next)
+        cards.addWidget(self.next_card, 1)
+        bank.addLayout(cards, 1)
+        self._vm, self._guarded = vm, guarded
+        self._next: tuple[int, str] | None = None
+        controls.addWidget(shelf, 7)
         for section, title in [
             ("wave", "Моя волна"),
             ("soundlab", "Sound Lab"),
@@ -163,7 +151,7 @@ class HomePage:
         ]:
             button = InstrumentKey(title, section)
             button.clicked.connect(lambda _, sid=section: self.navigate(sid))
-            controls.addWidget(button, 1)
+            controls.addWidget(button, 2)
         outer.addLayout(controls, 1)
         self.widget: QScrollArea = scrollable(body)
         self.hero.follow_viewport(self.widget.viewport())
@@ -205,19 +193,38 @@ class HomePage:
         self.recent_area.status_view.mark.setVisible(state.status is PageStatus.EMPTY)
         self.recent_area.show_state(state)
 
+    def _play_next(self) -> None:
+        if self._next is not None:
+            position, key = self._next
+            self._guarded("Играть", lambda: self._vm.play_at(position, key))
+
+    def _show_next(self, snap: UiState) -> None:
+        """Вторая карточка: что ждёт в очереди."""
+        try:
+            view = self._vm.queue_view()
+        except (AttributeError, NotImplementedError):
+            self.next_card.hide()
+            return
+        index = view.position + 1
+        track = view.items[index] if 0 <= index < len(view.items) else None
+        self._next = (index, track.key) if track is not None else None
+        self.next_card.show_track(track, "Очередь пуста", None, 0.0, "ДАЛЕЕ")
+        self.next_card.set_playing(False)
+
     def update_state(self, snap: UiState) -> None:
         self.hero.snapshot(snap)
         track = snap.track or self._first
         self._track = snap.track
-        self.current_cover.show_track(track)
-        self.current.set_full_text(track.title if track else "Выберите трек")
-        self.artist.set_full_text(track.artists_line if track else '')
-        self.position.setVisible(snap.track is not None and snap.duration_known)
-        self.position.setText(f"{mmss(snap.position_ms)}  /  {mmss(snap.duration_ms)}")
-        self.resume.setEnabled(track is not None)
-        if self.resume.property("playing") != snap.is_playing:
-            self.resume.setProperty("playing", snap.is_playing)
-            self.resume.setIcon(icon("pause" if snap.is_playing else "play", t.mint, 20))
+        self.now_card.show_track(track, "Выберите трек", snap.position_ms if snap.track else None, snap.progress)
+        self.now_card.set_playing(snap.is_playing)
+        if self.widget.isVisible():  # очередь читается, только пока главная на экране
+            self._show_next(snap)
+        note = " • ".join(part for part in (snap.quality, snap.profile_name, "PURE" if snap.profile_mode == "pure" else "") if part)
+        if self.hero.note.text() != note:
+            self.hero.note.setText(note)
+        if self.wave_button.property("live") != snap.wave_active:
+            self.wave_button.setProperty("live", snap.wave_active)
+            self.wave_button.update()
         if self._wave_active != snap.wave_active:
             self._wave_active = snap.wave_active
             self.wave_button.setText("Настроить волну" if snap.wave_active else "Запустить волну")

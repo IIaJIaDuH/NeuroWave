@@ -176,7 +176,7 @@ def test_search_fields_stay_in_sync_and_submit_once(env) -> None:
     page.scan.setText("queen")
     assert field.text()=="queen"
     assert window._nav_buttons["search"].isChecked()
-    assert "Поиск" in _visible_page_text(window)
+    assert window._topbar.heading.accessibleName() == "Поиск"  # название раздела стоит в верхней панели
     for _ in range(30):
         QTest.qWait(40)
         if any(k == "search" for k, _ in loader.requests):

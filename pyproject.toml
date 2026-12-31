@@ -43,6 +43,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "neurowave.franky" = ["art/Franky_v2.png", "native/*.cpp", "native/*.h"]
+"neurowave.ui" = ["skin/*.webp", "fonts/*.ttf", "fonts/OFL.txt"]
 
 [tool.setuptools.exclude-package-data]
 "neurowave.franky" = ["native/franky-render"]

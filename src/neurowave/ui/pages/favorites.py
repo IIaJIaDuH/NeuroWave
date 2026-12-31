@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from neurowave.domain import Track
 
 from ..components.page_status import StatefulArea
-from ..components.keys import Lever
+from ..components.keys import PlayAllKey
 from ..components.track_table import TrackTable,COL_STATUS
 from ..components.plate import Plate, counter
 from ..data.catalog import CatalogGateway
@@ -41,14 +41,13 @@ class FavoritesPage:
         self._requested = False
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(4)
-        title = QLabel("Избранное")
-        title.setObjectName("PageTitle")
+        layout.setContentsMargins(5, 4, 5, 3)
+        layout.setSpacing(2)
 
         frame = Plate()
         row = QHBoxLayout(frame)
-        row.setContentsMargins(20,12,20,12)
+        row.setContentsMargins(26, 11, 26, 11)
+        row.setSpacing(10)
         self.remove_button = QPushButton(UNLIKE_TITLE)
         self.remove_button.setMinimumHeight(36)
         self.remove_button.clicked.connect(self._remove)
@@ -58,13 +57,11 @@ class FavoritesPage:
         self.refresh_button = QPushButton("Обновить")
         self.refresh_button.setMinimumHeight(36)
         self.refresh_button.clicked.connect(self.reload)
-        row.addWidget(title)
-        self.count=counter("ТРЕКОВ  0")
-        row.addWidget(self.count)
-        self.play_all = Lever("Играть всё")
-        self.play_all.setObjectName("PrimaryButton")
+        self.count = counter("ТРЕКОВ  0")
+        self.play_all = PlayAllKey("Играть всё")
         self.play_all.setEnabled(False)
         row.addWidget(self.play_all)
+        row.addWidget(self.count)
         self.remove_button.setParent(body)
         self.remove_button.hide()
         row.addWidget(self.retry_button)
@@ -76,13 +73,18 @@ class FavoritesPage:
         self.note.setObjectName("Muted")
         self.note.setWordWrap(True)
         self.note.setMinimumHeight(20)
-        layout.addWidget(self.note)
+        case = Plate()
+        shelf = QVBoxLayout(case)
+        shelf.setContentsMargins(17, 12, 17, 15)
+        shelf.setSpacing(2)
+        shelf.addWidget(self.note)
+        layout.addWidget(case, 1)
 
         self.table = TrackTable(vm, guarded, sortable=True, likes=likes, show_status=True)
         self.table.setColumnHidden(COL_STATUS,True)
         self.play_all.clicked.connect(lambda:self.table.play_row(0))
         self.area = StatefulArea(self.table, on_retry=self.reload)
-        layout.addWidget(self.area, 1)
+        shelf.addWidget(self.area, 1)
         self.widget = body
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._sync_buttons())
         if likes is not None:

@@ -164,8 +164,8 @@ class SettingsPage:
         self.widget = QWidget()
         self.widget.setObjectName("SettingsPage")
         outer = QHBoxLayout(self.widget)
-        outer.setContentsMargins(12, 16, 20, 16)
-        outer.setSpacing(16)
+        outer.setContentsMargins(5, 4, 5, 3)
+        outer.setSpacing(2)
         self.nav = QListWidget()
         self.nav.setObjectName("SettingsNav")
         self.nav.setMinimumWidth(208)
@@ -175,24 +175,28 @@ class SettingsPage:
         self.nav.setStyleSheet(
             f"QListWidget#SettingsNav {{ background-color: transparent; border: none; padding: 4px; }}"
             f"QListWidget#SettingsNav::item {{ color: {DEEP_SPACE.muted}; padding: 10px 12px; "
-            "border-radius: 2px; margin: 2px 0; }"
+            "border-radius: 5px; margin: 1px 0; font-size: 16px; }"
             f"QListWidget#SettingsNav::item:hover {{ color: {DEEP_SPACE.ivory}; background-color: {DEEP_SPACE.hover}; }}"
-            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: {DEEP_SPACE.hover}; "
-            f"border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
+            f"QListWidget#SettingsNav::item:selected {{ color: {DEEP_SPACE.mint}; background-color: #1f2908; "
+            f"border: 1px solid #66801a; border-left: 3px solid {DEEP_SPACE.mint}; padding-left: 9px; }}"
         )
         self.nav.setAccessibleName("Разделы настроек")
         self.stack = QStackedWidget()
         self.stack.setObjectName("SettingsContent")
-        outer.addWidget(self.nav)
+        from ..components.plate import Plate, Tag
+        rail = Plate()
+        rail_column = QVBoxLayout(rail)
+        rail_column.setContentsMargins(12, 26, 12, 20)
+        rail_column.addWidget(self.nav)
+        outer.addWidget(rail)
         outer.addWidget(self.stack, 1)
-        from ..components.plate import Plate,counter
         from ..components.meter import Meter
         self.help_panel=Plate()
         self.help_panel.setFixedWidth(236)
         hints=QVBoxLayout(self.help_panel)
-        hints.setContentsMargins(19,19,19,19)
+        hints.setContentsMargins(24, 22, 24, 24)
         hints.setSpacing(16)
-        hints.addWidget(counter("ПАМЯТКА"))
+        hints.addWidget(Tag("ПАМЯТКА"))
         self.help_text=QLabel()
         self.help_text.setWordWrap(True)
         hints.addWidget(self.help_text)
@@ -236,7 +240,7 @@ class SettingsPage:
         body = QWidget()
         body.setObjectName("SettingsSection")
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(8, 8, 8, 8)
+        outer.setContentsMargins(0, 0, 0, 0)
         from ..components.plate import Plate
         card = Plate()
         card.setObjectName("SettingsCard")
@@ -247,7 +251,7 @@ class SettingsPage:
         )
         outer.addWidget(card, 1)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setContentsMargins(34, 24, 34, 26)
         layout.setSpacing(14)
         heading = QLabel(title)
         heading.setObjectName("SectionTitle")
@@ -442,7 +446,7 @@ class SettingsPage:
         layout.addWidget(self.diag_status)
         self.diag_table = QTableWidget(0, 3)
         self.diag_table.setObjectName("TrackTable")
-        self.diag_table.setStyleSheet(f"font:12px '{DEEP_SPACE.mono}';")
+        self.diag_table.setStyleSheet("font-size: 14px;")
         self.diag_table.setHorizontalHeaderLabels(["Статус", "Проверка", "Подробности"])
         self.diag_table.verticalHeader().setVisible(False)
         self.diag_table.horizontalHeader().setStretchLastSection(True)

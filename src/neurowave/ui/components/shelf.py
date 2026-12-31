@@ -1,93 +1,156 @@
 """Полка поверх модели треков. Qt рисует и запрашивает обложки только видимых карточек."""
 
-from PySide6.QtCore import Qt, QSize, QRect
-from PySide6.QtGui import QPainter, QColor, QPen, QPixmap
-from PySide6.QtWidgets import QListView, QStyledItemDelegate, QStyle, QAbstractItemView
-from ..theme import DEEP_SPACE as t
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
+
 from ..data.covers import cover_url_for
+from ..theme import DEEP_SPACE as t
+from ..timefmt import mmss
+from . import skin
 from .cover import COVER_SIZE_LARGE, placeholder_pixmap, render_cover
-from .plate import gradient, mono
+from .icons import icon
+from .keys import lit_frame
+from .plate import chassis
 from .track_table import TRACK_ROLE
-from .vinyl import platter
 
 
 class _Sleeve(QStyledItemDelegate):
     def __init__(self, view):
         super().__init__(view)
         self.view = view
-        self.disc = platter(122, view.devicePixelRatioF())
         self.art: dict[str, tuple[int, QPixmap]] = {}
 
     def sizeHint(self, option, index):
         return self.view.gridSize()
 
-    def paint(self, p: QPainter, option, index):
-        track = index.data(TRACK_ROLE)
-        if not track:
-            return
-        row = index.row()
-        group = self.view.groups.get(row, (track,))
-        active = option.state & (
-            QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_HasFocus
-        )
-        p.save()
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = option.rect.adjusted(5, 3, -5, -8)
-        p.setPen(QPen(QColor(t.mint if active else t.steel), 1))
-        p.setBrush(gradient(r.top(), r.height(), t.black, t.hover if active else "#141416"))
-        p.drawRoundedRect(r, 4, 4)
-        side = min(r.width()-38, r.height()-54) if self.view.records else r.height()-54
-        source = None
+    def _art(self, track, size: int):
+        """Готовая обложка нужного размера; размеры не копятся сверх восьмидесяти."""
         url = cover_url_for(track.cover_url, COVER_SIZE_LARGE)
+        source = None
         if self.view.covers and url:
             source = self.view.covers.peek(url)
             if not source:
                 self.view.covers.request(url)
-        if self.view.records:
-            p.drawPixmap(r.right() - side - 4, r.top() + 3, side, side, self.disc)
-            p.setBrush(QColor(t.mint))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(r.right() - side // 2 - 22, r.top() + side // 2 - 16, 36, 36)
-            p.fillRect(r.left() - 5, r.bottom() + 2, r.width() + 10, 9, gradient(r.bottom() + 2, 9, "#907f69","#403229","#231c16","#0b0908"))
-        width = side if self.view.records else r.width() - 6
-        size = max(side, width)
-        if source is not None and url:
-            key = f"{url}/{size}"
-            if key not in self.art or self.art[key][0] != source.cacheKey():
-                if len(self.art) >= 80:
-                    del self.art[next(iter(self.art))]
-                self.art[key] = (source.cacheKey(), render_cover(source, size, 2))
-            art = self.art[key][1]
-        else:
-            art = placeholder_pixmap(size, 2, track.key)
+        if source is None or not url:
+            return placeholder_pixmap(size, 2, track.key)
+        key = f"{url}/{size}"
+        if key not in self.art or self.art[key][0] != source.cacheKey():
+            if len(self.art) >= 80:
+                del self.art[next(iter(self.art))]
+            self.art[key] = (source.cacheKey(), render_cover(source, size, 2))
+        return self.art[key][1]
+
+    def paint(self, p: QPainter, option, index):
+        track = index.data(TRACK_ROLE)
+        if not track:
+            return
+        active = bool(
+            option.state
+            & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_HasFocus)
+        )
         p.save()
-        p.setClipRect(r.left() + 3, r.top() + 3, width, side)
-        p.drawPixmap(r.left() + 3, r.top() + 3 - (size - side) // 2, size, size, art)
-        if not self.view.records:
-            p.setFont(mono(11))
-            tag = QRect(r.right() - 57, r.top() + side - 21, 48, 19)
-            p.fillRect(tag, QColor(0, 0, 0, 192))
-            p.setPen(QColor(t.ivory))
-            p.drawText(tag, Qt.AlignmentFlag.AlignCenter, track.duration_text)
-        p.restore()
-        title, sub = track.title, track.artists_line
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         if self.view.records:
-            title = track.artists_line if self.view.artist else track.album or track.title
-            if self.view.genre:
-                title = track.genre or "Без жанра"
-            sub = f"Треков: {len(group)}" if self.view.artist or self.view.genre else track.artists_line
-        for i, text in enumerate([title, sub]):
-            font = option.font
-            font.setPixelSize(13 if not i else 12)
-            font.setBold(i == 0)
-            p.setFont(font)
-            p.setPen(QColor(t.mint if active and not i else t.ivory if not i else t.muted))
-            p.drawText(
-                QRect(r.left() + 9, r.bottom() - 45 + i * 20, r.width() - 16, 21),
-                Qt.AlignmentFlag.AlignVCenter,
-                p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, r.width() - 17),
-            )
+            self._record(p, QRectF(option.rect), index.row(), track, active)
+        else:
+            self._card(p, QRectF(option.rect).adjusted(5, 2, -5, -3), track, active)
         p.restore()
+
+    def _line(self, p: QPainter, box: QRectF, text: str, px: int, color: str) -> None:
+        p.setFont(skin.face(px))
+        p.setPen(QColor(color))
+        p.drawText(box, Qt.AlignmentFlag.AlignVCenter, p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(box.width())))
+
+    def _card(self, p: QPainter, r: QRectF, track, active: bool) -> None:
+        """Недавний трек: широкая обложка, две строки, время и сердце."""
+        p.setPen(QPen(QColor("#46433b"), 1))
+        p.setBrush(QColor(13, 14, 13, 235))
+        p.drawRoundedRect(r, 6, 6)
+        foot = 57.0
+        art = QRectF(r.left() + 2, r.top() + 2, r.width() - 4, r.height() - foot)
+        side = int(max(art.width(), art.height()))
+        p.save()
+        p.setClipRect(art)
+        p.drawPixmap(QRectF(art.left(), art.center().y() - side / 2, side, side), self._art(track, side), QRectF())
+        shade = QLinearGradient(art.topLeft(), art.bottomLeft())
+        shade.setColorAt(0.6, QColor(0, 0, 0, 0))
+        shade.setColorAt(1, QColor(0, 0, 0, 120))
+        p.fillRect(art, shade)
+        p.restore()
+        x, w, y = r.left() + 9, r.width() - 18, art.bottom()
+        self._line(p, QRectF(x, y + 3, w, 19), track.title, 15, t.mint if active else t.ivory)
+        self._line(p, QRectF(x, y + 20, w, 17), track.artists_line, 13, t.muted)
+        self._line(p, QRectF(x, y + 36, w - 24, 17), track.duration_text, 13, t.muted)
+        liked = self.view.table.is_liked(track)
+        if liked is not None:
+            icon("heart-fill" if liked else "heart", t.mint if liked else "#6f6d66", 14).paint(
+                p, round(r.right() - 24), round(y + 38), 14, 14
+            )
+        if active:
+            lit_frame(p, r, 6, 0.8)
+
+    def _record(self, p: QPainter, cell: QRectF, row: int, track, active: bool) -> None:
+        """Конверт с выглядывающей пластинкой стоит на деревянной полке, под ним табличка."""
+        group = self.view.groups.get(row, (track,))
+        board, plate_h = 13.0, 56.0
+        r = cell.adjusted(7, 5, -5, -board)
+        side = min(r.width() - 48, r.height() - plate_h + 2)
+        sleeve = QRectF(r.left(), r.bottom() - plate_h - side + 2, side, side)
+        # пластинка
+        disc = QRectF(0, 0, side * 0.94, side * 0.94)
+        disc.moveCenter(QPointF(min(sleeve.right() + side * 0.02, r.right() - side * 0.47), sleeve.center().y()))
+        p.save()
+        p.setClipRect(QRectF(sleeve.right() - 1, r.top() - 4, cell.right() - sleeve.right(), r.height()))
+        vinyl = skin.sprite("platter")
+        # Из спрайта стола берётся сам диск: без опорного круга и сияния.
+        k = 243 / 319
+        cx, cy = vinyl.width() / 2, vinyl.height() / 2
+        source = QRectF(cx - cx * k, cy - cy * k, 2 * cx * k, 2 * cy * k)
+        clip = QPainterPath()
+        clip.addEllipse(disc)
+        p.setClipPath(clip, Qt.ClipOperation.IntersectClip)
+        p.drawPixmap(disc, vinyl, source)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(t.mint if active else ("#a8c62a", "#8d8a7e", "#7a5cc0", "#b9862f")[sum(map(ord, track.key)) % 4]))
+        p.drawEllipse(disc.center(), side * 0.17, side * 0.17)
+        p.setBrush(QColor("#0a0a0a"))
+        p.drawEllipse(disc.center(), 2.4, 2.4)
+        p.restore()
+        # конверт
+        shadow = QLinearGradient(sleeve.right(), 0, sleeve.right() + 9, 0)
+        shadow.setColorAt(0, QColor(0, 0, 0, 190))
+        shadow.setColorAt(1, QColor(0, 0, 0, 0))
+        p.fillRect(QRectF(sleeve.right(), sleeve.top(), 9, side), shadow)
+        px = max(1, int(side))
+        p.drawPixmap(sleeve, self._art(track, px), QRectF())
+        strip = QRectF(sleeve.left(), sleeve.bottom() - 17, side, 17)
+        p.fillRect(strip, QColor(8, 9, 8, 214))
+        genre = (track.genre or "").strip().upper()
+        tag = genre or "ПЛАСТИНКА"
+        if self.view.genre:
+            tag = "ПОДБОРКА"
+        elif self.view.artist:
+            tag = "ИСПОЛНИТЕЛЬ"
+        self._line(p, strip.adjusted(6, 0, -6, 0), tag, 12, "#d8d6cb")
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+        p.drawRect(sleeve.adjusted(0.5, 0.5, -0.5, -0.5))
+        # табличка
+        plate = QRectF(r.left() - 3, r.bottom() - plate_h + 2, r.width() + 2, plate_h - 2)
+        chassis(p, plate, False)
+        first, second = track.artists_line, track.album or track.title
+        if self.view.artist:
+            second = f"Альбомов: {len({item.album for item in group})}"
+        elif self.view.genre:
+            first, second = track.genre or "Без жанра", track.artists_line
+        self._line(p, plate.adjusted(13, 3, -13, -34), first, 14, t.mint if active else t.ivory)
+        self._line(p, plate.adjusted(13, 19, -13, -18), second, 14, t.mint if active else t.ivory)
+        minutes = sum(item.duration_ms or 0 for item in group)
+        length = f"  •  {mmss(minutes)}" if minutes else ""
+        self._line(p, plate.adjusted(13, 35, -13, -3), f"ТРЕКОВ {len(group)}{length}", 12, t.muted)
+        if active:
+            lit_frame(p, QRectF(sleeve.left() - 1, sleeve.top() - 1, side + 2, side + 2), 3, 0.9)
 
 
 class Shelf(QListView):
@@ -116,8 +179,10 @@ class Shelf(QListView):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Двойной щелчок или Enter — воспроизвести")
         if not records:
-            self.setMinimumHeight(189)
+            self.setMinimumHeight(150)
             self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            # Листают стрелки в заголовке и колесо: полоса спорила бы с карточками.
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             self.customContextMenuRequested.connect(self._menu)
 
@@ -158,6 +223,18 @@ class Shelf(QListView):
         else:
             self.table.play_row(index.row())
 
+    def paintEvent(self, event):
+        """Доски идут на всю ширину шкафа, в том числе под пустыми местами и рядами."""
+        if self.records:
+            step = self.gridSize().height()
+            with QPainter(self.viewport()) as p:
+                wood = skin.sprite("wood")
+                y = step - self.verticalOffset() % step - 13
+                while y < self.viewport().height():
+                    p.drawTiledPixmap(QRectF(0, y, self.viewport().width(), 18), wood)
+                    y += step
+        super().paintEvent(event)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         width = self.viewport().width()
@@ -171,7 +248,7 @@ class Shelf(QListView):
         elif not self.records:
             cols = min(cols, 7)
         cell = max(166 if self.records else 146, width // cols)
-        self.setGridSize(QSize(cell, min(246, cell+18) if self.records else max(166, min(cell+32, self.viewport().height()-2))))
+        self.setGridSize(QSize(cell, min(262, cell + 44) if self.records else max(148, min(cell + 30, self.viewport().height() - 2))))
 
     def wheelEvent(self, e):
         if self.records or not e.angleDelta().y():

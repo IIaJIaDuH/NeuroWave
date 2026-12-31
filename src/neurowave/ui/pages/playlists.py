@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from neurowave.domain import NamedRef, Track
 
 from ..components.elided import ElidedLabel
 from ..components.page_status import StatefulArea
 from ..components.ref_list import RefList
-from ..components.keys import Lever
+from ..components.keys import PlayAllKey
 from ..components.plate import Plate
 from ..components.track_table import TrackTable
 from ..data.catalog import CatalogGateway
@@ -49,18 +49,15 @@ class PlaylistsPage:
 
         body = QWidget()
         outer = QHBoxLayout(body)
-        outer.setContentsMargins(6, 5, 6, 5)
-        outer.setSpacing(4)
+        outer.setContentsMargins(5, 4, 5, 3)
+        outer.setSpacing(2)
 
         left = Plate()
         left.setMaximumWidth(380)
         left.setMinimumWidth(240)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(16, 15, 16, 17)
+        left_layout.setContentsMargins(17, 26, 17, 18)
         left_layout.setSpacing(8)
-        heading = QLabel("Плейлисты")
-        heading.setObjectName("PageTitle")
-        left_layout.addWidget(heading)
         from PySide6.QtWidgets import QLineEdit
 
         self.filter = QLineEdit()
@@ -84,14 +81,13 @@ class PlaylistsPage:
 
         right = Plate()
         right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(16, 15, 16, 17)
+        right_layout.setContentsMargins(17, 13, 17, 17)
         right_layout.setSpacing(8)
         head = QHBoxLayout()
+        head.setContentsMargins(13, 0, 13, 0)
         self.title = ElidedLabel("")
-        self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 2}px; font-weight: 600;")
-        self.play_all = Lever("Играть всё")
-        self.play_all.setObjectName("PrimaryButton")
-        self.play_all.setMinimumHeight(36)
+        self.title.setStyleSheet(f"font-size: {DEEP_SPACE.font_title - 2}px; font-weight: bold;")
+        self.play_all = PlayAllKey("Играть всё")
         self.play_all.setEnabled(False)
         self.play_all.clicked.connect(self._play_all)
         head.addWidget(self.title, 1)

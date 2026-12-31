@@ -3,17 +3,16 @@
 from collections.abc import Callable
 from functools import lru_cache
 from random import Random
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QImage, QRadialGradient, QColor, QPainter, QPen, QLinearGradient, QPixmap, QPixmapCache, QFont
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPixmapCache, QRadialGradient
 from PySide6.QtWidgets import QWidget, QLabel
 from ..theme import DEEP_SPACE as t
+from . import skin
 
 
 def mono(px: int) -> QFont:
-    font = QFont(t.mono)
-    font.setPixelSize(px)
-    font.setBold(True)
-    return font
+    """Гравировка приборов."""
+    return skin.face(px, bold=True, spacing=0.4)
 
 
 def gradient(y: float, h: float, *colors: str) -> QLinearGradient:
@@ -73,28 +72,44 @@ def lamp(p: QPainter, x: float, y: float, radius: float = 13) -> None:
 
 
 def chassis(p: QPainter, r: QRectF, screws: bool = True) -> None:
+    """Корпус прибора: шлифованный металл, потёртая кромка, винты по углам."""
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    for inset, radius, colors in [
-        (0, 8, ("#030303", "#050505")),
-        (1.5, 7, ("#958e81", "#47443f", "#26231f", "#62594e", "#191818")),
-        (2.5, 6, ("#383530", "#121212", "#090909")),
-        (4, 5, ("#4f4b46", "#212021", "#413d38")),
-        (5, 4, ("#242322", "#161617", "#111113")),
-    ]:
-        box = r.adjusted(inset, inset, -inset, -inset)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(gradient(box.top(), box.height(), *colors))
-        p.drawRoundedRect(box, radius, radius)
-    light = QLinearGradient(r.topLeft(), r.bottomRight())
-    for at, color in [(0, "#26000000"), (0.24, "#08fff6ef"), (0.68, "#17000000"), (1, "#46000000")]:
+    small = min(r.width(), r.height()) < 70 or not screws
+    body = QPainterPath()
+    if small:
+        body.addRoundedRect(r.adjusted(1, 1, -1, -1), 4, 4)
+    else:
+        # Срезанные углы, как у рамы.
+        w, h, cut = r.right() - 1.5, r.bottom() - 1.5, 8.0
+        x, y = r.left() + 1.5, r.top() + 1.5
+        body.moveTo(x + cut, y)
+        for px, py in ((w - cut, y), (w, y + cut), (w, h - cut), (w - cut, h), (x + cut, h), (x, h - cut), (x, y + cut)):
+            body.lineTo(px, py)
+        body.closeSubpath()
+    p.setClipPath(body, Qt.ClipOperation.IntersectClip)
+    skin.metal(p, r)
+    light = QLinearGradient(r.topLeft(), r.bottomLeft())
+    for at, color in [(0, "#0cfff6e6"), (0.10, "#04ffffff"), (0.55, "#0c000000"), (1, "#4c000000")]:
         light.setColorAt(at, QColor(color))
-    p.fillRect(r.adjusted(6, 6, -6, -6), light)
-    p.drawTiledPixmap(r.adjusted(2, 2, -2, -2).toRect(), grain())
-    if screws:
-        for i, x in enumerate((r.left() + 12, r.right() - 12)):
-            for j, y in enumerate((r.top() + 12, r.bottom() - 12)):
-                bolt(p, x, y, 28 if i == j else -41)
+    p.fillRect(r, light)
+    p.restore()
+    skin.nine(p, "tag" if small else "plate", r)
+
+
+def screen(p: QPainter, r: QRectF, radius: float = 5, color: str = "#050605") -> None:
+    """Утопленное тёмное окно: дисплей, шкала, поле ввода."""
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor("#4b473f"), 1))
+    p.setBrush(QColor(color))
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+    p.setPen(Qt.PenStyle.NoPen)
+    shade = QLinearGradient(r.topLeft(), r.topLeft() + QPointF(0, min(14.0, r.height() / 2)))
+    shade.setColorAt(0, QColor(0, 0, 0, 210))
+    shade.setColorAt(1, QColor(0, 0, 0, 0))
+    p.setBrush(shade)
+    p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), radius, radius)
     p.restore()
 
 
@@ -121,6 +136,52 @@ class Plate(QWidget):
     def paintEvent(self, event):
         with QPainter(self) as p:
             p.drawPixmap(0, 0, cached(self, "plate", lambda layer: chassis(layer, QRectF(self.rect()))))
+
+
+class Tag(QLabel):
+    """Маленькая табличка на винтах с одной или двумя строками."""
+
+    def __init__(self, text: str = "", note: str = "", *, width: int = 0) -> None:
+        super().__init__(text)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.note = note
+        self.setObjectName("Nameplate")
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFont(skin.face(13, spacing=0.8))
+        self.setFixedHeight(42 if note else 28)
+        if width:
+            self.setMinimumWidth(width)
+
+    def set_note(self, note: str) -> None:
+        if note != self.note:
+            self.note = note
+            self.updateGeometry()
+            self.update()
+
+    def sizeHint(self) -> QSize:
+        wide = max(
+            QFontMetrics(skin.face(13, spacing=0.8)).horizontalAdvance(self.text()),
+            QFontMetrics(skin.face(12, spacing=0.8)).horizontalAdvance(self.note),
+        )
+        return QSize(max(self.minimumWidth(), wide + 36), self.height())
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def paintEvent(self, event):
+        with QPainter(self) as p:
+            p.drawPixmap(0, 0, cached(self, "tag", lambda layer: chassis(layer, QRectF(self.rect()), False)))
+            box = QRectF(self.rect()).adjusted(12, 0, -12, 0)
+            p.setFont(skin.face(13, spacing=0.8))
+            p.setPen(QColor(t.ivory))
+            flags = Qt.AlignmentFlag.AlignCenter
+            if not self.note:
+                p.drawText(box, flags, p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, int(box.width())))
+                return
+            p.drawText(box.adjusted(0, 5, 0, -self.height() / 2 + 2), flags, self.text())
+            p.setFont(skin.face(12, spacing=0.8))
+            p.setPen(QColor(t.mint))
+            p.drawText(box.adjusted(0, self.height() / 2 - 2, 0, -5), flags, p.fontMetrics().elidedText(self.note, Qt.TextElideMode.ElideRight, int(box.width())))
 
 
 def counter(text: str = "") -> QLabel:
